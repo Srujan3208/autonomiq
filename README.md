@@ -2,32 +2,39 @@
 
 **AI-native workflow automation.** Build visual workflows, orchestrate autonomous agents, connect APIs, and automate complex work in one open-source platform.
 
-> Project status: early development — foundations are being built incrementally. APIs and integrations are not production-ready yet.
+> Project status: frontend-first development. The current workspace is an interactive UI prototype; backend integrations and real workflow execution are not connected yet.
 
-## Product direction
+## Frontend workspace
 
-AUTONOMIQ combines two complementary systems:
-- **Workflow engine:** deterministic execution of connected nodes, triggers, conditions, retries, and integrations.
-- **Agent orchestration:** AI agents that reason, use tools, and complete multi-step tasks inside a workflow.
+The Next.js application currently includes these navigable screens:
 
-The initial release focuses on a visual workflow builder, a typed execution model, run history, and a small but reliable API surface.
+- **Workflows:** React Flow canvas, draggable nodes, connectable handles, node palette, node inspector, node editing/deletion, workflow rename and draft creation.
+- **AI Agents:** agent overview cards and creation entry points.
+- **Integrations:** searchable connector catalog and local UI selection state.
+- **Executions:** sample run history with status filters and summary metrics.
+- **Templates:** searchable, category-filtered workflow starter gallery.
+- **Credentials:** UI-only credential vault preview. Never enter real secrets; values are not securely stored.
+- **Settings:** general, profile, appearance, security, notifications and plan preference screens.
+- **Help & docs:** product help entry points and repository link.
+
+All dashboard metrics, sample execution records, agent cards, and connector catalog entries are illustrative frontend data. UI interactions are local to the browser and are not persisted to a backend.
 
 ## Technology
 
-| Layer | Initial choice |
-|---|---|
-| Web app | Next.js, React, TypeScript |
-| Workflow canvas | React Flow (`@xyflow/react`) |
-| Styling | Tailwind CSS |
-| API | Python, FastAPI, Pydantic |
-| Agent orchestration | LangGraph (planned integration) |
-| Data and auth | Supabase PostgreSQL / Auth (planned integration) |
-| Local services | Docker Compose |
+| Layer | Choice | Status |
+|---|---|---|
+| Web app | Next.js, React, TypeScript | In development |
+| Workflow canvas | React Flow (@xyflow/react) | Interactive prototype |
+| Styling | Custom CSS design system | Implemented |
+| API | Python, FastAPI, Pydantic | Initial scaffold |
+| Agent orchestration | LangGraph | Planned |
+| Data and auth | Supabase PostgreSQL / Auth | Planned |
+| Local services | Docker Compose | Initial API container |
 
 ## Repository layout
 
 ```text
-apps/web/          Next.js visual workspace
+apps/web/          Next.js workspace and visual workflow editor
 services/api/      FastAPI backend and workflow contracts
 docs/              Architecture and development notes
 infra/             Local container setup
@@ -42,7 +49,9 @@ npm install
 npm run dev
 ```
 
-### API
+Open http://localhost:3000.
+
+### API (optional during frontend-first development)
 ```bash
 cd services/api
 python -m venv .venv
@@ -52,33 +61,38 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-The API health endpoint is `http://localhost:8000/health` and interactive API docs are at `http://localhost:8000/docs`.
+API health: http://localhost:8000/health. Interactive docs: http://localhost:8000/docs.
 
 ## Design system
-- Obsidian: `#05060F`
-- Electric Indigo: `#283BFF`
-- Tropical Mint: `#35FEE4`
+- Obsidian: #05060F
+- Electric Indigo: #283BFF
+- Tropical Mint: #35FEE4
 
-## Principles
-1. Open source and local-development friendly.
-2. Secrets never belong in workflow JSON or source control.
-3. Validate workflow graphs before execution.
-4. Keep deterministic automation separate from probabilistic agent reasoning.
-5. Make execution state observable and recoverable.
+## Frontend-first roadmap
+- [x] Establish product shell and responsive design system
+- [x] Build visual workflow canvas and node palette
+- [x] Add node selection, connection, editing and deletion
+- [x] Add AI Agents, Integrations, Executions and Templates screens
+- [x] Add Credentials, Settings and Help screens
+- [ ] Complete dedicated agent builder and agent testing UI
+- [ ] Add real workflow list, create/save/import/export and version history UI
+- [ ] Add integration detail pages and OAuth connection UX
+- [ ] Add execution detail timeline, logs and retry UX
+- [ ] Add responsive QA, accessibility checks and production build verification
+- [ ] Only after frontend sign-off: connect authentication, persistence, credentials and execution APIs
 
-## Roadmap
-- [x] Repository foundation and product direction
-- [x] Initial web workspace shell
-- [x] Initial API health endpoint and workflow contracts
-- [ ] Persist workflows and executions
-- [ ] Add visual node editing and graph validation
-- [ ] Add worker queue, retries, and resumable runs
-- [ ] Add secure credentials and integrations
-- [ ] Add agent nodes and LangGraph adapter
-- [ ] Add Supabase authentication and deployment configuration
+## Architecture principles
+1. Keep deterministic workflow execution separate from AI agent reasoning.
+2. Validate workflow graphs before execution.
+3. Persist node state transitions so runs can recover after worker restarts.
+4. Use idempotency keys for external side effects where supported.
+5. Keep credentials out of workflow definitions and source control.
+
+## Security note
+The current frontend is a prototype. Credentials are not securely stored, user identity is not authenticated, and execution data is mock content. Do not enter real secrets or treat demo controls as production automation.
 
 ## Contributing
-Issues and pull requests are welcome. See [docs/architecture.md](docs/architecture.md) before proposing architectural changes.
+Issues and pull requests are welcome. See docs/architecture.md before proposing architectural changes.
 
 ## License
-MIT — see [LICENSE](LICENSE).
+MIT — see LICENSE.
