@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" fill="none">
+<defs>
+ <linearGradient id="wire" x1="95" y1="278" x2="620" y2="58" gradientUnits="userSpaceOnUse"><stop stop-color="#283BFF" stop-opacity="0"/><stop offset=".34" stop-color="#283BFF"/><stop offset=".68" stop-color="#35FEE4"/><stop offset="1" stop-color="#C8FF00" stop-opacity=".2"/></linearGradient>
+ <radialGradient id="core"><stop stop-color="#35FEE4" stop-opacity=".34"/><stop offset="1" stop-color="#283BFF" stop-opacity="0"/></radialGradient>
+ <filter id="blur"><feGaussianBlur stdDeviation="18"/></filter>
+ <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<ellipse cx="420" cy="170" rx="210" ry="125" fill="url(#core)" filter="url(#blur)"/>
+<g stroke="url(#wire)" stroke-width="1.2" opacity=".75">
+ <path d="M80 260C190 100 330 55 640 100"/>
+ <path d="M110 300C240 160 390 110 680 155"/>
+ <path d="M145 325C260 220 420 175 690 210"/>
+ <path d="M170 220C290 40 440 20 630 52"/>
+ <path d="M225 330C340 245 475 230 650 270"/>
+</g>
+<g stroke="#35FEE4" stroke-opacity=".18">
+ <ellipse cx="430" cy="170" rx="160" ry="80" transform="rotate(-18 430 170)"/>
+ <ellipse cx="430" cy="170" rx="215" ry="112" transform="rotate(24 430 170)"/>
+ <ellipse cx="430" cy="170" rx="270" ry="145" transform="rotate(-8 430 170)"/>
+</g>
+<g fill="#35FEE4" filter="url(#glow)">
+ <circle cx="225" cy="135" r="3"/><circle cx="325" cy="82" r="2.5"/><circle cx="510" cy="75" r="3"/>
+ <circle cx="610" cy="150" r="2.5"/><circle cx="470" cy="260" r="3"/><circle cx="300" cy="260" r="2"/>
+</g>
+<g fill="#C8FF00" filter="url(#glow)"><circle cx="565" cy="225" r="3"/><circle cx="385" cy="45" r="2.5"/></g>
+<path d="M390 118l11 24 24 11-24 11-11 24-11-24-24-11 24-11 11-24Z" fill="#35FEE4" fill-opacity=".10" stroke="#35FEE4" stroke-opacity=".55"/>
+<path d="M580 70l6 13 13 6-13 6-6 13-6-13-13-6 13-6 6-13Z" fill="#C8FF00" fill-opacity=".12" stroke="#C8FF00" stroke-opacity=".6"/>
+</svg>
