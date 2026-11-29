@@ -85,3 +85,71 @@ html,body{background:#05060F}
 .toast-message{border-color:rgba(53,254,228,.40);background:#0b201e;color:#dffffa}
 .floating-create{background:linear-gradient(135deg,#283BFF,#3548ff);border-color:#35FEE4;box-shadow:0 8px 25px rgba(40,59,255,.42),0 0 16px rgba(53,254,228,.16)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+
+/* AUTONOMIQ fourth accent — Neon Lime (#C8FF00)
+   Reserved for priority, automation activity and high-signal highlights;
+   Indigo remains the primary action colour and Mint remains the system/status accent. */
+:root{
+  --lime:#C8FF00;
+  --lime-soft:rgba(200,255,0,.10);
+  --lime-glow:rgba(200,255,0,.24);
+}
+.draft-label{
+  color:var(--lime);
+  border-color:rgba(200,255,0,.38);
+  background:rgba(200,255,0,.055);
+}
+.nav-badge{
+  color:#05060F;
+  background:var(--lime);
+  font-weight:700;
+}
+.stats-strip .stat-card:nth-child(2) .stat-icon{
+  color:var(--lime);
+  background:var(--lime-soft);
+}
+.stats-strip .stat-card:nth-child(2) em{
+  color:var(--lime);
+}
+.plan-card button:hover,
+.agent-card>button:hover,
+.template-card-body button:hover{
+  color:var(--lime);
+}
+.picker-item:hover .picker-icon{
+  color:var(--lime);
+  background:var(--lime-soft);
+}
+.button-primary:active{
+  box-shadow:0 0 0 3px var(--lime-soft),0 5px 18px rgba(40,59,255,.32);
+}
+.button-run,
+.priority-lime,
+.accent-lime{
+  color:var(--lime);
+}
+.priority-lime,
+.accent-lime{
+  border-color:rgba(200,255,0,.34);
+  background:var(--lime-soft);
+}
+.status-priority{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  color:var(--lime);
+}
+.status-priority i{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--lime);
+  box-shadow:0 0 10px var(--lime-glow);
+}
+:focus-visible{
+  outline-color:var(--lime);
+}
+@media(prefers-reduced-motion:reduce){
+  .agent-card:hover,.integration-card:hover,.template-card:hover,.help-card:hover{transform:none}
+}
