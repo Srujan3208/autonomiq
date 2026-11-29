@@ -97,7 +97,7 @@ export default function Home() {
 
   return <main className="app-shell">
     {sidebarOpen&&<aside className="sidebar">
-      <div className="brand-row"><div className="brand-symbol"><Workflow size={20}/></div><div className="brand-wordmark"><b>AUTONOMIQ</b><span>WORKFLOW STUDIO</span></div><button className="sidebar-collapse" onClick={()=>setSidebarOpen(false)} aria-label="Collapse sidebar"><PanelLeftClose size={17}/></button></div>
+      <div className="brand-row"><div className="brand-symbol"><img src="/autonomiq-mark.svg" alt="AUTONOMIQ logo" width="34" height="34"/></div><div className="brand-wordmark"><b>AUTONOMIQ</b><span>WORKFLOW STUDIO</span></div><button className="sidebar-collapse" onClick={()=>setSidebarOpen(false)} aria-label="Collapse sidebar"><PanelLeftClose size={17}/></button></div>
       <button className="workspace-select" onClick={()=>flash("Workspace switcher is a frontend preview")}><span className="workspace-avatar">A</span><span className="workspace-meta"><b>Acme workspace</b><small>Personal · Free plan</small></span><ChevronDown size={15}/></button>
       {navGroups.map(group=><div key={group.title}><div className="side-caption">{group.title}</div><nav className="side-nav">{group.items.map(([label,Icon])=><button key={label} onClick={()=>{setActiveView(label);setSelectedNode(null);}} className={activeView===label?"side-link active":"side-link"}><Icon size={17}/><span>{label}</span>{label==="Executions"&&<i className="nav-badge">4</i>}</button>)}</nav></div>)}
       <div className="sidebar-spacer"/>
