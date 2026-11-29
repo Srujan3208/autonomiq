@@ -544,3 +544,27 @@ body{
   .canvas-live-dot,.node-ready i,.autosave i,.app-footer i{animation:none}
   .react-flow__edge.animated path{animation:none}
 }
+
+/* AUTONOMIQ signature mark */
+.brand-row{gap:11px}
+.brand-symbol{
+  width:40px;height:40px;flex:0 0 40px;border-radius:12px;
+  display:grid;place-items:center;overflow:visible;
+  background:radial-gradient(circle,rgba(40,59,255,.16),transparent 72%);
+  box-shadow:none;
+}
+.brand-symbol:after{display:none}
+.brand-symbol img{
+  display:block;width:42px;height:42px;object-fit:contain;
+  filter:drop-shadow(0 0 7px rgba(53,254,228,.24)) drop-shadow(0 0 10px rgba(40,59,255,.25));
+}
+.brand-wordmark b{
+  letter-spacing:1.7px;
+  background:linear-gradient(90deg,#f5f7ff 0%,#f5f7ff 68%,#35FEE4 86%,#C8FF00 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.brand-wordmark span{color:#8b96b8;letter-spacing:2.1px}
+@media(max-width:760px){
+  .brand-row{justify-content:center;padding-left:0;padding-right:0}
+  .brand-symbol{width:40px;height:40px;flex-basis:40px}
+}
