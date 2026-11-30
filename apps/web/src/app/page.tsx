@@ -65,7 +65,9 @@ export default function Home() {
   const [workflowName,setWorkflowName] = useState("Lead qualification");
   const [workflowId,setWorkflowId] = useState<string|null>(null);
   const [saving,setSaving] = useState(false);
-  const [runs,setRuns] = useState<any[]>([]);\n  const [agents,setAgents] = useState<any[]>([]);\n  const [integrationRecords,setIntegrationRecords] = useState<any[]>([]);
+  const [runs,setRuns] = useState<any[]>([]);
+  const [agents,setAgents] = useState<any[]>([]);
+  const [integrationRecords,setIntegrationRecords] = useState<any[]>([]);
   const [versions,setVersions] = useState<any[]>([]);
   const [editingName,setEditingName] = useState(false);
   const [notice,setNotice] = useState("Connect your workspace to save workflows");
@@ -138,7 +140,8 @@ export default function Home() {
   };
 
   const flash = (message:string) => { setNotice(message); setToast(message); window.setTimeout(()=>setToast(""),2600); };
-  const createAgent=async()=>{try{const r=await fetch("/api/agents",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"New AI agent",description:"Configure this agent with a clear task and approved tools.",systemPrompt:"You are an AUTONOMIQ workflow agent. Follow the task instructions and return concise structured results.",configuration:{temperature:0.2,maxTokens:1200}})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not create agent");setAgents(old=>[d.agent,...old]);flash("AI agent saved to workspace");}catch(e){flash(e instanceof Error?e.message:"Sign in to create agents");}};\n  const onConnect = useCallback((connection:Connection)=>{setEdges((eds)=>addEdge({...connection,animated:true},eds));flash("Connection added to canvas");},[setEdges]);
+  const createAgent=async()=>{try{const r=await fetch("/api/agents",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"New AI agent",description:"Configure this agent with a clear task and approved tools.",systemPrompt:"You are an AUTONOMIQ workflow agent. Follow the task instructions and return concise structured results.",configuration:{temperature:0.2,maxTokens:1200}})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not create agent");setAgents(old=>[d.agent,...old]);flash("AI agent saved to workspace");}catch(e){flash(e instanceof Error?e.message:"Sign in to create agents");}};
+  const onConnect = useCallback((connection:Connection)=>{setEdges((eds)=>addEdge({...connection,animated:true},eds));flash("Connection added to canvas");},[setEdges]);
   const addNode = (item:typeof palette[number]) => {
     const id=String(Date.now());
     const next:FlowNode={id,type:"workflow",position:{x:250+Math.round(Math.random()*60),y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,icon:item.icon,accent:item.accent}};
