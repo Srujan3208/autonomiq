@@ -953,3 +953,38 @@ body{
 .auth-switch a{color:#35fee4;text-decoration:none;font-weight:700}
 .auth-back{display:block;margin-top:24px;color:#7886a8;text-align:center;text-decoration:none;font-size:11px}
 .auth-back:hover,.auth-switch a:hover{color:#c8ff00}
+
+/* AUTONOMIQ authentication experience */
+.auth-shell-premium{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 18% 18%,rgba(40,59,255,.19),transparent 38%),radial-gradient(ellipse at 84% 82%,rgba(53,254,228,.09),transparent 34%),#05060f}
+.auth-glow{position:absolute;z-index:-1;width:420px;height:420px;border-radius:50%;filter:blur(90px);opacity:.16;pointer-events:none}
+.auth-glow-one{top:-250px;left:-160px;background:#283bff}.auth-glow-two{right:-230px;bottom:-270px;background:#35fee4}
+.auth-card-premium{position:relative;width:min(100%,470px);padding:clamp(25px,5vw,42px);border:1px solid rgba(121,143,211,.2);border-radius:24px;background:linear-gradient(155deg,rgba(15,21,43,.96),rgba(7,10,22,.98));box-shadow:0 28px 100px rgba(0,0,0,.48),inset 0 1px rgba(255,255,255,.035);backdrop-filter:blur(18px)}
+.auth-card-premium .auth-brand{margin-bottom:27px}
+.auth-mark{display:inline-flex;align-items:center;gap:8px;padding:7px 10px;margin:0 0 20px;border:1px solid rgba(53,254,228,.17);border-radius:999px;background:rgba(53,254,228,.055);color:#83f8e8;font-size:9px;font-weight:800;letter-spacing:1.25px}
+.auth-card-premium .auth-eyebrow{margin-bottom:8px;color:#35fee4}
+.auth-card-premium h1{font-size:clamp(25px,5vw,31px);line-height:1.16;letter-spacing:-1.1px}
+.auth-card-premium .auth-muted{margin:10px 0 23px;font-size:13px}
+.auth-google{width:100%;height:46px;display:flex;align-items:center;justify-content:center;gap:11px;border:1px solid #35405f;border-radius:11px;background:#0b1122;color:#f4f6ff;font-size:12px;font-weight:700;cursor:pointer;transition:border-color .2s,background .2s,transform .2s}
+.auth-google:hover{border-color:#35fee4;background:#101a30;transform:translateY(-1px)}
+.auth-google:disabled{opacity:.6;cursor:wait;transform:none}.auth-google svg{width:18px;height:18px}
+.auth-divider{display:flex;align-items:center;gap:12px;margin:21px 0;color:#687695;font-size:9px;letter-spacing:1.1px;white-space:nowrap}
+.auth-divider span{height:1px;flex:1;background:#252e49}
+.auth-form-premium{gap:13px}
+.auth-form-premium label{gap:7px;color:#cbd3e8;font-size:11px;font-weight:650}
+.auth-input-wrap{position:relative;display:flex;align-items:center}
+.auth-input-wrap>svg{position:absolute;left:13px;color:#7382a6;pointer-events:none}
+.auth-form-premium .auth-input-wrap input{height:46px;padding:0 42px 0 40px;border-color:#2a3553;border-radius:10px;background:#080e1e;color:#f6f8ff;font-size:12px}
+.auth-form-premium .auth-input-wrap input:focus{border-color:#35fee4;box-shadow:0 0 0 3px rgba(53,254,228,.085)}
+.auth-eye{position:absolute;right:9px;display:grid;place-items:center;width:30px;height:30px;border:0;background:transparent;color:#8090b4;cursor:pointer}
+.auth-forgot-row{display:flex;justify-content:flex-end;margin-top:-5px}
+.auth-forgot-row a{color:#35fee4;font-size:11px;text-decoration:none}.auth-forgot-row a:hover{color:#c8ff00}
+.auth-form-premium>button[type=submit]{height:47px;display:flex;align-items:center;justify-content:center;gap:9px;margin-top:4px;border-radius:10px;background:linear-gradient(105deg,#283bff,#35fee4);box-shadow:0 8px 24px rgba(40,59,255,.18);color:#05060f;font-size:12px;font-weight:850;letter-spacing:.1px}
+.auth-form-premium>button[type=submit]:hover{filter:brightness(1.07)}
+.auth-card-premium .auth-switch{margin:21px 0 0;color:#9ba8c7;font-size:11px}
+.auth-card-premium .auth-switch a{color:#35fee4}
+.auth-legal{margin:17px 0 0;color:#626f8e;text-align:center;font-size:9px;line-height:1.55}
+.auth-side-note{position:absolute;bottom:20px;left:50%;display:flex;align-items:center;gap:9px;transform:translateX(-50%);color:#62708e;font-size:8px;font-weight:800;letter-spacing:1.5px;white-space:nowrap}
+.auth-side-note>span:first-child{width:6px;height:6px;border-radius:50%;background:#35fee4;box-shadow:0 0 12px #35fee4}
+.auth-icon-large{display:grid;place-items:center;width:48px;height:48px;margin:0 0 22px;border:1px solid rgba(53,254,228,.2);border-radius:14px;background:rgba(53,254,228,.07);color:#35fee4}
+.auth-password-hint{margin:-6px 0 0;color:#7381a0;font-size:10px}
+@media(max-width:520px){.auth-shell-premium{min-height:100svh;padding:20px 14px 54px}.auth-card-premium{padding:25px 21px;border-radius:19px}.auth-side-note{bottom:17px;font-size:7px;letter-spacing:1px}.auth-card-premium .auth-brand{margin-bottom:24px}}
