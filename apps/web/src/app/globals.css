@@ -882,3 +882,50 @@ body{
 @media(max-width:1050px){.page-content{padding-top:27px}.stats-strip{gap:9px}.settings-panel{padding:18px}}
 @media(max-width:760px){.top-header{backdrop-filter:blur(14px)}.page-content{padding:20px 12px 10px}.heading-main h1{font-size:24px}.stats-strip{gap:8px}.stat-card{min-height:65px;border-radius:10px}.editor-section,.table-panel{border-radius:10px}.editor-toolbar{flex-wrap:wrap;padding:7px 9px}.editor-tabs{min-height:34px;gap:14px}.editor-tools{margin-left:auto}.agent-hero,.integration-banner,.template-hero{padding:15px;gap:12px}.agent-grid{grid-template-columns:1fr}.settings-layout{grid-template-columns:1fr;gap:10px}.settings-nav{display:flex;overflow-x:auto;gap:5px;white-space:nowrap}.settings-nav button{flex:0 0 auto;padding:0 11px}.settings-panel{padding:16px}.profile-cover{height:112px}.profile-identity{padding:0 15px 15px;gap:10px}.profile-plan{font-size:7px;padding:4px 6px}.profile-form-grid{grid-template-columns:1fr;padding:17px;gap:14px}.profile-field-wide{grid-column:auto}.profile-security-row{margin:0 17px 15px;align-items:flex-start}.profile-security-row em{display:none}.profile-save-row{padding:0 17px 17px;align-items:flex-start;gap:12px;flex-direction:column}.profile-save-row button{width:100%}}
 @media(prefers-reduced-motion:reduce){.stat-card,.agent-card,.integration-card,.template-card,.help-card,.button-primary,.button-quiet,.side-link{transition:none!important}}
+
+
+/* Execution usage + reliable workflow canvas full-screen */
+.plan-card{
+  padding:15px 15px 14px;
+  border-radius:14px;
+  background:linear-gradient(145deg,rgba(40,59,255,.17),rgba(11,16,32,.98) 72%);
+}
+.plan-card-head{align-items:center;font-size:11px;font-weight:600;letter-spacing:.1px}
+.plan-card-head b{
+  min-width:43px;height:28px;padding:0 8px;display:grid;place-items:center;
+  border-radius:8px;color:#C8FF00;background:rgba(200,255,0,.10);
+  border:1px solid rgba(200,255,0,.25);font-size:13px;font-variant-numeric:tabular-nums;
+}
+.usage-bar{
+  height:9px;margin:13px 0 9px;border-radius:99px;overflow:hidden;
+  background:rgba(132,148,190,.20);box-shadow:inset 0 1px 3px rgba(0,0,0,.35);
+}
+.usage-bar i{
+  display:block;height:100%;min-width:4px;border-radius:99px;
+  background:linear-gradient(90deg,#283BFF 0%,#35FEE4 68%,#C8FF00 100%);
+  box-shadow:0 0 12px rgba(53,254,228,.42);
+  transition:width .35s ease;
+}
+.plan-card small{display:block;font-size:10px;line-height:1.5;color:#aab5d0;font-variant-numeric:tabular-nums}
+.plan-card button{margin-top:12px;font-size:10px}
+.fullscreen-toggle{white-space:nowrap}
+.fullscreen-toggle>span{display:inline}
+.editor-section:fullscreen,
+.editor-section.editor-fullscreen:fullscreen{
+  width:100vw;height:100dvh;max-width:none;margin:0;border:0;border-radius:0;
+  background:#070a16;display:flex;flex-direction:column;overflow:hidden;
+}
+.editor-section:fullscreen .editor-toolbar{flex:0 0 52px;height:52px;padding-inline:18px}
+.editor-section:fullscreen .editor-body{flex:1;min-height:0;height:calc(100dvh - 52px);overflow:hidden}
+.editor-section:fullscreen .canvas-area{height:auto;min-height:0;flex:1}
+.editor-section:fullscreen .canvas-area>.react-flow{height:100%;width:100%}
+.editor-section:fullscreen .inspector{max-height:100%;overflow:auto}
+.editor-section:fullscreen .node-picker{max-height:calc(100% - 24px);overflow:auto}
+.editor-section:fullscreen .canvas-topline{z-index:5}
+@media(max-width:760px){
+  .fullscreen-toggle>span{display:none}
+  .editor-section:fullscreen .editor-toolbar{padding-inline:9px;gap:8px}
+  .editor-section:fullscreen .editor-tools{gap:5px}
+  .editor-section:fullscreen .editor-body{height:calc(100dvh - 52px)}
+}
+@media(prefers-reduced-motion:reduce){.usage-bar i{transition:none}}
