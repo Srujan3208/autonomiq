@@ -99,6 +99,36 @@ export default function Home() {
     document.addEventListener("fullscreenchange", syncFullscreen);
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
+  useEffect(() => {
+    let cancelled=false;
+    fetch("/api/workflows").then(r=>r.ok?r.json():null).then(async data=>{
+      if(cancelled||!data?.workflows?.length)return;
+      const first=data.workflows[0];
+      setWorkflowId(first.id);setWorkflowName(first.name);
+      const history=await fetch("/api/workflows/"+first.id+"/versions").then(r=>r.ok?r.json():null);
+      const definition=history?.versions?.[0]?.definition;
+      if(!cancelled&&definition){setNodes(Array.isArray(definition.nodes)?definition.nodes:[]);setEdges(Array.isArray(definition.edges)?definition.edges:[]);}
+    }).catch(()=>{});
+    return ()=>{cancelled=true;};
+  },[setNodes,setEdges]);
+
+  useEffect(()=>{
+    if(activeTab==="Runs") fetch("/api/runs").then(r=>r.ok?r.json():null).then(d=>setRuns(d?.runs||[])).catch(()=>{});
+    if(activeTab==="Versions"&&workflowId) fetch("/api/workflows/"+workflowId+"/versions").then(r=>r.ok?r.json():null).then(d=>setVersions(d?.versions||[])).catch(()=>{});
+  },[activeTab,workflowId]);
+
+  const saveWorkflow=async():Promise<string|null>=>{
+    setSaving(true);
+    try{
+      const response=await fetch("/api/workflows",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:workflowId,name:workflowName,description:"",status:"draft",changeNote:"Saved from workflow editor",definition:{nodes,edges}})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Save failed");
+      setWorkflowId(result.workflow.id);setWorkflowName(result.workflow.name);flash("Workflow saved · version "+result.workflow.current_version);
+      return result.workflow.id as string;
+    }catch(e){flash(e instanceof Error?e.message:"Sign in to save this workflow");return null;}
+    finally{setSaving(false);}
+  };
+
   const toggleEditorFullscreen = async () => {
     try {
       if (document.fullscreenElement === editorSectionRef.current) await document.exitFullscreen();
@@ -114,7 +144,7 @@ export default function Home() {
     const next:FlowNode={id,type:"workflow",position:{x:250+Math.round(Math.random()*60),y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,icon:item.icon,accent:item.accent}};
     setNodes(current=>[...current,next]);setShowPalette(false);setSelectedNode(next);flash(item.label+" added");
   };
-  const runWorkflow = async () => { if(!workflowId){await saveWorkflow();} setRunning(true); try { let id=workflowId; if(!id){const saved=await fetch("/api/workflows").then(r=>r.json());id=saved.workflows?.[0]?.id;} if(!id)throw new Error("Save this workflow before running it"); const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
+  const runWorkflow = async () => { let id=workflowId; if(!id) id=await saveWorkflow(); else await saveWorkflow(); if(!id)return; setRunning(true); try { const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
   const filteredPalette = useMemo(()=>palette.filter(x=>x.label.toLowerCase().includes(search.toLowerCase())),[search]);
   const createWorkflow = async () => {if(!newWorkflowName.trim())return;setWorkflowName(newWorkflowName.trim());setNodes([]);setEdges([]);setWorkflowId(null);setSelectedNode(null);setActiveView("Workflows");setActiveTab("Editor");setShowNewWorkflow(false);setNewWorkflowName("");flash("New workflow draft · save to persist");};
   const pageTitle = activeView==="Workflows"?"Workflows":activeView;
