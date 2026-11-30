@@ -115,6 +115,8 @@ export default function Home() {
   },[setNodes,setEdges]);
 
   useEffect(()=>{
+    if(activeView==="AI Agents") fetch("/api/agents").then(r=>r.ok?r.json():null).then(d=>setAgents(d?.agents||[])).catch(()=>{});
+    if(activeView==="Integrations"||activeView==="Credentials") fetch("/api/integrations").then(r=>r.ok?r.json():null).then(d=>setIntegrationRecords(d?.integrations||[])).catch(()=>{});
     if(activeTab==="Runs") fetch("/api/runs").then(r=>r.ok?r.json():null).then(d=>setRuns(d?.runs||[])).catch(()=>{});
     if(activeTab==="Versions"&&workflowId) fetch("/api/workflows/"+workflowId+"/versions").then(r=>r.ok?r.json():null).then(d=>setVersions(d?.versions||[])).catch(()=>{});
   },[activeTab,workflowId]);
