@@ -23,8 +23,15 @@ export async function POST(request: Request) {
     status:"queued",trigger_type:typeof body.triggerType==="string" ? body.triggerType.slice(0,40) : "manual",
     input:body.input && typeof body.input==="object" ? body.input : {},requested_by:user.id
   }).select("id,status,workflow_version,created_at").single();
-  if (error) return jsonError("Could not queue workflow execution",500);
-  // Best-effort immediate drain; the durable queue record remains available for a later worker retry.
+  if (error) return jsonError("Could not create workflow run",500);
+  const { error: queueError } = await supabase.from("workflow_jobs").insert({
+    workspace_id:workspaceId,run_id:data.id,job_type:"workflow_execution",
+    payload:{runId:data.id},status:"queued",max_attempts:5
+  });
+  if (queueError) {
+    await supabase.from("workflow_runs").update({status:"failed",error:{code:"QUEUE_INSERT_FAILED"}}).eq("id",data.id);
+    return jsonError("Workflow run was created but could not be queued",500);
+  }
   const { error: workerError } = await supabase.functions.invoke("workflow-worker", { body: { limit: 1 } });
-  return Response.json({ run:data, workerTriggered: !workerError },{status:202});
+  return Response.json({ run:data, queued:true, workerTriggered: !workerError },{status:202});
 }
