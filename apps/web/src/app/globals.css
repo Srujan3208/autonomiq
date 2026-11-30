@@ -1067,3 +1067,21 @@ body{
  .auth-card-premium .auth-switch{margin-top:14px}
  .auth-card-premium .auth-legal{margin-top:10px}
 }
+
+
+/* Profile access and account security */
+.header-avatar{border:1px solid rgba(53,254,228,.32);cursor:pointer;font:inherit;transition:transform .18s,border-color .18s,box-shadow .18s}
+.header-avatar:hover{transform:translateY(-1px);border-color:#35FEE4;box-shadow:0 0 0 3px rgba(53,254,228,.1)}
+.header-avatar:focus-visible{outline:2px solid #35FEE4;outline-offset:3px}
+.profile-help{display:block;margin-top:5px;color:#8290ad;font-size:10px;line-height:1.5}
+.profile-loading{padding:24px;color:#aab5d0;font-size:12px}
+.profile-password-card{margin:0 24px 22px;padding:20px;border:1px solid rgba(123,139,190,.22);border-radius:12px;background:linear-gradient(145deg,rgba(12,18,34,.92),rgba(7,10,20,.96))}
+.profile-password-heading{display:flex;align-items:center;gap:11px;margin-bottom:17px}
+.profile-password-heading>span{display:grid;place-items:center;width:34px;height:34px;border:1px solid rgba(53,254,228,.2);border-radius:9px;background:rgba(53,254,228,.07);color:#35FEE4}
+.profile-password-heading b{display:block;color:#f3f6ff;font-size:13px}
+.profile-password-heading small,.profile-password-actions small{display:block;margin-top:4px;color:#8d9ab8;font-size:10px;line-height:1.5}
+.profile-password-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.profile-password-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:17px}
+.profile-password-actions button{white-space:nowrap}
+.profile-feedback{margin:12px 24px 18px;padding:10px 12px;border:1px solid rgba(53,254,228,.2);border-radius:9px;background:rgba(53,254,228,.06);color:#b5fff2;font-size:11px;line-height:1.5}
+@media(max-width:760px){.profile-password-card{margin:0 17px 17px;padding:15px}.profile-password-grid{grid-template-columns:1fr}.profile-password-actions{align-items:stretch;flex-direction:column}.profile-password-actions button{width:100%}.profile-feedback{margin-inline:17px}}
