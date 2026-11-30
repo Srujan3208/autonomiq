@@ -3,6 +3,32 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const url=Deno.env.get("SUPABASE_URL")!, anonKey=Deno.env.get("SUPABASE_ANON_KEY")!, serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
+function orderNodes(nodes:any[],edges:any[]){
+ const byId=new Map(nodes.map((node:any)=>[String(node.id),node]));
+ const indegree=new Map(nodes.map((node:any)=>[String(node.id),0]));
+ const outgoing=new Map(nodes.map((node:any)=>[String(node.id),[] as string[]]));
+ for(const edge of edges){
+  const source=String(edge.source??""),target=String(edge.target??"");
+  if(!byId.has(source)||!byId.has(target)) throw new Error("Workflow contains an edge connected to a missing node");
+  outgoing.get(source)!.push(target);
+  indegree.set(target,(indegree.get(target)||0)+1);
+ }
+ const position=(node:any)=>({y:Number(node.position?.y??0),x:Number(node.position?.x??0)});
+ const ready=nodes.filter((node:any)=>(indegree.get(String(node.id))||0)===0);
+ const sortReady=()=>ready.sort((a:any,b:any)=>position(a).y-position(b).y||position(a).x-position(b).x||String(a.id).localeCompare(String(b.id)));
+ const ordered:any[]=[];
+ while(ready.length){
+  sortReady();
+  const node=ready.shift()!;
+  ordered.push(node);
+  for(const next of outgoing.get(String(node.id))||[]){
+   const degree=(indegree.get(next)||0)-1;indegree.set(next,degree);
+   if(degree===0) ready.push(byId.get(next));
+  }
+ }
+ if(ordered.length!==nodes.length) throw new Error("Workflow graph contains a cycle; connect nodes in a directed acyclic graph");
+ return ordered;
+}
 async function agentNode(node:any,input:any,workspaceId:string,runId:string){
  const agentId=node.data?.agentId||node.data?.config?.agentId;
  if(!agentId) throw new Error("AI Agent node requires a configured agent");
@@ -57,7 +83,7 @@ Deno.serve(async(req:Request)=>{
    if(!nodes.length) throw new Error("Workflow has no nodes");
    await admin.from("workflow_runs").update({status:"running",started_at:new Date().toISOString(),attempt:run.attempt+1}).eq("id",run.id);
    let value=run.input||{},done=0;
-   const ordered=[...nodes].sort((a:any,b:any)=>(a.position?.y??0)-(b.position?.y??0));
+   const ordered=orderNodes(nodes,edges);
    for(const node of ordered){
     const {data:step,error:stepError}=await admin.from("workflow_run_steps").insert({run_id:run.id,node_id:String(node.id),node_type:String(node.data?.category||node.type||"node"),status:"running",input:value,started_at:new Date().toISOString()}).select("id").single();
     if(stepError) throw stepError;
@@ -73,9 +99,10 @@ Deno.serve(async(req:Request)=>{
    results.push({runId:run.id,status:"succeeded",completedSteps:done});
   }catch(e){
    const message=String(e);
-   await admin.from("workflow_runs").update({status:"failed",error:{message},finished_at:new Date().toISOString()}).eq("id",job.run_id);
+   const willRetry=Number(job.attempts)<Number(job.max_attempts);
+   await admin.from("workflow_runs").update({status:willRetry?"queued":"failed",error:{message,retryable:willRetry,attempt:job.attempts,maxAttempts:job.max_attempts},finished_at:willRetry?null:new Date().toISOString()}).eq("id",job.run_id);
    await admin.rpc("complete_workflow_job",{p_job_id:job.id,p_success:false,p_error:{message},p_retry_seconds:Math.min(900,15*Math.max(1,job.attempts))});
-   results.push({runId:job.run_id,status:"failed",error:message});
+   results.push({runId:job.run_id,status:willRetry?"retry_queued":"failed",error:message});
   }
  }
  return json({processed:results.length,results});
