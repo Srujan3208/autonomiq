@@ -70,22 +70,30 @@ Deno.serve(async(req:Request)=>{
  const {data:{user},error:authError}=await userClient.auth.getUser();
  if(authError||!user) return json({error:"Unauthorized"},401);
  const body=await req.json().catch(()=>({})),limit=Math.max(1,Math.min(5,Number(body.limit||1)));
- const {data:jobs,error:claimError}=await admin.rpc("claim_workflow_jobs",{p_worker_id:crypto.randomUUID(),p_limit:limit});
- if(claimError) return json({error:"Could not claim jobs"},500);
+ const [ownedResult,memberResult]=await Promise.all([
+  admin.from("workspaces").select("id").eq("owner_id",user.id),
+  admin.from("workspace_members").select("workspace_id").eq("user_id",user.id).not("accepted_at","is",null)
+ ]);
+ if(ownedResult.error||memberResult.error) return json({error:"Could not resolve workspace access"},500);
+ const workspaceIds=[...new Set([...(ownedResult.data||[]).map((x:any)=>x.id),...(memberResult.data||[]).map((x:any)=>x.workspace_id)])];
+ if(!workspaceIds.length) return json({processed:0,results:[]});
+ const {data:jobs,error:claimError}=await admin.rpc("claim_workflow_jobs_scoped",{p_worker_id:crypto.randomUUID(),p_limit:limit,p_workspace_ids:workspaceIds});
+ if(claimError) return json({error:"Could not claim workspace jobs"},500);
  const results=[];
  for(const job of jobs||[]){
   try{
    const {data:run,error:runError}=await admin.from("workflow_runs").select("*").eq("id",job.run_id).single();
    if(runError||!run) throw new Error("Execution record not found");
-   const {data:workflow}=await admin.from("workflows").select("definition").eq("id",run.workflow_id).eq("workspace_id",run.workspace_id).single();
-   if(!workflow) throw new Error("Workflow definition not found");
-   const def=workflow.definition||{},nodes=Array.isArray(def.nodes)?def.nodes:[],edges=Array.isArray(def.edges)?def.edges:[];
+   if(!workspaceIds.includes(run.workspace_id)) throw new Error("Workspace access denied for this execution");
+   const {data:version,error:versionError}=await admin.from("workflow_versions").select("definition").eq("workflow_id",run.workflow_id).eq("version",run.workflow_version).single();
+   if(versionError||!version) throw new Error("Pinned workflow version not found");
+   const def=version.definition||{},nodes=Array.isArray(def.nodes)?def.nodes:[],edges=Array.isArray(def.edges)?def.edges:[];
    if(!nodes.length) throw new Error("Workflow has no nodes");
    await admin.from("workflow_runs").update({status:"running",started_at:new Date().toISOString(),attempt:run.attempt+1}).eq("id",run.id);
    let value=run.input||{},done=0;
    const ordered=orderNodes(nodes,edges);
    for(const node of ordered){
-    const {data:step,error:stepError}=await admin.from("workflow_run_steps").insert({run_id:run.id,node_id:String(node.id),node_type:String(node.data?.category||node.type||"node"),status:"running",input:value,started_at:new Date().toISOString()}).select("id").single();
+    const {data:step,error:stepError}=await admin.from("workflow_run_steps").upsert({run_id:run.id,node_id:String(node.id),node_type:String(node.data?.category||node.type||"node"),status:"running",input:value,output:null,error:null,attempt:Number(run.attempt||0)+1,started_at:new Date().toISOString(),finished_at:null},{onConflict:"run_id,node_id"}).select("id").single();
     if(stepError) throw stepError;
     try{
      value=await execute(node,value,run.workspace_id,run.id);
