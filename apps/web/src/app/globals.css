@@ -1085,3 +1085,36 @@ body{
 .profile-password-actions button{white-space:nowrap}
 .profile-feedback{margin:12px 24px 18px;padding:10px 12px;border:1px solid rgba(53,254,228,.2);border-radius:9px;background:rgba(53,254,228,.06);color:#b5fff2;font-size:11px;line-height:1.5}
 @media(max-width:760px){.profile-password-card{margin:0 17px 17px;padding:15px}.profile-password-grid{grid-template-columns:1fr}.profile-password-actions{align-items:stretch;flex-direction:column}.profile-password-actions button{width:100%}.profile-feedback{margin-inline:17px}}
+
+
+/* Live usage and plan panel */
+.usage-plan-panel{margin-top:22px;padding:24px;border:1px solid rgba(255,255,255,.09);border-radius:18px;background:linear-gradient(145deg,rgba(40,59,255,.10),rgba(255,255,255,.025));}
+.usage-plan-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:20px}
+.usage-plan-eyebrow{font-size:10px;letter-spacing:.16em;color:#35FEE4;font-weight:700}
+.usage-plan-top h3{margin:7px 0 5px;font-size:22px;color:#fff;text-transform:capitalize}
+.usage-plan-top p,.usage-disclaimer{font-size:12px;color:rgba(255,255,255,.48);margin:0}
+.usage-plan-top button{display:flex;align-items:center;gap:7px}
+.usage-status{display:flex;align-items:center;gap:9px;padding:12px 14px;border-radius:10px;font-size:12px;font-weight:600;margin-bottom:18px}
+.usage-status span{margin-left:auto;font-weight:400;opacity:.65}
+.usage-status-ok{background:rgba(53,254,228,.07);color:#35FEE4}
+.usage-status-warning{background:rgba(255,190,70,.09);color:#ffc45b}
+.usage-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.usage-summary-grid>div{padding:16px;border:1px solid rgba(255,255,255,.07);border-radius:12px;background:rgba(255,255,255,.025);min-width:0}
+.usage-summary-grid span{display:flex;align-items:center;gap:7px;color:rgba(255,255,255,.55);font-size:11px}
+.usage-summary-grid strong{display:block;margin:10px 0 4px;font-size:23px;color:#fff;overflow-wrap:anywhere}
+.usage-summary-grid small,.usage-meter-foot{font-size:10px;color:rgba(255,255,255,.4)}
+.usage-meters{display:grid;gap:18px}
+.usage-meter-heading{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:rgba(255,255,255,.7)}
+.usage-meter-heading b{color:#fff;font-variant-numeric:tabular-nums}
+.usage-meter-heading small{color:rgba(255,255,255,.42);font-weight:400}
+.usage-meter-track{height:7px;margin:9px 0 5px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
+.usage-meter-track span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#283BFF,#35FEE4);transition:width .3s ease}
+.usage-meter-foot{display:block}
+.usage-plan-footer{display:flex;justify-content:space-between;margin-top:22px;padding-top:15px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:rgba(255,255,255,.55)}
+.usage-plan-footer b{color:#fff}
+.usage-disclaimer{margin-top:14px;line-height:1.5}
+.usage-error{padding:12px;border-radius:9px;background:rgba(255,80,80,.08);color:#ff9b9b;font-size:12px}
+.usage-loading{font-size:12px;color:rgba(255,255,255,.5)}
+.usage-spin{animation:usage-spin .8s linear infinite}
+@keyframes usage-spin{to{transform:rotate(360deg)}}
+@media(max-width:640px){.usage-plan-panel{padding:17px}.usage-summary-grid{grid-template-columns:1fr}.usage-status{flex-wrap:wrap}.usage-status span{width:100%;margin-left:25px}.usage-plan-top h3{font-size:19px}}
