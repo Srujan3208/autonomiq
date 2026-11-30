@@ -7,6 +7,10 @@ import { Activity, ArrowDownToLine, ArrowRight, Bot, Boxes, Braces, Check, Chevr
 
 type FlowData = { title: string; subtitle: string; category: string; icon: string; accent: string };
 type FlowNode = Node<FlowData>;
+type WorkflowRun = { id: string; status: string; workflow_version: number; created_at: string; workflows?: { name?: string | null } | null; name?: string; time?: string; duration?: string };
+type AgentRecord = { id: string; name: string; description?: string | null; model_name?: string | null; is_active?: boolean };
+type IntegrationRecord = { id: string; display_name: string; provider: string; status: string };
+type WorkflowVersion = { id: string; version: number; change_note?: string | null; created_at: string };
 const iconMap: Record<string, typeof Zap> = { webhook: Webhook, agent: Bot, condition: GitBranch, http: Globe2, code: Code2, database: Database, transform: Braces, trigger: Zap };
 function WorkflowNode({ data, selected }: NodeProps<FlowNode>) {
   const Icon = iconMap[data.icon] || Sparkles;
@@ -33,8 +37,6 @@ const navGroups: { title: string; items: [string, React.ComponentType<{ size?: n
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["Settings",Settings2],["Help & docs",CircleHelp]]}
 ];
-const demoRuns: any[] = [];
-const integrations: any[] = [];
 
 export default function Home() {
   const [nodes,setNodes,onNodesChange] = useNodesState<FlowNode>(starterNodes);
@@ -48,16 +50,16 @@ export default function Home() {
   const [workflowName,setWorkflowName] = useState("Untitled workflow");
   const [workflowId,setWorkflowId] = useState<string|null>(null);
   const [saving,setSaving] = useState(false);
-  const [runs,setRuns] = useState<any[]>([]);
-  const [agents,setAgents] = useState<any[]>([]);
-  const [integrationRecords,setIntegrationRecords] = useState<any[]>([]);
+  const [runs,setRuns] = useState<WorkflowRun[]>([]);
+  const [agents,setAgents] = useState<AgentRecord[]>([]);
+  const [integrationRecords,setIntegrationRecords] = useState<IntegrationRecord[]>([]);
   const [showProviderForm,setShowProviderForm] = useState(false);
   const [providerName,setProviderName] = useState("openai");
   const [providerLabel,setProviderLabel] = useState("OpenAI");
   const [providerModel,setProviderModel] = useState("gpt-4o-mini");
   const [providerBaseUrl,setProviderBaseUrl] = useState("https://api.openai.com/v1");
   const [providerApiKey,setProviderApiKey] = useState("");
-  const [versions,setVersions] = useState<any[]>([]);
+  const [versions,setVersions] = useState<WorkflowVersion[]>([]);
   const [editingName,setEditingName] = useState(false);
   const [notice,setNotice] = useState("Connect your workspace to save workflows");
   const [running,setRunning] = useState(false);
