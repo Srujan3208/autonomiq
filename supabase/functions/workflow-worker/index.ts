@@ -91,15 +91,35 @@ Deno.serve(async(req:Request)=>{
    if(!nodes.length) throw new Error("Workflow has no nodes");
    await admin.from("workflow_runs").update({status:"running",started_at:new Date().toISOString(),attempt:run.attempt+1}).eq("id",run.id);
    let value=run.input||{},done=0;
-   const ordered=orderNodes(nodes,edges);
+   const ordered=orderNodes(nodes,edges),outputs=new Map<string,any>(),conditionResults=new Map<string,boolean>(),executed=new Set<string>();
    for(const node of ordered){
-    const {data:step,error:stepError}=await admin.from("workflow_run_steps").upsert({run_id:run.id,node_id:String(node.id),node_type:String(node.data?.category||node.type||"node"),status:"running",input:value,output:null,error:null,attempt:Number(run.attempt||0)+1,started_at:new Date().toISOString(),finished_at:null},{onConflict:"run_id,node_id"}).select("id").single();
+    const nodeId=String(node.id),incoming=edges.filter((edge:any)=>String(edge.target)===nodeId);
+    const eligible=incoming.filter((edge:any)=>{
+     const source=String(edge.source),branch=conditionResults.get(source),handle=String(edge.sourceHandle??"").toLowerCase();
+     if(!executed.has(source)) return false;
+     if(branch===undefined||!handle) return true;
+     if(["true","yes","passed","success"].includes(handle)) return branch===true;
+     if(["false","no","failed","failure"].includes(handle)) return branch===false;
+     return true;
+    });
+    if(incoming.length>0&&eligible.length===0){
+     const {error:skipError}=await admin.from("workflow_run_steps").upsert({run_id:run.id,node_id:nodeId,node_type:String(node.data?.category||node.type||"node"),status:"skipped",input:null,output:null,error:null,attempt:Number(run.attempt||0)+1,finished_at:new Date().toISOString()},{onConflict:"run_id,node_id"});
+     if(skipError) throw skipError;
+     continue;
+    }
+    const nodeInput=incoming.length===0?(run.input||{}):eligible.length===1?(outputs.get(String(eligible[0].source))??{}):Object.fromEntries(eligible.map((edge:any)=>[String(edge.source),outputs.get(String(edge.source))??null]));
+    const {data:step,error:stepError}=await admin.from("workflow_run_steps").upsert({run_id:run.id,node_id:nodeId,node_type:String(node.data?.category||node.type||"node"),status:"running",input:nodeInput,output:null,error:null,attempt:Number(run.attempt||0)+1,started_at:new Date().toISOString(),finished_at:null},{onConflict:"run_id,node_id"}).select("id").single();
     if(stepError) throw stepError;
     try{
-     value=await execute(node,value,run.workspace_id,run.id);
-     await admin.from("workflow_run_steps").update({status:"succeeded",output:value,finished_at:new Date().toISOString()}).eq("id",step.id);done++;
-     if(node.data?.icon==="condition"&&value?.condition===false) break;
-    }catch(e){await admin.from("workflow_run_steps").update({status:"failed",error:{message:String(e)},finished_at:new Date().toISOString()}).eq("id",step.id);throw e;}
+     const output=await execute(node,nodeInput,run.workspace_id,run.id);
+     const {error:stepUpdateError}=await admin.from("workflow_run_steps").update({status:"succeeded",output,finished_at:new Date().toISOString()}).eq("id",step.id);
+     if(stepUpdateError) throw stepUpdateError;
+     outputs.set(nodeId,output);executed.add(nodeId);value=output;done++;
+     if(String(node.data?.icon||node.data?.category||node.type||"").toLowerCase().includes("condition")) conditionResults.set(nodeId,Boolean(output?.condition));
+    }catch(e){
+     await admin.from("workflow_run_steps").update({status:"failed",error:{message:String(e)},finished_at:new Date().toISOString()}).eq("id",step.id);
+     throw e;
+    }
    }
    await admin.from("workflow_runs").update({status:"succeeded",output:value,finished_at:new Date().toISOString()}).eq("id",run.id);
    await admin.from("usage_events").insert({workspace_id:run.workspace_id,user_id:run.requested_by,run_id:run.id,event_type:"workflow_execution",quantity:1,unit:"run",metadata:{completed_steps:done}});
