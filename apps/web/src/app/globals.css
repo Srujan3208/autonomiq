@@ -1031,3 +1031,39 @@ body{
  .auth-card-premium{width:100%;padding:25px 21px;border-radius:19px}
  .auth-form-premium .auth-eye{width:32px;height:32px;min-height:32px}
 }
+
+/* Brand hierarchy and breathing room for the sign-in card */
+.auth-card-premium{width:min(100%,480px);padding:38px 42px}
+.auth-card-premium .auth-brand{display:flex;width:max-content;max-width:100%;align-items:center;justify-content:center;margin:0 auto 13px;font-size:15px;letter-spacing:1.8px}
+.auth-card-premium .auth-brand span{width:34px;height:34px}
+.auth-card-premium .auth-mark{display:flex;width:max-content;max-width:100%;align-items:center;justify-content:center;margin:0 auto 29px;padding:7px 12px;font-size:9px;letter-spacing:1.15px}
+.auth-card-premium .auth-eyebrow{margin-bottom:10px}
+.auth-card-premium h1{max-width:100%;font-size:clamp(25px,3vw,30px);line-height:1.2}
+.auth-card-premium .auth-muted{margin:11px 0 23px;line-height:1.65}
+.auth-card-premium .auth-google{height:48px}
+.auth-card-premium .auth-divider{margin:22px 0}
+.auth-form-premium{gap:15px}
+.auth-form-premium label{gap:8px;font-size:12px}
+.auth-form-premium .auth-input-wrap input{height:48px;font-size:13px}
+.auth-form-premium>button[type=submit]{height:48px;margin-top:6px}
+.auth-card-premium .auth-switch{margin-top:22px}
+.auth-card-premium .auth-legal{margin-top:16px}
+@media(max-width:520px){
+ .auth-card-premium{width:100%;padding:29px 22px}
+ .auth-card-premium .auth-brand{margin-bottom:11px}
+ .auth-card-premium .auth-mark{margin-bottom:23px}
+ .auth-card-premium .auth-divider{margin:18px 0}
+ .auth-form-premium{gap:13px}
+ .auth-form-premium .auth-input-wrap input{height:46px}
+ .auth-form-premium>button[type=submit]{height:46px}
+}
+@media(max-height:720px) and (min-width:521px){
+ .auth-card-premium{padding:26px 36px}
+ .auth-card-premium .auth-mark{margin-bottom:17px}
+ .auth-card-premium .auth-divider{margin:14px 0}
+ .auth-form-premium{gap:10px}
+ .auth-form-premium .auth-input-wrap input{height:42px}
+ .auth-form-premium>button[type=submit]{height:43px}
+ .auth-card-premium .auth-switch{margin-top:14px}
+ .auth-card-premium .auth-legal{margin-top:10px}
+}
