@@ -24,5 +24,7 @@ export async function POST(request: Request) {
     input:body.input && typeof body.input==="object" ? body.input : {},requested_by:user.id
   }).select("id,status,workflow_version,created_at").single();
   if (error) return jsonError("Could not queue workflow execution",500);
-  // Best-effort immediate drain; the durable queue record remains available for a later worker retry.\n  const { error: workerError } = await supabase.functions.invoke("workflow-worker", { body: { limit: 1 } });\n  return Response.json({ run:data, workerTriggered: !workerError },{status:202});
+  // Best-effort immediate drain; the durable queue record remains available for a later worker retry.
+  const { error: workerError } = await supabase.functions.invoke("workflow-worker", { body: { limit: 1 } });
+  return Response.json({ run:data, workerTriggered: !workerError },{status:202});
 }
