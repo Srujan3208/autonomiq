@@ -15,23 +15,12 @@ export async function POST(request: Request) {
   if (!user || !workspaceId) return jsonError("Unauthorized",401);
   const body = await request.json().catch(()=>null);
   if (!body || typeof body.workflowId!=="string") return jsonError("workflowId is required");
-  const { data: workflow,error: workflowError } = await supabase.from("workflows").select("id,current_version,status").eq("id",body.workflowId).eq("workspace_id",workspaceId).maybeSingle();
-  if (workflowError || !workflow) return jsonError("Workflow not found",404);
-  if (workflow.status==="archived") return jsonError("Archived workflows cannot be run",409);
-  const { data,error } = await supabase.from("workflow_runs").insert({
-    workspace_id:workspaceId,workflow_id:workflow.id,workflow_version:workflow.current_version,
-    status:"queued",trigger_type:typeof body.triggerType==="string" ? body.triggerType.slice(0,40) : "manual",
-    input:body.input && typeof body.input==="object" ? body.input : {},requested_by:user.id
-  }).select("id,status,workflow_version,created_at").single();
-  if (error) return jsonError("Could not create workflow run",500);
-  const { error: queueError } = await supabase.from("workflow_jobs").insert({
-    workspace_id:workspaceId,run_id:data.id,job_type:"workflow_execution",
-    payload:{runId:data.id},status:"queued",max_attempts:5
+  const { data,error } = await supabase.rpc("enqueue_workflow_run", {
+    p_workflow_id: body.workflowId,
+    p_input: body.input && typeof body.input==="object" ? body.input : {},
+    p_trigger_type: typeof body.triggerType==="string" ? body.triggerType.slice(0,40) : "manual"
   });
-  if (queueError) {
-    await supabase.from("workflow_runs").update({status:"failed",error:{code:"QUEUE_INSERT_FAILED"}}).eq("id",data.id);
-    return jsonError("Workflow run was created but could not be queued",500);
-  }
+  if (error) return jsonError(error.message, error.code==="42501"?403:400);
   const { error: workerError } = await supabase.functions.invoke("workflow-worker", { body: { limit: 1 } });
   return Response.json({ run:data, queued:true, workerTriggered: !workerError },{status:202});
 }
