@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   if (!data || data.error) return jsonError(data?.error || "AI workflow generation failed", 502);
   const draft = data.draft ?? data.workflowDraft ?? data;
   const graph = draft.proposed_definition ?? draft.definition ?? draft.workflow ?? data.workflow ?? {};
-  const nodes = Array.isArray(graph.nodes) ? graph.nodes as Array<{id?:string;name?:string;label?:string;type?:string;data?:{title?:string;subtitle?:string;category?:string}}> : [];
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes as Array<{id?:string;name?:string;label?:string;type?:string;description?:string;kind?:string;data?:{title?:string;subtitle?:string;category?:string}}> : [];
   const edges = Array.isArray(graph.edges) ? graph.edges : [];
   const steps = nodes.map((node, index: number) => ({
     id: String(node.id ?? index),
