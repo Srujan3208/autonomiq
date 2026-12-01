@@ -11,7 +11,7 @@ export default function LoginPage() {
  const [busy,setBusy]=useState(false); const [googleBusy,setGoogleBusy]=useState(false);
  const [showPassword,setShowPassword]=useState(false); const [error,setError]=useState("");
  useEffect(()=>{const code=new URLSearchParams(window.location.search).get("error");if(code){const messages:Record<string,string>={auth_callback:"Google sign-in could not be completed. Please try again.",session_restore:"Your sign-in completed but the session could not be restored. Please try again.",workspace:"Your account is signed in, but workspace setup failed. Please retry.",auth_not_configured:"Authentication is not configured on this deployment."};setError(messages[code]||"Sign-in could not be completed. Please try again.");}},[]);
- function getNextPath(){const value=new URLSearchParams(window.location.search).get("next");if(!value||!value.startsWith("/")||value.startsWith("//")||value.includes("\\\\"))return "/";try{const resolved=new URL(value,window.location.origin);return resolved.origin===window.location.origin?resolved.pathname+resolved.search+resolved.hash:"/";}catch{return "/";}}
+ function getNextPath(){const value=new URLSearchParams(window.location.search).get("next");if(!value||!value.startsWith("/")||value.startsWith("//")||value.includes("\\"))return "/";try{const resolved=new URL(value,window.location.origin);return resolved.origin===window.location.origin?resolved.pathname+resolved.search+resolved.hash:"/";}catch{return "/";}}
  async function finishLogin(){
   const response=await fetch("/api/onboarding/workspace",{method:"POST"});
   if(!response.ok) throw new Error("Your account is signed in, but workspace setup did not finish. Please retry.");
