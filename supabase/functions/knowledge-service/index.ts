@@ -34,14 +34,14 @@ async function embed(text: string): Promise<number[]> {
   return vector;
 }
 async function embedSourceBatch(workspaceId: string, sourceId: string, batchSize: number) {
-  const { data: pending, error } = await admin.from("knowledge_chunks").select("id,content,chunk_index").eq("workspace_id", workspaceId).eq("source_id", sourceId).is("embedding_vector", null).order("chunk_index").limit(batchSize);
+  const { data: pending, error } = await admin.from("knowledge_chunks").select("id,content,chunk_index,metadata").eq("workspace_id", workspaceId).eq("source_id", sourceId).is("embedding_vector", null).order("chunk_index").limit(batchSize);
   if (error) throw error;
   let embedded = 0;
   for (const chunk of pending || []) {
     const vector = await embed(chunk.content);
     const { error: updateError } = await admin.from("knowledge_chunks").update({
       embedding: vector, embedding_vector: JSON.stringify(vector), embedding_model: MODEL_ID, embedding_dimensions: DIMENSIONS,
-      metadata: { embedding_model: MODEL_ID, embedding_dimensions: DIMENSIONS, embedding_status: "ready" }
+      metadata: { ...(chunk.metadata || {}), embedding_model: MODEL_ID, embedding_dimensions: DIMENSIONS, embedding_status: "ready" }
     }).eq("id", chunk.id).eq("workspace_id", workspaceId);
     if (updateError) throw updateError;
     embedded++;
@@ -49,7 +49,8 @@ async function embedSourceBatch(workspaceId: string, sourceId: string, batchSize
   const { count, error: countError } = await admin.from("knowledge_chunks").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).eq("source_id", sourceId).is("embedding_vector", null);
   if (countError) throw countError;
   const pendingCount = count ?? 0;
-  await admin.from("knowledge_sources").update({ status: pendingCount === 0 ? "ready" : "embedding_pending", error: null, metadata: { embedding_model: MODEL_ID, embedding_dimensions: DIMENSIONS, embedding_pending: pendingCount } }).eq("id", sourceId).eq("workspace_id", workspaceId);
+  const { data: source } = await admin.from("knowledge_sources").select("metadata").eq("id", sourceId).eq("workspace_id", workspaceId).maybeSingle();
+  await admin.from("knowledge_sources").update({ status: pendingCount === 0 ? "ready" : "embedding_pending", error: null, metadata: { ...(source?.metadata || {}), embedding_model: MODEL_ID, embedding_dimensions: DIMENSIONS, embedding_pending: pendingCount } }).eq("id", sourceId).eq("workspace_id", workspaceId);
   return { embedded, pending: pendingCount };
 }
 
