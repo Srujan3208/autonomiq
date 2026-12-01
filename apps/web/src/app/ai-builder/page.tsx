@@ -14,7 +14,7 @@ type PlanStep = { id?: string; title?: string; description?: string; kind?: stri
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
   integrations?: { name: string; reason?: string; connected?: boolean }[];
-  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string;
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean;
 };
 type Message = { id: number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean };
 const examples = [
@@ -41,6 +41,7 @@ export default function AIBuilderPage() {
   const [copied, setCopied] = useState(false);
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [accountLabel, setAccountLabel] = useState("Workspace member");
+  const [accepting, setAccepting] = useState(false);
   useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
 
   const phases = useMemo(() => [
@@ -102,6 +103,20 @@ export default function AIBuilderPage() {
   }
   async function copyPrompt(value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { setCopied(false); }
+  }
+  async function acceptDraft() {
+    const draftId = latestPlan?.draftId;
+    if (!draftId || accepting || latestPlan?.accepted) return;
+    setAccepting(true);
+    try {
+      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId, name:latestPlan.title}) });
+      const data = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(data.error || "Could not save this workflow draft.");
+      setResult(old => old ? {...old, accepted:true} : old);
+      setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m, plan:{...m.plan, accepted:true}} : m));
+    } catch (error) {
+      setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not accept workflow.",time:initialTime(),error:true}]);
+    } finally { setAccepting(false); }
   }
   const latestPlan = result || [...messages].reverse().find(m => m.plan)?.plan || null;
 
@@ -183,7 +198,9 @@ export default function AIBuilderPage() {
                 {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""}`}>
                   <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
                   <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{m.text}</div>
-                    {m.plan && <div className="builder-message-plan"><b>{m.plan.steps?.length||0} workflow steps</b> · {m.plan.integrations?.length||0} connections identified</div>}
+                    {m.plan && <div className="builder-message-plan"><b>{m.plan.steps?.length||0} workflow steps</b> · {m.plan.integrations?.length||0} connections identified
+                      {m.plan.draftId && <button type="button" disabled={accepting||m.plan.accepted} onClick={()=>void acceptDraft()} style={{display:"block",marginTop:9,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{accepting?"Saving…":m.plan.accepted?"Saved to workflows":"Save as workflow draft"}</button>}
+                    </div>}
                     {m.role==="user" && <button onClick={()=>void copyPrompt(m.text)} style={{marginTop:5,fontSize:8,color:"var(--b-muted)",background:"transparent",border:0}}>{copied?"Copied":"Copy prompt"}</button>}
                   </div>
                 </article>)}
