@@ -3,12 +3,10 @@
 import { FormEvent, KeyboardEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Activity, ArrowDown, ArrowLeft, ArrowUpRight, Bot, Check, CheckCircle2,
-  ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command,
-  Database, FileClock, GitBranch, Globe2, History, KeyRound, Layers3,
-  LayoutDashboard, Loader2, Menu, MessageSquare, Moon, MoreHorizontal,
-  PanelLeftClose, Plus, Search, Send, Settings2, ShieldCheck, Sparkles,
-  Sun, Workflow, Zap
+  Activity, ArrowDown, Bot, Check, CheckCircle2, ChevronDown, ChevronRight,
+  CircleHelp, Clock3, Globe2, Layers3, LayoutDashboard, Loader2, Menu,
+  MessageSquare, Moon, MoreHorizontal, PanelLeftClose, Plus, Search, Send,
+  ShieldCheck, Sparkles, Sun, Workflow, Zap
 } from "lucide-react";
 
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
