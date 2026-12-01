@@ -252,10 +252,10 @@ export default function AIBuilderPage() {
     const selectedTime=emailTimes[parentJobId]||pendingEmailDraft?.time||"";
     const timezone=emailTimezones[parentJobId]||pendingEmailDraft?.timezone||"Asia/Kolkata";
     if(pendingEmailDraft){
-      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)||!rawAnswer||!selectedTime||(schedule==="once"&&!selectedDate))return;
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||!rawAnswer||!selectedTime||(schedule==="once"&&!selectedDate))return;
     }else if(!rawAnswer)return;
     const answer=pendingEmailDraft
-      ? "To: "+recipient+"\\nSubject: "+subject+"\\nMessage: "+rawAnswer+"\\nSchedule: "+schedule+"\\nDate: "+selectedDate+"\\nTime: "+selectedTime+"\\nTimezone: "+timezone
+      ? "To: "+recipient+"\nSubject: "+subject+"\nMessage: "+rawAnswer+"\nSchedule: "+schedule+"\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone
       : rawAnswer;
     const activeConversationId=conversationId;
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
@@ -281,7 +281,7 @@ export default function AIBuilderPage() {
           setResult(plan);setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:plan.summary!,time:initialTime(),plan}]);await saveMessage(activeConversationId,"assistant",plan.summary!,plan);completed=true;break;
         }
         if(job.status==="needs_input"){
-          const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\\n")||"More information is required.";
+          const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\n")||"More information is required.";
           const pendingEmailDraft=job.result?.emailDraft;
           const pendingPlan:PlanResult|undefined=pendingEmailDraft?{title:"Email draft",emailDraft:pendingEmailDraft,status:"needs_input",jobId:queued.jobId}:undefined;
           setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements,plan:pendingPlan}]);await saveMessage(activeConversationId,"assistant",reply,pendingPlan||{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",jobId:queued.jobId});completed=true;break;
@@ -456,7 +456,7 @@ export default function AIBuilderPage() {
                         <div className="builder-clarification-hint">Never paste passwords, API keys or access tokens here.</div>
                       </>}
                       <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
-                      <button type="button" disabled={busy||resumingJobId===m.jobId||(m.plan?.emailDraft ? !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test((emailRecipients[m.jobId]??m.plan.emailDraft.to??"").trim()) || !(clarificationAnswers[m.jobId]??m.plan.emailDraft.body??"").trim() || !(emailTimes[m.jobId]??m.plan.emailDraft.time??"") || ((emailSchedules[m.jobId]??m.plan.emailDraft.schedule??"once")==="once" && !(emailDates[m.jobId]??m.plan.emailDraft.date??"")) : !(clarificationAnswers[m.jobId]||"").trim())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
+                      <button type="button" disabled={busy||resumingJobId===m.jobId||(m.plan?.emailDraft ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??m.plan.emailDraft.to??"").trim()) || !(clarificationAnswers[m.jobId]??m.plan.emailDraft.body??"").trim() || !(emailTimes[m.jobId]??m.plan.emailDraft.time??"") || ((emailSchedules[m.jobId]??m.plan.emailDraft.schedule??"once")==="once" && !(emailDates[m.jobId]??m.plan.emailDraft.date??"")) : !(clarificationAnswers[m.jobId]||"").trim())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                     </div>}
                     {m.plan && <div className="builder-message-plan">
                       {m.plan.emailDraft && !m.jobId && <div className="builder-gmail-preview">
