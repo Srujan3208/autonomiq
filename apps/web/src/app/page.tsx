@@ -13,6 +13,7 @@ type WorkflowRun = { id: string; status: string; workflow_version: number; creat
 type AgentRecord = { id: string; name: string; description?: string | null; model_name?: string | null; is_active?: boolean };
 type IntegrationRecord = { id: string; display_name: string; provider: string; status: string };
 type WorkflowVersion = { id: string; version: number; change_note?: string | null; created_at: string };
+type WorkflowRecord = { id: string; name: string; status: string; current_version: number; updated_at: string; created_at: string };
 const iconMap: Record<string, typeof Zap> = { webhook: Webhook, agent: Bot, condition: GitBranch, http: Globe2, code: Code2, database: Database, transform: Braces, trigger: Zap };
 function WorkflowNode({ data, selected }: NodeProps<FlowNode>) {
   const Icon = iconMap[data.icon] || Sparkles;
@@ -51,6 +52,9 @@ export default function Home() {
   const [search,setSearch] = useState("");
   const [workflowName,setWorkflowName] = useState("Untitled workflow");
   const [workflowId,setWorkflowId] = useState<string|null>(null);
+  const [workflows,setWorkflows] = useState<WorkflowRecord[]>([]);
+  const [workflowFilter,setWorkflowFilter] = useState<"all"|"draft">("all");
+  const [loadingWorkflows,setLoadingWorkflows] = useState(true);
   const [saving,setSaving] = useState(false);
   const [runs,setRuns] = useState<WorkflowRun[]>([]);
   const [agents,setAgents] = useState<AgentRecord[]>([]);
@@ -114,18 +118,32 @@ export default function Home() {
     document.addEventListener("fullscreenchange", syncFullscreen);
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
-  useEffect(() => {
-    let cancelled=false;
-    fetch("/api/workflows").then(r=>r.ok?r.json():null).then(async data=>{
-      if(cancelled||!data?.workflows?.length)return;
-      const first=data.workflows[0];
-      setWorkflowId(first.id);setWorkflowName(first.name);
-      const history=await fetch("/api/workflows/"+first.id+"/versions").then(r=>r.ok?r.json():null);
-      const definition=history?.versions?.[0]?.definition;
-      if(!cancelled&&definition){setNodes(Array.isArray(definition.nodes)?definition.nodes:[]);setEdges(Array.isArray(definition.edges)?definition.edges:[]);}
-    }).catch(()=>{});
-    return ()=>{cancelled=true;};
-  },[setNodes,setEdges]);
+  const refreshWorkflows = useCallback(async () => {
+    setLoadingWorkflows(true);
+    try {
+      const response = await fetch("/api/workflows", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load workflows");
+      const items = Array.isArray(data.workflows) ? data.workflows as WorkflowRecord[] : [];
+      setWorkflows(items); return items;
+    } catch (error) { flash(error instanceof Error ? error.message : "Could not load workflows"); return []; }
+    finally { setLoadingWorkflows(false); }
+  }, []);
+  useEffect(() => { void refreshWorkflows(); }, [refreshWorkflows]);
+  const openWorkflow = useCallback(async (item: WorkflowRecord) => {
+    try {
+      const response = await fetch("/api/workflows/" + item.id + "/versions", { cache: "no-store" });
+      const history = await response.json();
+      if (!response.ok) throw new Error(history.error || "Could not open workflow");
+      const definition = history.versions?.[0]?.definition;
+      if (!definition) throw new Error("This workflow has no saved version yet.");
+      setWorkflowId(item.id); setWorkflowName(item.name);
+      setNodes(Array.isArray(definition.nodes) ? definition.nodes : []);
+      setEdges(Array.isArray(definition.edges) ? definition.edges : []);
+      setActiveView("Workflows"); setActiveTab("Editor"); setSelectedNode(null);
+      flash("Opened " + item.name);
+    } catch (error) { flash(error instanceof Error ? error.message : "Could not open workflow"); }
+  }, [setNodes, setEdges]);
 
   useEffect(()=>{
     if(activeView==="AI Agents") fetch("/api/agents").then(r=>r.ok?r.json():null).then(d=>setAgents(d?.agents||[])).catch(()=>{});
@@ -140,7 +158,9 @@ export default function Home() {
       const response=await fetch("/api/workflows",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:workflowId,name:workflowName,description:"",status:"draft",changeNote:"Saved from workflow editor",definition:{nodes,edges}})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"Save failed");
-      setWorkflowId(result.workflow.id);setWorkflowName(result.workflow.name);flash("Workflow saved · version "+result.workflow.current_version);
+      setWorkflowId(result.workflow.id);setWorkflowName(result.workflow.name);
+      await refreshWorkflows();
+      flash("Workflow saved · version "+result.workflow.current_version);
       return result.workflow.id as string;
     }catch(e){flash(e instanceof Error?e.message:"Sign in to save this workflow");return null;}
     finally{setSaving(false);}
@@ -164,7 +184,31 @@ export default function Home() {
   };
   const runWorkflow = async () => { let id=workflowId; if(!id) id=await saveWorkflow(); else await saveWorkflow(); if(!id)return; setRunning(true); try { const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
   const filteredPalette = useMemo(()=>palette.filter(x=>x.label.toLowerCase().includes(search.toLowerCase())),[search]);
-  const createWorkflow = async () => {if(!newWorkflowName.trim())return;setWorkflowName(newWorkflowName.trim());setNodes([]);setEdges([]);setWorkflowId(null);setSelectedNode(null);setActiveView("Workflows");setActiveTab("Editor");setShowNewWorkflow(false);setNewWorkflowName("");flash("New workflow draft · save to persist");};
+  const createWorkflow = async () => {
+    const name = newWorkflowName.trim(); if (!name) return; setSaving(true);
+    try {
+      const response = await fetch("/api/workflows", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name,description:"",status:"draft",changeNote:"New workflow draft",definition:{nodes:[],edges:[]}}) });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || "Could not create draft");
+      const item = data.workflow as WorkflowRecord;
+      setWorkflowId(item.id); setWorkflowName(item.name); setNodes([]); setEdges([]); setSelectedNode(null);
+      setActiveView("Workflows"); setActiveTab("Editor"); setShowNewWorkflow(false); setNewWorkflowName("");
+      await refreshWorkflows(); flash("Draft created and saved to your workspace");
+    } catch (error) { flash(error instanceof Error ? error.message : "Could not create draft"); }
+    finally { setSaving(false); }
+  };
+  const duplicateWorkflow = async () => {
+    try {
+      const response = await fetch("/api/workflows", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name:workflowName+" (copy)",description:"Copied workflow",status:"draft",changeNote:"Duplicated from editor",definition:{nodes,edges}}) });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || "Could not duplicate workflow");
+      await refreshWorkflows(); await openWorkflow(data.workflow as WorkflowRecord); flash("Workflow duplicated as a new draft");
+    } catch (error) { flash(error instanceof Error ? error.message : "Could not duplicate workflow"); }
+  };
+  const exportWorkflow = () => {
+    const blob = new Blob([JSON.stringify({name:workflowName,nodes,edges},null,2)],{type:"application/json"});
+    const url = URL.createObjectURL(blob); const anchor = document.createElement("a");
+    anchor.href=url; anchor.download=(workflowName.trim().replace(/[^a-z0-9-_]+/gi,"-")||"workflow")+".json";
+    anchor.click(); URL.revokeObjectURL(url); flash("Workflow JSON exported");
+  };
   const pageTitle = activeView==="Workflows"?"Workflows":activeView;
   const templates: {name:string;category:string;desc:string;steps:number}[] = [];
   const filteredTemplates=templates.filter(t=>(templateCategory==="All"||t.category===templateCategory)&&(t.name+t.desc).toLowerCase().includes(query.toLowerCase()));
@@ -181,9 +225,26 @@ export default function Home() {
     <section className="workspace-main">
       <header className="top-header"><div className="header-left">{!sidebarOpen&&<button className="header-icon" onClick={()=>setSidebarOpen(true)} aria-label="Expand sidebar"><PanelLeftOpen size={18}/></button>}<div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong>{activeView==="Workflows"&&<><b>/</b><strong>{workflowName}</strong></>}</div></div><div className="header-right"><button className="header-icon" aria-label="Notifications" onClick={()=>flash("You're all caught up")}><Bell size={17}/></button><button className="header-icon" aria-label="Help" onClick={()=>setActiveView("Help & docs")}><CircleHelp size={17}/></button><button className="header-icon" aria-label="Sign out" title="Sign out" onClick={async()=>{try{const supabase=createClient();const {error}=await supabase.auth.signOut();if(error)throw error;window.location.assign("/login");}catch(e){flash(e instanceof Error?e.message:"Unable to sign out. Please retry.");}}}><LogOut size={17}/></button><button type="button" className="header-avatar" aria-label="Open your profile" title="Your profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}}>{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</button></div></header>
       <div className="page-content">
-        {activeView==="Workflows"&&<><section className="workflow-heading"><div className="heading-main"><div className="eyebrow"><i/> WORKFLOW BUILDER <span className="draft-label">DRAFT</span></div>{editingName?<input className="workflow-name-input" value={workflowName} autoFocus onChange={e=>setWorkflowName(e.target.value)} onBlur={()=>setEditingName(false)} onKeyDown={e=>e.key==="Enter"&&setEditingName(false)}/>:<h1 onClick={()=>setEditingName(true)} title="Click to rename">{workflowName}<button className="rename-icon"><Settings2 size={15}/></button></h1>}<p>Design, connect, and automate your processes with intelligent workflows.</p></div><div className="heading-buttons"><button className="button-quiet" onClick={()=>setShowNewWorkflow(true)}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={saveWorkflow} disabled={saving}><Save size={15}/> {saving?"Saving…":"Save draft"}</button><button className="button-primary" onClick={runWorkflow} disabled={running}><Play size={14} fill="currentColor"/>{running?"Testing…":"Test workflow"}</button><button className="button-icon" onClick={()=>flash("More workflow actions coming soon")} aria-label="More options"><MoreHorizontal size={18}/></button></div></section>
+        {activeView==="Workflows"&&<><section className="workflow-heading"><div className="heading-main"><div className="eyebrow"><i/> WORKFLOW BUILDER <span className="draft-label">DRAFT</span></div>{editingName?<input className="workflow-name-input" value={workflowName} autoFocus onChange={e=>setWorkflowName(e.target.value)} onBlur={()=>setEditingName(false)} onKeyDown={e=>e.key==="Enter"&&setEditingName(false)}/>:<h1 onClick={()=>setEditingName(true)} title="Click to rename">{workflowName}<button className="rename-icon"><Settings2 size={15}/></button></h1>}<p>Design, connect, and automate your processes with intelligent workflows.</p></div><div className="heading-buttons"><button className="button-quiet" onClick={()=>setShowNewWorkflow(true)}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={saveWorkflow} disabled={saving}><Save size={15}/> {saving?"Saving…":"Save draft"}</button><button className="button-primary" onClick={runWorkflow} disabled={running}><Play size={14} fill="currentColor"/>{running?"Testing…":"Test workflow"}</button><button className="button-quiet" onClick={duplicateWorkflow} disabled={!workflowId}><Copy size={14}/> Duplicate</button></div></section>
           
-          <section ref={editorSectionRef} className={`editor-section${isEditorFullscreen?" editor-fullscreen":""}`}><div className="editor-toolbar"><div className="editor-tabs">{["Editor","Runs","Versions"].map(tab=><button key={tab} className={activeTab===tab?"editor-tab selected":"editor-tab"} onClick={()=>setActiveTab(tab)}>{tab}</button>)}</div><div className="editor-tools"><span className="autosave"><i/> {workflowId?"Saved · cloud":"Unsaved draft"}</span><button className="button-quiet small-button" onClick={()=>flash("Export will be enabled after workflow persistence")}><Copy size={14}/> Export</button><button className="button-quiet small-button fullscreen-toggle" onClick={toggleEditorFullscreen} aria-label={isEditorFullscreen?"Exit full screen":"Enter full screen"} title={isEditorFullscreen?"Exit full screen":"Enter full screen"}>{isEditorFullscreen?"↙":"⛶"} <span>{isEditorFullscreen?"Exit full screen":"Full screen"}</span></button><button className="button-primary small-button" onClick={()=>setShowPalette(true)}><Plus size={14}/> Add node</button></div></div><div className="editor-body"><div className="canvas-area"><div className="canvas-topline"><div><span className="canvas-live-dot"/> CANVAS <span className="canvas-separator">/</span> {nodes.length} NODES</div><div className="canvas-hint"><Command size={12}/> Drag nodes · Connect handles</div></div>{activeTab==="Editor"?<ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} nodeTypes={nodeTypes} fitView fitViewOptions={{padding:.25}} onNodeClick={(_,node)=>setSelectedNode(node as FlowNode)} onPaneClick={()=>setSelectedNode(null)} minZoom={.25} maxZoom={1.5} defaultEdgeOptions={{style:{stroke:"#5968ff",strokeWidth:1.6},labelStyle:{fill:"#aab4d1",fontSize:10},labelBgStyle:{fill:"#11172a",fillOpacity:1}}}><Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#343d5c"/><Controls showInteractive={false}/><MiniMap pannable zoomable nodeColor={node=>node.data?.accent==="mint"?"#35FEE4":node.data?.accent==="violet"?"#9A83FF":node.data?.accent==="amber"?"#F3BB62":"#55A8FF"} maskColor="rgba(5,6,15,.72)"/></ReactFlow>:activeTab==="Runs"?<div className="data-list">{runs.length?runs.map(run=><div className="data-row" key={run.id}><b>{run.workflows?.name||"Workflow execution"}</b><span>{run.status} · v{run.workflow_version}</span><small>{new Date(run.created_at).toLocaleString()}</small></div>):<div className="empty-tab"><Activity size={26}/><b>No executions yet</b><span>Run a saved workflow to see execution history here.</span></div>}</div>:<div className="data-list">{versions.length?versions.map(v=><div className="data-row" key={v.id}><b>Version {v.version}</b><span>{v.change_note||"Workflow update"}</span><small>{new Date(v.created_at).toLocaleString()}</small></div>):<div className="empty-tab"><GitBranch size={26}/><b>No versions yet</b><span>Save your workflow to create its first version.</span></div>}</div>}</div>
+          <section className="workflow-library">
+            <div className="workflow-library-head"><div><h2>Your workflows</h2><p>Saved drafts and existing projects in this workspace</p></div>
+              <div className="workflow-library-actions">
+                <button className={workflowFilter==="all"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("all")}>All <span>{workflows.length}</span></button>
+                <button className={workflowFilter==="draft"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("draft")}>Drafts <span>{workflows.filter(w=>w.status==="draft").length}</span></button>
+                <button className="button-quiet small-button" onClick={()=>void refreshWorkflows()}><RefreshCw size={13}/> Refresh</button>
+              </div></div>
+            {loadingWorkflows ? <div className="workflow-library-empty">Loading saved workflows…</div> :
+              (workflowFilter==="draft"?workflows.filter(w=>w.status==="draft"):workflows).length===0 ?
+              <div className="workflow-library-empty"><Workflow size={20}/><b>{workflowFilter==="draft"?"No drafts yet":"No saved workflows yet"}</b><span>Create a workflow and it will appear here automatically.</span></div> :
+              <div className="workflow-library-list">{(workflowFilter==="draft"?workflows.filter(w=>w.status==="draft"):workflows).map(item=>
+                <div className={workflowId===item.id?"workflow-library-row current":"workflow-library-row"} key={item.id}>
+                  <div className="workflow-library-icon"><Workflow size={16}/></div>
+                  <div className="workflow-library-info"><b>{item.name}</b><small>{item.status==="draft"?"Draft":"Published"} · v{item.current_version} · Updated {new Date(item.updated_at).toLocaleDateString()}</small></div>
+                  <button className="button-quiet small-button" onClick={()=>void openWorkflow(item)}>Open project <ArrowRight size={13}/></button>
+                </div>)}</div>}
+          </section>
+          <section ref={editorSectionRef} className={`editor-section${isEditorFullscreen?" editor-fullscreen":""}`}><div className="editor-toolbar"><div className="editor-tabs">{["Editor","Runs","Versions"].map(tab=><button key={tab} className={activeTab===tab?"editor-tab selected":"editor-tab"} onClick={()=>setActiveTab(tab)}>{tab}</button>)}</div><div className="editor-tools"><span className="autosave"><i/> {workflowId?"Saved · cloud":"Unsaved draft"}</span><button className="button-quiet small-button" onClick={exportWorkflow}><Copy size={14}/> Export JSON</button><button className="button-quiet small-button fullscreen-toggle" onClick={toggleEditorFullscreen} aria-label={isEditorFullscreen?"Exit full screen":"Enter full screen"} title={isEditorFullscreen?"Exit full screen":"Enter full screen"}>{isEditorFullscreen?"↙":"⛶"} <span>{isEditorFullscreen?"Exit full screen":"Full screen"}</span></button><button className="button-primary small-button" onClick={()=>setShowPalette(true)}><Plus size={14}/> Add node</button></div></div><div className="editor-body"><div className="canvas-area"><div className="canvas-topline"><div><span className="canvas-live-dot"/> CANVAS <span className="canvas-separator">/</span> {nodes.length} NODES</div><div className="canvas-hint"><Command size={12}/> Drag nodes · Connect handles</div></div>{activeTab==="Editor"?<ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} nodeTypes={nodeTypes} fitView fitViewOptions={{padding:.25}} onNodeClick={(_,node)=>setSelectedNode(node as FlowNode)} onPaneClick={()=>setSelectedNode(null)} minZoom={.25} maxZoom={1.5} defaultEdgeOptions={{style:{stroke:"#5968ff",strokeWidth:1.6},labelStyle:{fill:"#aab4d1",fontSize:10},labelBgStyle:{fill:"#11172a",fillOpacity:1}}}><Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#343d5c"/><Controls showInteractive={false}/><MiniMap pannable zoomable nodeColor={node=>node.data?.accent==="mint"?"#35FEE4":node.data?.accent==="violet"?"#9A83FF":node.data?.accent==="amber"?"#F3BB62":"#55A8FF"} maskColor="rgba(5,6,15,.72)"/></ReactFlow>:activeTab==="Runs"?<div className="data-list">{runs.length?runs.map(run=><div className="data-row" key={run.id}><b>{run.workflows?.name||"Workflow execution"}</b><span>{run.status} · v{run.workflow_version}</span><small>{new Date(run.created_at).toLocaleString()}</small></div>):<div className="empty-tab"><Activity size={26}/><b>No executions yet</b><span>Run a saved workflow to see execution history here.</span></div>}</div>:<div className="data-list">{versions.length?versions.map(v=><div className="data-row" key={v.id}><b>Version {v.version}</b><span>{v.change_note||"Workflow update"}</span><small>{new Date(v.created_at).toLocaleString()}</small></div>):<div className="empty-tab"><GitBranch size={26}/><b>No versions yet</b><span>Save your workflow to create its first version.</span></div>}</div>}</div>
             {showPalette&&<div className="node-picker"><div className="picker-head"><div><b>Add a node</b><small>Choose a building block</small></div><button onClick={()=>setShowPalette(false)} aria-label="Close"><X size={17}/></button></div><div className="picker-search"><Search size={14}/><input placeholder="Search nodes…" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="picker-list">{filteredPalette.map(item=>{const Icon=iconMap[item.icon]||Sparkles;return <button className="picker-item" key={item.label} onClick={()=>addNode(item)}><span className={`picker-icon ${item.accent}`}><Icon size={16}/></span><span><b>{item.label}</b><small>{item.subtitle}</small></span><Plus size={15}/></button>})}</div></div>}</div>
             {selectedNode&&<aside className="inspector"><div className="inspector-head"><div><span>NODE CONFIGURATION</span><b>{selectedNode.data.title}</b></div><button onClick={()=>setSelectedNode(null)} aria-label="Close inspector"><X size={17}/></button></div><div className="inspector-content"><label>Node name</label><input value={selectedNode.data.title} onChange={e=>{const title=e.target.value;setNodes(current=>current.map(n=>n.id===selectedNode.id?{...n,data:{...n.data,title}}:n));setSelectedNode({...selectedNode,data:{...selectedNode.data,title}});}}/><label>Description</label><textarea value={selectedNode.data.subtitle} onChange={e=>{const subtitle=e.target.value;setNodes(current=>current.map(n=>n.id===selectedNode.id?{...n,data:{...n.data,subtitle}}:n));setSelectedNode({...selectedNode,data:{...selectedNode.data,subtitle}});}} rows={3}/><div className="inspector-note"><Sparkles size={15}/><span>Node-specific settings will become configurable as integrations are connected.</span></div><button className="delete-node" onClick={()=>{setNodes(current=>current.filter(n=>n.id!==selectedNode.id));setEdges(current=>current.filter(e=>e.source!==selectedNode.id&&e.target!==selectedNode.id));setSelectedNode(null);flash("Node removed");}}><Trash2 size={14}/> Delete node</button></div></aside>}</section></>}
 
