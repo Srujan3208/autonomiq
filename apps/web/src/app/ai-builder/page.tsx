@@ -39,7 +39,9 @@ export default function AIBuilderPage() {
   const [historySearch, setHistorySearch] = useState("");
   const [activeTab, setActiveTab] = useState<"workflow" | "activity">("workflow");
   const [copied, setCopied] = useState(false);
-  const [showModelMenu, setShowModelMenu] = useState(false);\n  const [accountLabel, setAccountLabel] = useState("Workspace member");\n  useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
+  const [showModelMenu, setShowModelMenu] = useState(false);
+  const [accountLabel, setAccountLabel] = useState("Workspace member");
+  useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
 
   const phases = useMemo(() => [
     "Understanding your request", "Planning the workflow", "Checking available connections",
