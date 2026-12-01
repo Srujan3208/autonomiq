@@ -69,33 +69,62 @@ export default function AIBuilderPage() {
     e?.preventDefault();
     const text = prompt.trim();
     if (!text || busy) return;
-    const userMessage: Message = { id: Date.now(), role: "user", text, time: initialTime() };
-    setMessages(old => [...old, userMessage]);
+    setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
     setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
-    setPhase(phases[0]);
-    const phaseTimer = window.setInterval(() => {
-      setPhase(current => {
-        const index = phases.indexOf(current);
-        return phases[Math.min(index + 1, phases.length - 1)];
-      });
-    }, 1800);
+    setPhase("Queueing your automation request");
     try {
       const response = await fetch("/api/ai/plan", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: text, model, mode: "workflow_plan", responseFormat: "workflow_spec" })
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error?.message || data.error || data.message || (response.status === 404
-        ? "The AI planning API is not connected yet. Your request is saved in this conversation; connect the planner service to generate an executable workflow."
-        : "The planner could not complete this request."));
-      const plan: PlanResult = data.plan || data;
-      setResult(plan);
-      setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: plan.summary || "I prepared a workflow plan. Review its steps and connections in the workspace.", time: initialTime(), plan }]);
+      const queued = await response.json().catch(() => ({}));
+      if (!response.ok || !queued.jobId) throw new Error(queued.error?.message || "Could not queue your automation request.");
+      setPhase("AI agent is building your workflow");
+      let completed = false;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        await new Promise(resolve => window.setTimeout(resolve, 1500));
+        const statusResponse = await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`, { cache: "no-store" });
+        const statusData = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) throw new Error(statusData.error?.message || "Could not retrieve AI Builder progress.");
+        const job = statusData.job;
+        if (job.status === "succeeded") {
+          const draft = job.result?.draft;
+          const graph = draft?.proposed_definition || {};
+          const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+          const steps = nodes.map((node: any, index: number) => ({
+            id: String(node.id ?? index),
+            title: String(node.data?.title ?? node.type ?? `Step ${index + 1}`),
+            description: String(node.data?.subtitle ?? node.data?.category ?? "Workflow action"),
+            kind: String(node.data?.category ?? node.type ?? "action")
+          }));
+          const plan: PlanResult = {
+            title: draft?.name || "AI generated workflow",
+            summary: "I built and validated your workflow. Review the generated steps and required connections before activation.",
+            steps, workflow: { nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] },
+            draftId: draft?.id, status: "draft"
+          };
+          setResult(plan);
+          setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: plan.summary || "Workflow generated.", time: initialTime(), plan }]);
+          completed = true; break;
+        }
+        if (job.status === "needs_input") {
+          const requirements = Array.isArray(job.requirements) ? job.requirements : [];
+          const message = requirements.map((item: any) => item.message || item.reason || item.provider || "Additional setup required").join("\\n");
+          setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: message || "I need a connected service or model provider before I can continue.", time: initialTime(), error: false }]);
+          completed = true; break;
+        }
+        if (job.status === "failed" || job.status === "cancelled") {
+          const detail = job.error;
+          throw new Error(detail?.message || "AI workflow generation failed.");
+        }
+        setPhase(job.stage?.replaceAll("_", " ") || "Building workflow");
+      }
+      if (!completed) throw new Error("Your workflow is still processing. Check the job again shortly; it remains saved in the background.");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Unable to reach the planner.";
+      const message = err instanceof Error ? err.message : "Unable to reach the AI Builder.";
       setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: message, time: initialTime(), error: true }]);
     } finally {
-      window.clearInterval(phaseTimer); setBusy(false);
+      setBusy(false);
     }
   }
   function onComposerKey(e: KeyboardEvent<HTMLTextAreaElement>) {
