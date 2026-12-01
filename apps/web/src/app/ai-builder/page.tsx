@@ -350,7 +350,7 @@ export default function AIBuilderPage() {
 .builder-gmail-field b{font-weight:500;overflow-wrap:anywhere}
 .builder-gmail-edit-field{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--b-line);font-size:12px;color:var(--b-muted)}
 .builder-gmail-edit-field input{width:100%;min-width:0;border:0;background:transparent;color:var(--b-text);font:inherit;outline:none;padding:3px 0}
-.builder-gmail-edit-field input::placeholder{color:var(--b-muted)}
+.builder-gmail-edit-field input::placeholder{color:var(--b-muted)}\n.builder-gmail-edit-field select{width:100%;min-width:0;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel2);color:var(--b-text);padding:9px;font:inherit;font-size:12px}
 .builder-gmail-body-label{display:block;margin:12px 0 6px;font-size:12px;color:var(--b-muted)}
 .builder-gmail-compose textarea{width:100%;min-height:105px;resize:vertical;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel2);color:var(--b-text);padding:12px;font-size:14px;line-height:1.6;outline:none}
 .builder-gmail-schedule{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
