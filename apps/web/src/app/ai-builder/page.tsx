@@ -48,7 +48,9 @@ export default function AIBuilderPage() {
   const [copied, setCopied] = useState(false);
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [accountLabel, setAccountLabel] = useState("Workspace member");
-  const [accepting, setAccepting] = useState(false);\n  const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});\n  const [resumingJobId, setResumingJobId] = useState<string|null>(null);
+  const [accepting, setAccepting] = useState(false);
+  const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
+  const [resumingJobId, setResumingJobId] = useState<string|null>(null);
   useEffect(() => { let active = true; fetch("/api/ai/conversations", { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (active) setConversations(Array.isArray(d.conversations) ? d.conversations : []); }).catch(() => {}).finally(() => { if (active) setHistoryLoading(false); }); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
 
