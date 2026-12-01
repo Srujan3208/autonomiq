@@ -47,7 +47,18 @@ export default function AIBuilderPage() {
   ], []);
   const filteredHistory = messages.filter(m => m.role === "user" && m.text.toLowerCase().includes(historySearch.toLowerCase()));
 
-  async function signOut() {\n    try {\n      const { error } = await createClient().auth.signOut();\n      if (error) throw error;\n      router.replace("/login");\n      router.refresh();\n    } catch (error) {\n      setMessages(old => [...old, { id: Date.now(), role: "assistant", text: error instanceof Error ? error.message : "Unable to sign out. Please retry.", time: initialTime(), error: true }]);\n    }\n  }\n\n  function newChat() {
+  async function signOut() {
+    try {
+      const { error } = await createClient().auth.signOut();
+      if (error) throw error;
+      router.replace("/login");
+      router.refresh();
+    } catch (error) {
+      setMessages(old => [...old, { id: Date.now(), role: "assistant", text: error instanceof Error ? error.message : "Unable to sign out. Please retry.", time: initialTime(), error: true }]);
+    }
+  }
+
+  function newChat() {
     if (busy) return;
     setMessages([]); setResult(null); setPrompt(""); setShowExamples(true); setActiveTab("workflow");
   }
