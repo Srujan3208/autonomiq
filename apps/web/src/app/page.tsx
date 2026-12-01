@@ -36,7 +36,7 @@ const palette = [
   {label:"Database",subtitle:"Read or write records",icon:"database",category:"DATA",accent:"cyan"}
 ];
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
-  {title:"WORKSPACE",items:[["Home",HomeIcon]]},
+  {title:"OVERVIEW",items:[["Home",HomeIcon]]},
   {title:"BUILD",items:[["AI Builder",Sparkles],["Workflows",Workflow],["AI Agents",Bot],["Integrations",Boxes],["Executions",Activity]]},
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["Settings",Settings2],["Help & docs",CircleHelp]]}
