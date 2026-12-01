@@ -270,6 +270,14 @@ export default function AIBuilderPage() {
         @media(max-width:1080px){.builder-content{grid-template-columns:minmax(0,1fr) 320px}.builder-sidebar{width:220px;flex-basis:220px}}
         @media(max-width:820px){.builder-sidebar{width:205px;flex-basis:205px}.builder-content{grid-template-columns:minmax(0,1fr)}.builder-workspace{display:none}.builder-chat{border-right:0}.builder-chat-head{padding:0 17px}}
         @media(max-width:560px){.builder-sidebar{position:absolute;z-index:40;top:0;bottom:0;left:0;width:min(82vw,280px);flex-basis:auto;box-shadow:15px 0 50px #0008}.builder-sidebar.closed{width:0}.builder-topbar{height:51px;flex-basis:51px;padding:0 10px}.builder-top-right .builder-status{display:none}.builder-chat-head{height:58px;flex-basis:58px;padding:0 12px}.builder-chat-head h1{font-size:12px}.builder-chat-head p{font-size:8px}.builder-model{max-width:112px;height:30px;font-size:8px;white-space:nowrap}.builder-model svg{flex-shrink:0}.builder-model-wrap{min-width:0}.builder-chat-head>div:first-child{min-width:0}.builder-chat-head{gap:8px}.builder-message-bubble{font-size:10px}.builder-history-item{font-size:9px}.builder-thread{padding:18px 12px}.builder-welcome{margin:5vh auto 0}.builder-welcome h2{font-size:22px}.builder-examples{grid-template-columns:1fr;gap:7px;margin-top:20px}.builder-example{min-height:68px}.builder-example:nth-child(n+4){display:none}.builder-composer-wrap{padding:9px 10px 11px}.builder-composer textarea{min-height:52px;font-size:11px}.builder-message-body{max-width:88%}.builder-crumb{font-size:9px}.builder-disclaimer{font-size:7px}}
+
+/* AUTONOMIQ sidebar and WhatsApp connector refinements */
+.builder-history-row{display:grid!important;grid-template-columns:minmax(0,1fr) 28px 28px;align-items:center;gap:2px;min-width:0}
+.builder-history-row .builder-history-item{width:100%;min-width:0;min-height:42px;align-items:center;gap:8px;padding:7px 6px;font-size:10px;line-height:1.35}
+.builder-history-item span{display:-webkit-box;min-width:0;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
+.builder-history-action{width:28px;height:28px;flex:0 0 28px;opacity:1}
+.integration-provider-icon.whatsapp{background:#102b25;color:#55e6a3;border-color:#28634e}
+@media(max-width:820px){.builder-sidebar{width:min(82vw,290px);max-width:290px}.builder-sidebar.closed{width:0;max-width:0}.builder-history{max-height:42dvh}}
       `}</style>
 
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
