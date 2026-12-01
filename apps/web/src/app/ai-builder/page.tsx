@@ -162,7 +162,7 @@ export default function AIBuilderPage() {
                 <div className="builder-welcome-icon"><Sparkles size={23}/></div>
                 <h2>What can I help you automate?</h2>
                 <p>Describe the outcome in plain language. I’ll help break it into triggers, actions and connections, then prepare a workflow for review.</p>
-                {showExamples && <div className="builder-examples">{examples.map((item,i)=><button key={item.title} className="builder-example" onClick={()=>setPrompt(item.prompt)}>
+                {showExamples && <div className="builder-examples">{examples.map(item=><button key={item.title} className="builder-example" onClick={()=>setPrompt(item.prompt)}>
                   <div className="builder-example-top"><b>{item.icon} &nbsp;{item.title}</b><span>{item.tag}</span></div><p>{item.prompt}</p>
                 </button>)}</div>}
               </div> : <div className="builder-messages">
