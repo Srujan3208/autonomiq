@@ -59,6 +59,16 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, date, time, timezone };
 }
 
+
+function emailDraftForMessage(messages: Message[], message: Message): PlanResult["emailDraft"] {
+  if (message.plan?.emailDraft) return message.plan.emailDraft;
+  const index = messages.findIndex(item => item.id === message.id);
+  const earlierUserText = messages.slice(0, Math.max(index, 0)).filter(item => item.role === "user").map(item => item.text).join("\n");
+  const clarificationText = [message.text, ...(message.requirements || []).map(item => [item.message, item.reason, item.action].filter(Boolean).join(" "))].join("\n");
+  if (!new RegExp("\\b(?:email|gmail)\\b", "i").test(earlierUserText + "\n" + clarificationText)) return undefined;
+  return { to: "", subject: "Message from AUTONOMIQ", body: "", schedule: "once", date: "", time: "", timezone: "Asia/Kolkata" };
+}
+
 export default function AIBuilderPage() {
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
@@ -416,35 +426,35 @@ export default function AIBuilderPage() {
               </div> : <div className="builder-messages">
                 {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""}`}>
                   <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
-                  <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{m.text}</div>
-                    {m.jobId && m.requirements && <div className="builder-message-plan">
-                      {m.plan?.emailDraft ? <>
+                  <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{emailDraftForMessage(messages,m) ? "Complete the email details below in one step." : m.text}</div>
+                    {m.jobId && m.requirements && !messages.slice(messages.findIndex(x=>x.id===m.id)+1).some(x=>x.role==="user") && <div className="builder-message-plan">
+                      {emailDraftForMessage(messages,m) ? <>
                         <div className="builder-gmail-compose">
                           <div className="builder-gmail-compose-head"><span><Mail size={15}/> Compose email</span><small>Gmail format</small></div>
                           <div className="builder-gmail-field"><span>From</span><b>{accountLabel}</b></div>
                           <label className="builder-gmail-edit-field">To
-                            <input type="email" required autoComplete="email" value={emailRecipients[m.jobId]??m.plan.emailDraft.to??""} onChange={e=>setEmailRecipients(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="recipient@example.com"/>
+                            <input type="email" required autoComplete="email" value={emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??""} onChange={e=>setEmailRecipients(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="recipient@example.com"/>
                           </label>
                           <label className="builder-gmail-edit-field">Subject
-                            <input required value={emailSubjects[m.jobId]??m.plan.emailDraft.subject??"Message from AUTONOMIQ"} onChange={e=>setEmailSubjects(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Email subject"/>
+                            <input required value={emailSubjects[m.jobId]??emailDraftForMessage(messages,m)!.subject??"Message from AUTONOMIQ"} onChange={e=>setEmailSubjects(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Email subject"/>
                           </label>
                           <label className="builder-gmail-body-label" htmlFor={`clarification-\${m.jobId}`}>Message</label>
-                          <textarea required id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]??m.plan.emailDraft.body??""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
+                          <textarea required id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
                           <div className="builder-gmail-schedule">
                             <label>Schedule frequency
-                              <select value={emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
+                              <select value={emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
                                 <option value="once">One time</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option>
                               </select>
                             </label>
                             <label>Time
-                              <input type="time" required value={emailTimes[m.jobId]??m.plan.emailDraft.time??""} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                              <input type="time" required value={emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??""} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
                             </label>
                           </div>
-                          {(emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once")==="once" && <label className="builder-gmail-edit-field">Date
-                            <input type="date" required min={new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} value={emailDates[m.jobId]??m.plan.emailDraft.date??""} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                          {(emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"once")==="once" && <label className="builder-gmail-edit-field">Date
+                            <input type="date" required min={new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||emailDraftForMessage(messages,m)!.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} value={emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??""} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
                           </label>}
                           <label className="builder-gmail-edit-field">Timezone
-                            <select value={emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))}>
+                            <select value={emailTimezones[m.jobId]||emailDraftForMessage(messages,m)!.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))}>
                               <option value="Asia/Kolkata">India Standard Time (IST)</option><option value="UTC">UTC</option><option value="Asia/Dubai">Gulf Standard Time (GST)</option><option value="Europe/London">United Kingdom</option><option value="America/New_York">Eastern Time (US)</option><option value="America/Los_Angeles">Pacific Time (US)</option>
                             </select>
                           </label>
@@ -456,7 +466,7 @@ export default function AIBuilderPage() {
                         <div className="builder-clarification-hint">Never paste passwords, API keys or access tokens here.</div>
                       </>}
                       <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
-                      <button type="button" disabled={busy||resumingJobId===m.jobId||(m.plan?.emailDraft ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??m.plan.emailDraft.to??"").trim()) || !(clarificationAnswers[m.jobId]??m.plan.emailDraft.body??"").trim() || !(emailTimes[m.jobId]??m.plan.emailDraft.time??"") || ((emailSchedules[m.jobId]??m.plan.emailDraft.schedule??"once")==="once" && !(emailDates[m.jobId]??m.plan.emailDraft.date??"")) : !(clarificationAnswers[m.jobId]||"").trim())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
+                      <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"") || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"once")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : !(clarificationAnswers[m.jobId]||"").trim())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                     </div>}
                     {m.plan && <div className="builder-message-plan">
                       {m.plan.emailDraft && !m.jobId && <div className="builder-gmail-preview">
