@@ -13,18 +13,18 @@ export async function POST(request: Request) {
   if (error) return jsonError(error.message || "AI workflow generation failed", 502);
   if (!data || data.error) return jsonError(data?.error || "AI workflow generation failed", 502);
   const draft = data.draft ?? data.workflowDraft ?? data;
-  const graph = draft.definition ?? draft.workflow ?? data.workflow ?? {};
+  const graph = draft.proposed_definition ?? draft.definition ?? draft.workflow ?? data.workflow ?? {};
   const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph.edges) ? graph.edges : [];
   const steps = nodes.map((node: any, index: number) => ({
     id: String(node.id ?? index),
-    title: String(node.name ?? node.label ?? node.type ?? `Step ${index + 1}`),
-    description: String(node.description ?? node.type ?? "Workflow action"),
-    kind: String(node.type ?? node.kind ?? "action")
+    title: String(node.data?.title ?? node.name ?? node.label ?? node.type ?? `Step ${index + 1}`),
+    description: String(node.data?.subtitle ?? node.description ?? node.type ?? "Workflow action"),
+    kind: String(node.data?.category ?? node.type ?? node.kind ?? "action")
   }));
   const plan = {
-    title: draft.name ?? data.name ?? "Generated workflow",
-    summary: draft.description ?? data.summary ?? "Review this generated workflow before accepting it.",
+    title: draft.name ?? data.name ?? "AI generated workflow",
+    summary: draft.description ?? data.summary ?? "Review the generated workflow structure and save it as a draft when ready.",
     steps,
     integrations: Array.isArray(data.integrations) ? data.integrations : [],
     workflow: { nodes, edges },
