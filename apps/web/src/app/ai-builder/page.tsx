@@ -161,7 +161,7 @@ export default function AIBuilderPage() {
           const message = requirements.map((item: BuilderRequirement) => item.message || item.reason || item.provider || "Additional setup required").join("\\n");
           const reply = message || "I need a connected service or model provider before I can continue.";
           setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false, jobId: queued.jobId, requirements }]);
-          await saveMessage(savedConversationId, "assistant", reply, { title:"Additional information required", summary:reply, questions:requirements.map(item=>item.message||item.reason||"Additional information required"), status:"needs_input", draftId:queued.jobId });
+          await saveMessage(savedConversationId, "assistant", reply, { title:"Additional information required", summary:reply, questions:requirements.map((item: BuilderRequirement)=>item.message||item.reason||"Additional information required"), status:"needs_input", draftId:queued.jobId });
           completed = true; break;
         }
         if (job.status === "failed" || job.status === "cancelled") {
