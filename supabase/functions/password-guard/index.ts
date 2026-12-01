@@ -6,7 +6,7 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const hookSecretId = "ec6837eb-19dc-4878-bba2-9a67c38f2b77";
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const allowedOrigin = Deno.env.get("APP_ORIGIN");
+const allowedOrigin = Deno.env.get("APP_ORIGIN") ?? "https://autonomiq-nu.vercel.app";
 const corsHeaders = (origin: string | null) => ({
   "Access-Control-Allow-Origin": allowedOrigin ? (origin === allowedOrigin ? allowedOrigin : "null") : "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
