@@ -1,7 +1,8 @@
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 
 const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// Support Supabase's current publishable key name and the legacy anon key.
+const anon = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 async function callOAuth(action: string, method: "GET" | "POST", body: Record<string, unknown>, accessToken: string) {
   if (!base || !anon) throw new Error("Supabase environment is not configured");
