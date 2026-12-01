@@ -241,11 +241,21 @@ export default function AIBuilderPage() {
     } finally { setAccepting(false); }
   }
   async function resumeClarification(parentJobId:string) {
-    const rawAnswer=(clarificationAnswers[parentJobId]||"").trim();
-    if(!rawAnswer||resumingJobId)return;
-    const pendingEmailDraft=messages.find(m=>m.jobId===parentJobId)?.plan?.emailDraft;
+    const message=messages.find(m=>m.jobId===parentJobId);
+    const pendingEmailDraft=message?.plan?.emailDraft;
+    const rawAnswer=(clarificationAnswers[parentJobId]||pendingEmailDraft?.body||"").trim();
+    if(resumingJobId)return;
+    const schedule=emailSchedules[parentJobId]||pendingEmailDraft?.schedule||"once";
+    const recipient=(emailRecipients[parentJobId]||pendingEmailDraft?.to||"").trim();
+    const subject=(emailSubjects[parentJobId]||pendingEmailDraft?.subject||"Message from AUTONOMIQ").trim();
+    const selectedDate=emailDates[parentJobId]||pendingEmailDraft?.date||"";
+    const selectedTime=emailTimes[parentJobId]||pendingEmailDraft?.time||"";
+    const timezone=emailTimezones[parentJobId]||pendingEmailDraft?.timezone||"Asia/Kolkata";
+    if(pendingEmailDraft){
+      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)||!rawAnswer||!selectedTime||(schedule==="once"&&!selectedDate))return;
+    }else if(!rawAnswer)return;
     const answer=pendingEmailDraft
-      ? "To: "+(emailRecipients[parentJobId]||pendingEmailDraft.to||"")+"\nSubject: "+(emailSubjects[parentJobId]||pendingEmailDraft.subject||"Message from AUTONOMIQ")+"\nMessage: "+rawAnswer+"\nSchedule: "+(emailSchedules[parentJobId]||pendingEmailDraft.schedule||"once")+"\nDate: "+(emailDates[parentJobId]||pendingEmailDraft.date||"")+"\nTime: "+(emailTimes[parentJobId]||pendingEmailDraft.time||"09:00")+"\nTimezone: "+(emailTimezones[parentJobId]||pendingEmailDraft.timezone||"Asia/Kolkata")
+      ? "To: "+recipient+"\\nSubject: "+subject+"\\nMessage: "+rawAnswer+"\\nSchedule: "+schedule+"\\nDate: "+selectedDate+"\\nTime: "+selectedTime+"\\nTimezone: "+timezone
       : rawAnswer;
     const activeConversationId=conversationId;
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
@@ -254,23 +264,24 @@ export default function AIBuilderPage() {
       const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
       const queued=await response.json().catch(()=>({}));
       if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
-      await saveMessage(activeConversationId,"user",rawAnswer);
-      setMessages(old=>[...old,{id:Date.now(),role:"user",text:rawAnswer,time:initialTime()}]);
+      const userConfirmation=pendingEmailDraft?"Email details completed for "+recipient+" · "+schedule+" at "+selectedTime:rawAnswer;
+      await saveMessage(activeConversationId,"user",userConfirmation);
+      setMessages(old=>[...old,{id:Date.now(),role:"user",text:userConfirmation,time:initialTime()}]);
       setClarificationAnswers(old=>({...old,[parentJobId]:""}));
       let completed=false;
       for(let attempt=0;attempt<120;attempt++){
         await new Promise(resolve=>window.setTimeout(resolve,1500));
-        const statusResponse=await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`,{cache:"no-store"});
+        const statusResponse=await fetch("/api/ai/jobs?jobId="+encodeURIComponent(queued.jobId),{cache:"no-store"});
         const statusData=await statusResponse.json().catch(()=>({}));
         if(!statusResponse.ok)throw new Error(statusData.error?.message||"Could not retrieve resumed job status.");
         const job=statusData.job;
         if(job.status==="succeeded"){
           const draft=job.result?.draft,graph=draft?.proposed_definition||{},nodes=Array.isArray(graph.nodes)?graph.nodes:[];
-          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??`Step ${index+1}`),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},emailDraft:extractEmailDraft(nodes),draftId:draft?.id,status:"draft"};
+          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??("Step "+(index+1))),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},emailDraft:extractEmailDraft(nodes),draftId:draft?.id,status:"draft"};
           setResult(plan);setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:plan.summary!,time:initialTime(),plan}]);await saveMessage(activeConversationId,"assistant",plan.summary!,plan);completed=true;break;
         }
         if(job.status==="needs_input"){
-          const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\n")||"More information is required.";
+          const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\\n")||"More information is required.";
           const pendingEmailDraft=job.result?.emailDraft;
           const pendingPlan:PlanResult|undefined=pendingEmailDraft?{title:"Email draft",emailDraft:pendingEmailDraft,status:"needs_input",jobId:queued.jobId}:undefined;
           setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements,plan:pendingPlan}]);await saveMessage(activeConversationId,"assistant",reply,pendingPlan||{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",jobId:queued.jobId});completed=true;break;
@@ -412,13 +423,13 @@ export default function AIBuilderPage() {
                           <div className="builder-gmail-compose-head"><span><Mail size={15}/> Compose email</span><small>Gmail format</small></div>
                           <div className="builder-gmail-field"><span>From</span><b>{accountLabel}</b></div>
                           <label className="builder-gmail-edit-field">To
-                            <input type="email" autoComplete="email" value={emailRecipients[m.jobId]??m.plan.emailDraft.to??""} onChange={e=>setEmailRecipients(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="recipient@example.com"/>
+                            <input type="email" required autoComplete="email" value={emailRecipients[m.jobId]??m.plan.emailDraft.to??""} onChange={e=>setEmailRecipients(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="recipient@example.com"/>
                           </label>
                           <label className="builder-gmail-edit-field">Subject
-                            <input value={emailSubjects[m.jobId]??m.plan.emailDraft.subject??"Message from AUTONOMIQ"} onChange={e=>setEmailSubjects(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Email subject"/>
+                            <input required value={emailSubjects[m.jobId]??m.plan.emailDraft.subject??"Message from AUTONOMIQ"} onChange={e=>setEmailSubjects(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Email subject"/>
                           </label>
                           <label className="builder-gmail-body-label" htmlFor={`clarification-\${m.jobId}`}>Message</label>
-                          <textarea id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
+                          <textarea required id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]??m.plan.emailDraft.body??""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
                           <div className="builder-gmail-schedule">
                             <label>Schedule frequency
                               <select value={emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
@@ -426,14 +437,16 @@ export default function AIBuilderPage() {
                               </select>
                             </label>
                             <label>Time
-                              <input type="time" value={emailTimes[m.jobId]||m.plan.emailDraft.time||"09:00"} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                              <input type="time" required value={emailTimes[m.jobId]??m.plan.emailDraft.time??""} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
                             </label>
                           </div>
                           {(emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once")==="once" && <label className="builder-gmail-edit-field">Date
-                            <input type="date" min={new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} value={emailDates[m.jobId]||m.plan.emailDraft.date||new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                            <input type="date" required min={new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} value={emailDates[m.jobId]??m.plan.emailDraft.date??""} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
                           </label>}
                           <label className="builder-gmail-edit-field">Timezone
-                            <input value={emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Asia/Kolkata"/>
+                            <select value={emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))}>
+                              <option value="Asia/Kolkata">India Standard Time (IST)</option><option value="UTC">UTC</option><option value="Asia/Dubai">Gulf Standard Time (GST)</option><option value="Europe/London">United Kingdom</option><option value="America/New_York">Eastern Time (US)</option><option value="America/Los_Angeles">Pacific Time (US)</option>
+                            </select>
                           </label>
                         </div>
                       </> : <>
@@ -443,7 +456,7 @@ export default function AIBuilderPage() {
                         <div className="builder-clarification-hint">Never paste passwords, API keys or access tokens here.</div>
                       </>}
                       <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
-                      <button type="button" disabled={busy||resumingJobId===m.jobId||!(clarificationAnswers[m.jobId]||"").trim()} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
+                      <button type="button" disabled={busy||resumingJobId===m.jobId||(m.plan?.emailDraft ? !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test((emailRecipients[m.jobId]??m.plan.emailDraft.to??"").trim()) || !(clarificationAnswers[m.jobId]??m.plan.emailDraft.body??"").trim() || !(emailTimes[m.jobId]??m.plan.emailDraft.time??"") || ((emailSchedules[m.jobId]??m.plan.emailDraft.schedule??"once")==="once" && !(emailDates[m.jobId]??m.plan.emailDraft.date??"")) : !(clarificationAnswers[m.jobId]||"").trim())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                     </div>}
                     {m.plan && <div className="builder-message-plan">
                       {m.plan.emailDraft && !m.jobId && <div className="builder-gmail-preview">
