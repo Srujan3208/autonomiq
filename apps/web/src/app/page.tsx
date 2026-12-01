@@ -130,7 +130,7 @@ export default function Home() {
   useEffect(()=>{
     if(activeView==="AI Agents") fetch("/api/agents").then(r=>r.ok?r.json():null).then(d=>setAgents(d?.agents||[])).catch(()=>{});
     if(activeView==="Integrations"||activeView==="Credentials") fetch("/api/integrations").then(r=>r.ok?r.json():null).then(d=>setIntegrationRecords(d?.integrations||[])).catch(()=>{});
-    let runPoll: ReturnType<typeof setInterval> | undefined;
+    let runPoll: number | undefined;
     if(activeTab==="Runs"){
       const refreshRuns=()=>fetch("/api/runs").then(r=>r.ok?r.json():null).then(d=>setRuns(d?.runs||[])).catch(()=>{});
       refreshRuns();
