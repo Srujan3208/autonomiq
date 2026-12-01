@@ -35,7 +35,7 @@ const palette = [
   {label:"Database",subtitle:"Read or write records",icon:"database",category:"DATA",accent:"cyan"}
 ];
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
-  {title:"BUILD",items:[["Workflows",Workflow],["AI Agents",Bot],["Integrations",Boxes],["Executions",Activity]]},
+  {title:"BUILD",items:[["AI Builder",Sparkles],["Workflows",Workflow],["AI Agents",Bot],["Integrations",Boxes],["Executions",Activity]]},
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["Settings",Settings2],["Help & docs",CircleHelp]]}
 ];
@@ -174,7 +174,7 @@ export default function Home() {
     {sidebarOpen&&<aside className="sidebar">
       <div className="brand-row"><div className="brand-symbol"><img src="/autonomiq-mark.svg" alt="AUTONOMIQ logo" width="34" height="34"/></div><div className="brand-wordmark"><b>AUTONOMIQ</b><span>WORKFLOW STUDIO</span></div><button className="sidebar-collapse" onClick={()=>setSidebarOpen(false)} aria-label="Collapse sidebar"><PanelLeftClose size={17}/></button></div>
       <div className="workspace-select workspace-select-static"><span className="workspace-avatar">W</span><span className="workspace-meta"><b>Workspace</b><small>Account workspace</small></span></div>
-      {navGroups.map(group=><div key={group.title}><div className="side-caption">{group.title}</div><nav className="side-nav">{group.items.map(([label,Icon])=><button key={label} onClick={()=>{setActiveView(label);setSelectedNode(null);}} className={activeView===label?"side-link active":"side-link"}><Icon size={17}/><span>{label}</span></button>)}</nav></div>)}
+      {navGroups.map(group=><div key={group.title}><div className="side-caption">{group.title}</div><nav className="side-nav">{group.items.map(([label,Icon])=><button key={label} onClick={()=>{if(label==="AI Builder"){window.location.assign("/ai-builder");return;}setActiveView(label);setSelectedNode(null);}} className={activeView===label?"side-link active":"side-link"}><Icon size={17}/><span>{label}</span></button>)}</nav></div>)}
       <div className="sidebar-spacer"/>
 
     </aside>}
