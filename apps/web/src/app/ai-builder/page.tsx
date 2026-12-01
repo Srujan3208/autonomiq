@@ -1,114 +1,217 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, KeyboardEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Bot, CheckCircle2, CircleAlert, Clock3, Code2, Database, FileText, GitBranch, KeyRound, Loader2, MessageSquare, Plus, Send, ShieldCheck, Sparkles, Workflow, Zap } from "lucide-react";
+import {
+  Activity, ArrowDown, ArrowLeft, ArrowUpRight, Bot, Check, CheckCircle2,
+  ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command,
+  Database, FileClock, GitBranch, Globe2, History, KeyRound, Layers3,
+  LayoutDashboard, Loader2, Menu, MessageSquare, Moon, MoreHorizontal,
+  PanelLeftClose, Plus, Search, Send, Settings2, ShieldCheck, Sparkles,
+  Sun, Workflow, Zap
+} from "lucide-react";
 
-type PlanStep = { id: string; title: string; description: string; kind: string; status?: string };
-type PlanResult = { title?: string; summary?: string; steps?: PlanStep[]; integrations?: { name: string; reason?: string; connected?: boolean }[]; questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string };
-
+type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
+type PlanResult = {
+  title?: string; summary?: string; steps?: PlanStep[];
+  integrations?: { name: string; reason?: string; connected?: boolean }[];
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string;
+};
+type Message = { id: number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean };
 const examples = [
-  "When a customer submits my website form, add them to Google Sheets, send a WhatsApp welcome message and notify my sales team.",
-  "Every weekday at 9 AM, collect new support tickets, classify them with AI and email me a priority summary.",
-  "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel."
+  { icon: "☀", title: "Daily WhatsApp greeting", prompt: "Every day at 8 AM, send the message Good morning to my WhatsApp number." , tag: "Scheduled" },
+  { icon: "▤", title: "Capture new leads", prompt: "When someone submits my website form, add them to Google Sheets, send a WhatsApp welcome message and notify my sales team.", tag: "Lead management" },
+  { icon: "✉", title: "Daily support digest", prompt: "Every weekday at 9 AM, collect new support tickets, classify them with AI and email me a priority summary.", tag: "AI workflow" },
+  { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" }
 ];
+const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export default function AIBuilderPage() {
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PlanResult | null>(null);
-  const [error, setError] = useState("");
-  const [conversation, setConversation] = useState<{role:"user"|"assistant";text:string}[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [model, setModel] = useState("auto");
-  const [phase, setPhase] = useState("Describe your automation");
-  const [missing, setMissing] = useState<string[]>([]);
+  const [phase, setPhase] = useState("Understanding your request");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showExamples, setShowExamples] = useState(true);
+  const [historySearch, setHistorySearch] = useState("");
+  const [activeTab, setActiveTab] = useState<"workflow" | "activity">("workflow");
+  const [copied, setCopied] = useState(false);
+  const [showModelMenu, setShowModelMenu] = useState(false);
 
-  const phases = useMemo(() => ["Understanding request","Planning workflow","Checking integrations","Generating workflow","Validating plan"], []);
+  const phases = useMemo(() => [
+    "Understanding your request", "Planning the workflow", "Checking available connections",
+    "Preparing workflow structure", "Validating the plan"
+  ], []);
+  const filteredHistory = messages.filter(m => m.role === "user" && m.text.toLowerCase().includes(historySearch.toLowerCase()));
+
+  function newChat() {
+    if (busy) return;
+    setMessages([]); setResult(null); setPrompt(""); setShowExamples(true); setActiveTab("workflow");
+  }
   async function submit(e?: FormEvent) {
     e?.preventDefault();
     const text = prompt.trim();
     if (!text || busy) return;
-    setError(""); setBusy(true); setResult(null); setMissing([]);
-    setConversation(old => [...old, {role:"user",text}]);
-    setPrompt("");
+    const userMessage: Message = { id: Date.now(), role: "user", text, time: initialTime() };
+    setMessages(old => [...old, userMessage]);
+    setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
     setPhase(phases[0]);
+    const phaseTimer = window.setInterval(() => {
+      setPhase(current => {
+        const index = phases.indexOf(current);
+        return phases[Math.min(index + 1, phases.length - 1)];
+      });
+    }, 1800);
     try {
       const response = await fetch("/api/ai/plan", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({prompt:text, model, mode:"workflow_plan", responseFormat:"workflow_spec"})
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: text, model, mode: "workflow_plan", responseFormat: "workflow_spec" })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        if (response.status === 404 || response.status === 405) {
-          throw new Error("The AI workflow-planning endpoint is not available yet. The existing model/provider setup is preserved; this screen will connect when the planner API is implemented.");
-        }
-        throw new Error(data.error || data.message || "The AI planner could not complete this request.");
-      }
+      if (!response.ok) throw new Error(data.error?.message || data.error || data.message || (response.status === 404
+        ? "The AI planning API is not connected yet. Your request is saved in this conversation; connect the planner service to generate an executable workflow."
+        : "The planner could not complete this request."));
       const plan: PlanResult = data.plan || data;
       setResult(plan);
-      const absent = (plan.integrations || []).filter(x => !x.connected).map(x => x.name);
-      setMissing(absent);
-      setPhase("Plan ready for review");
-      setConversation(old => [...old, {role:"assistant",text:plan.summary || "I created a workflow plan. Review the steps and required connections below."}]);
+      setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: plan.summary || "I prepared a workflow plan. Review its steps and connections in the workspace.", time: initialTime(), plan }]);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Unable to reach the AI planner.";
-      setError(message); setPhase("Waiting for planner connection");
-      setConversation(old => [...old, {role:"assistant",text:message}]);
-    } finally { setBusy(false); }
+      const message = err instanceof Error ? err.message : "Unable to reach the planner.";
+      setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: message, time: initialTime(), error: true }]);
+    } finally {
+      window.clearInterval(phaseTimer); setBusy(false);
+    }
   }
+  function onComposerKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
+  }
+  async function copyPrompt(value: string) {
+    try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { setCopied(false); }
+  }
+  const latestPlan = result || [...messages].reverse().find(m => m.plan)?.plan || null;
 
-  return <main className="min-h-screen bg-[#05060F] text-[#F4F6FF]">
-    <style jsx global>{`
-      .ai-shell{max-width:1440px;margin:auto;padding:28px 34px 60px}
-      .ai-card{background:linear-gradient(145deg,#101426,#0b0e1b);border:1px solid #242b43;border-radius:16px}
-      .ai-muted{color:#929bb4}.ai-button{border:1px solid #3945a3;background:#283BFF;color:white;border-radius:9px;padding:10px 15px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:8px}
-      .ai-input{width:100%;background:#080b17;border:1px solid #303a58;border-radius:12px;color:#fff;padding:16px;outline:none;resize:vertical;min-height:130px}
-      .ai-input:focus{border-color:#6473ff;box-shadow:0 0 0 3px #283bff22}
-      .ai-chip{border:1px solid #29324c;border-radius:999px;padding:8px 12px;color:#aeb8d1;font-size:12px;background:#0b1020;text-align:left}
-      .ai-step{display:flex;gap:13px;padding:15px;border-bottom:1px solid #222a40}
-      .ai-step:last-child{border-bottom:0}
-      @media(max-width:700px){.ai-shell{padding:18px 14px 40px}.ai-header{align-items:flex-start;flex-direction:column}.ai-grid{grid-template-columns:1fr!important}}
-    `}</style>
-    <div className="ai-shell">
-      <button onClick={()=>router.push("/")} className="mb-8 flex items-center gap-2 text-sm text-[#9ca7c2] hover:text-white"><ArrowLeft size={16}/> Back to workspace</button>
-      <div className="ai-header mb-8 flex items-center justify-between gap-5">
-        <div><div className="mb-2 flex items-center gap-2 text-xs font-bold tracking-[.18em] text-[#35FEE4]"><Sparkles size={15}/> AUTONOMIQ INTELLIGENCE</div><h1 className="text-3xl font-semibold tracking-tight">AI Automation Builder</h1><p className="ai-muted mt-2 text-sm">Describe the outcome. AI plans the workflow, identifies connections and prepares it for testing.</p></div>
-        <div className="flex items-center gap-2 rounded-full border border-[#24443f] bg-[#10201f] px-3 py-2 text-xs text-[#8ce9d9]"><span className="h-2 w-2 rounded-full bg-[#35FEE4]"/> Existing workspace APIs</div>
-      </div>
+  return (
+    <main className={`builder-root ${theme === "light" ? "theme-light" : ""}`}>
+      <style jsx global>{`
+        .builder-root{--b-bg:#070914;--b-side:#090c18;--b-panel:#0d1120;--b-panel2:#11172a;--b-line:#202943;--b-text:#eef1ff;--b-muted:#8993ad;--b-soft:#b7c0d8;--b-accent:#5968ff;--b-mint:#35fee4;min-height:100vh;height:100dvh;display:flex;overflow:hidden;background:radial-gradient(ellipse at 58% -25%,#283bff20,transparent 42%),var(--b-bg);color:var(--b-text);font-family:var(--font-sans,Arial),sans-serif}
+        .builder-root *{box-sizing:border-box}.builder-root button,.builder-root textarea,.builder-root select{font:inherit}.builder-root button{cursor:pointer;color:inherit}
+        .theme-light{--b-bg:#f4f6fc;--b-side:#fff;--b-panel:#fff;--b-panel2:#f6f7fc;--b-line:#e1e5f0;--b-text:#151a2d;--b-muted:#69738c;--b-soft:#48516a;--b-accent:#384bdf;--b-mint:#087f77;background:#f4f6fc}
+        .builder-sidebar{width:252px;flex:0 0 252px;background:var(--b-side);border-right:1px solid var(--b-line);display:flex;flex-direction:column;padding:18px 13px 14px;transition:width .2s,flex-basis .2s;min-height:0}
+        .builder-sidebar.closed{width:0;flex-basis:0;padding-left:0;padding-right:0;overflow:hidden;border:0}
+        .builder-brand{display:flex;align-items:center;gap:10px;padding:3px 7px 22px}.builder-brand-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:linear-gradient(145deg,#283bff,#35fee4);color:#07101c;box-shadow:0 0 24px #283bff44}.builder-brand b{font-size:12px;letter-spacing:1.3px;display:block}.builder-brand small{display:block;color:var(--b-muted);font-size:8px;letter-spacing:2px;margin-top:3px}
+        .builder-new{height:39px;border:1px solid #4351d9;background:linear-gradient(100deg,#283bff,#4858ed);border-radius:9px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;font-weight:700;box-shadow:0 8px 22px #283bff2b}
+        .builder-search{height:35px;margin:13px 0 19px;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel);color:var(--b-muted)}.builder-search input{min-width:0;width:100%;border:0;outline:0;background:transparent;color:var(--b-text);font-size:10px}
+        .builder-section-label{font-size:9px;font-weight:700;letter-spacing:1.4px;color:var(--b-muted);padding:0 8px 9px}.builder-history{display:grid;gap:3px;overflow:auto}.builder-history-item{display:flex;gap:9px;align-items:flex-start;text-align:left;padding:9px 8px;border:0;border-radius:7px;background:transparent;color:var(--b-soft);font-size:10px;line-height:1.45}.builder-history-item:hover,.builder-history-item.active{background:var(--b-panel2);color:var(--b-text)}.builder-history-item svg{flex-shrink:0;color:var(--b-muted);margin-top:1px}.builder-sidebar-bottom{margin-top:auto;display:grid;gap:8px}.builder-side-link{height:34px;display:flex;align-items:center;gap:9px;padding:0 9px;border:0;background:transparent;border-radius:7px;color:var(--b-muted);font-size:10px}.builder-side-link:hover{background:var(--b-panel2);color:var(--b-text)}.builder-profile{border-top:1px solid var(--b-line);margin-top:9px;padding:13px 5px 0;display:flex;align-items:center;gap:9px}.builder-avatar{width:29px;height:29px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(140deg,#3d4eff,#26c9b5);color:#fff;font-weight:700;font-size:10px}.builder-profile b{display:block;font-size:10px}.builder-profile small{display:block;color:var(--b-muted);font-size:9px;margin-top:3px}
+        .builder-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}.builder-topbar{height:58px;flex:0 0 58px;border-bottom:1px solid var(--b-line);display:flex;align-items:center;justify-content:space-between;padding:0 22px;background:color-mix(in srgb,var(--b-side) 84%,transparent)}.builder-top-left,.builder-top-right{display:flex;align-items:center;gap:13px}.builder-icon-btn{width:31px;height:31px;display:grid;place-items:center;border:1px solid transparent;background:transparent;color:var(--b-muted);border-radius:7px}.builder-icon-btn:hover{background:var(--b-panel2);border-color:var(--b-line);color:var(--b-text)}.builder-crumb{font-size:10px;color:var(--b-muted)}.builder-crumb strong{color:var(--b-text);font-weight:600}.builder-status{display:flex;align-items:center;gap:7px;border:1px solid var(--b-line);border-radius:20px;padding:6px 10px;color:var(--b-muted);font-size:9px}.builder-status i{width:6px;height:6px;border-radius:50%;background:#35c5a6;box-shadow:0 0 8px #35c5a677}
+        .builder-content{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,39%);gap:0}.builder-chat{min-width:0;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--b-line)}.builder-chat-head{height:64px;flex:0 0 64px;display:flex;align-items:center;justify-content:space-between;padding:0 25px;border-bottom:1px solid var(--b-line)}.builder-chat-head h1{font-size:14px;font-weight:650;margin:0}.builder-chat-head p{font-size:9px;color:var(--b-muted);margin:4px 0 0}.builder-model-wrap{position:relative}.builder-model{height:31px;border:1px solid var(--b-line);background:var(--b-panel);border-radius:7px;padding:0 9px;display:flex;align-items:center;gap:7px;color:var(--b-soft);font-size:9px}.builder-model-menu{position:absolute;z-index:30;right:0;top:37px;width:190px;padding:6px;border:1px solid var(--b-line);border-radius:9px;background:var(--b-panel);box-shadow:0 15px 40px #0005}.builder-model-menu button{display:flex;width:100%;padding:9px;border:0;border-radius:6px;background:transparent;text-align:left;font-size:10px;color:var(--b-soft)}.builder-model-menu button:hover{background:var(--b-panel2)}
+        .builder-thread{flex:1;min-height:0;overflow:auto;padding:24px clamp(16px,4vw,54px) 18px}.builder-welcome{max-width:720px;margin:7vh auto 0;text-align:center}.builder-welcome-icon{width:48px;height:48px;margin:0 auto 18px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#2538ed,#1b746d);color:#dffffa;box-shadow:0 12px 36px #283bff35}.builder-welcome h2{font-size:clamp(21px,2.5vw,29px);letter-spacing:-.7px;margin:0 0 10px;font-weight:650}.builder-welcome>p{max-width:520px;margin:0 auto;color:var(--b-muted);font-size:11px;line-height:1.7}.builder-examples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:28px auto 0;max-width:650px;text-align:left}.builder-example{min-height:84px;padding:12px;border:1px solid var(--b-line);border-radius:10px;background:var(--b-panel);text-align:left;transition:border .15s,transform .15s}.builder-example:hover{border-color:#5868db;transform:translateY(-1px)}.builder-example-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}.builder-example-top b{font-size:10px}.builder-example-top span{font-size:8px;color:var(--b-muted);border:1px solid var(--b-line);border-radius:20px;padding:3px 6px}.builder-example p{margin:0;color:var(--b-muted);font-size:9px;line-height:1.55}
+        .builder-messages{max-width:760px;margin:0 auto;display:grid;gap:20px}.builder-message{display:flex;gap:10px;align-items:flex-start}.builder-message.user{flex-direction:row-reverse}.builder-message-avatar{width:27px;height:27px;flex:0 0 27px;display:grid;place-items:center;border-radius:9px;background:var(--b-panel2);border:1px solid var(--b-line);color:var(--b-mint)}.builder-message.user .builder-message-avatar{background:#2939bd;color:white;border-color:#4a5bff}.builder-message-body{max-width:min(86%,650px)}.builder-message.user .builder-message-body{text-align:right}.builder-message-meta{font-size:8px;color:var(--b-muted);margin:1px 0 6px}.builder-message-bubble{display:inline-block;padding:11px 13px;border:1px solid var(--b-line);border-radius:4px 12px 12px 12px;background:var(--b-panel);font-size:10px;line-height:1.7;text-align:left;white-space:pre-wrap;color:var(--b-soft)}.builder-message.user .builder-message-bubble{background:#1b2558;border-color:#3546a4;color:#f0f2ff;border-radius:12px 4px 12px 12px}.builder-message.error .builder-message-bubble{border-color:#69483c;background:#241915;color:#f0c5ad}.builder-message-plan{display:block;margin-top:9px;padding:9px;border:1px solid var(--b-line);border-radius:8px;color:var(--b-muted);font-size:9px}.builder-thinking{display:flex;align-items:center;gap:8px;color:var(--b-muted);font-size:9px;padding:4px 0}.builder-thinking .dots{display:flex;gap:3px}.builder-thinking i{width:4px;height:4px;background:var(--b-mint);border-radius:50%;animation:pulse 1s infinite alternate}.builder-thinking i:nth-child(2){animation-delay:.2s}.builder-thinking i:nth-child(3){animation-delay:.4s}@keyframes pulse{to{opacity:.25;transform:translateY(-2px)}}
+        .builder-composer-wrap{padding:12px clamp(12px,3vw,40px) 15px;border-top:1px solid var(--b-line);background:var(--b-side)}.builder-composer{max-width:780px;margin:0 auto;border:1px solid #38456a;border-radius:13px;background:var(--b-panel);box-shadow:0 8px 28px #0002;overflow:hidden}.builder-composer:focus-within{border-color:#5968ff;box-shadow:0 0 0 3px #5968ff22}.builder-composer textarea{display:block;width:100%;min-height:58px;max-height:150px;resize:vertical;border:0;outline:0;background:transparent;padding:14px 15px 6px;color:var(--b-text);font-size:11px;line-height:1.6}.builder-composer textarea::placeholder{color:var(--b-muted)}.builder-composer-actions{display:flex;align-items:center;justify-content:space-between;padding:7px 9px 9px 12px}.builder-composer-hint{font-size:8px;color:var(--b-muted)}.builder-send{width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:9px;background:var(--b-accent);color:white}.builder-send:disabled{opacity:.35;cursor:not-allowed}.builder-disclaimer{text-align:center;color:var(--b-muted);font-size:8px;margin-top:9px}
+        .builder-workspace{min-width:0;min-height:0;display:flex;flex-direction:column;background:color-mix(in srgb,var(--b-panel) 40%,transparent)}.builder-workspace-head{height:64px;flex:0 0 64px;padding:0 17px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--b-line)}.builder-workspace-head h2{font-size:11px;margin:0}.builder-workspace-head p{font-size:8px;color:var(--b-muted);margin:4px 0 0}.builder-tabs{display:flex;gap:13px;height:100%}.builder-tabs button{position:relative;border:0;background:transparent;color:var(--b-muted);font-size:9px;padding:0 2px}.builder-tabs button.active{color:var(--b-text)}.builder-tabs button.active:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--b-mint)}.builder-workspace-body{flex:1;min-height:0;overflow:auto;padding:15px}.builder-canvas{min-height:270px;position:relative;overflow:hidden;border:1px solid var(--b-line);border-radius:10px;background-color:var(--b-bg);background-image:radial-gradient(var(--b-line) 1px,transparent 1px);background-size:18px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 15px}.builder-canvas-empty{text-align:center;max-width:250px}.builder-canvas-empty>div{width:40px;height:40px;border:1px solid var(--b-line);background:var(--b-panel);border-radius:12px;display:grid;place-items:center;margin:0 auto 12px;color:var(--b-muted)}.builder-canvas-empty b{display:block;font-size:10px}.builder-canvas-empty p{font-size:9px;color:var(--b-muted);line-height:1.6;margin:7px 0 0}.builder-flow-nodes{width:100%;display:grid;gap:8px;max-width:310px}.builder-flow-node{position:relative;display:flex;align-items:center;gap:9px;padding:10px;border:1px solid var(--b-line);border-radius:9px;background:var(--b-panel);box-shadow:0 5px 16px #0002}.builder-flow-node-icon{width:27px;height:27px;border-radius:7px;background:#18302e;color:var(--b-mint);display:grid;place-items:center;flex-shrink:0}.builder-flow-node b{display:block;font-size:9px}.builder-flow-node small{display:block;color:var(--b-muted);font-size:8px;margin-top:3px}.builder-flow-node>span{margin-left:auto;color:var(--b-muted);font-size:8px}.builder-flow-arrow{text-align:center;height:7px;color:var(--b-muted);display:grid;place-items:center}.builder-graph-footer{display:flex;justify-content:space-between;align-items:center;margin-top:9px;color:var(--b-muted);font-size:8px}.builder-section-card{margin-top:13px;padding:13px;border:1px solid var(--b-line);border-radius:9px;background:var(--b-panel)}.builder-card-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:11px}.builder-card-title b{font-size:10px}.builder-card-title span{font-size:8px;color:var(--b-muted)}.builder-integration{display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--b-line)}.builder-integration:first-of-type{border-top:0}.builder-integration-icon{width:27px;height:27px;display:grid;place-items:center;border:1px solid var(--b-line);border-radius:7px;color:var(--b-soft)}.builder-integration b{display:block;font-size:9px}.builder-integration small{display:block;color:var(--b-muted);font-size:8px;margin-top:3px}.builder-integration-status{margin-left:auto;font-size:8px;color:#d9ae6e}.builder-integration-status.ok{color:var(--b-mint)}.builder-privacy{display:flex;gap:8px;align-items:flex-start;color:var(--b-muted);font-size:8px;line-height:1.6;margin-top:13px;padding:10px;border:1px solid var(--b-line);border-radius:8px}.builder-privacy svg{flex-shrink:0;color:var(--b-mint)}
+        @media(max-width:1080px){.builder-content{grid-template-columns:minmax(0,1fr) 320px}.builder-sidebar{width:220px;flex-basis:220px}}
+        @media(max-width:820px){.builder-sidebar{width:205px;flex-basis:205px}.builder-content{grid-template-columns:minmax(0,1fr)}.builder-workspace{display:none}.builder-chat{border-right:0}.builder-chat-head{padding:0 17px}}
+        @media(max-width:560px){.builder-sidebar{position:absolute;z-index:40;top:0;bottom:0;left:0;width:min(82vw,280px);flex-basis:auto;box-shadow:15px 0 50px #0008}.builder-sidebar.closed{width:0}.builder-topbar{height:51px;flex-basis:51px;padding:0 10px}.builder-top-right .builder-status{display:none}.builder-chat-head{height:58px;flex-basis:58px;padding:0 12px}.builder-chat-head h1{font-size:12px}.builder-chat-head p{font-size:8px}.builder-thread{padding:18px 12px}.builder-welcome{margin:5vh auto 0}.builder-welcome h2{font-size:22px}.builder-examples{grid-template-columns:1fr;gap:7px;margin-top:20px}.builder-example{min-height:68px}.builder-example:nth-child(n+4){display:none}.builder-composer-wrap{padding:9px 10px 11px}.builder-composer textarea{min-height:52px;font-size:11px}.builder-message-body{max-width:88%}.builder-crumb{font-size:9px}.builder-disclaimer{font-size:7px}}
+      `}</style>
 
-      <div className="ai-grid grid gap-5" style={{gridTemplateColumns:"minmax(0,1.5fr) minmax(280px,.8fr)"}}>
-        <section className="ai-card p-5 md:p-6">
-          <div className="mb-4 flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-[#202b62] text-[#aeb8ff]"><Bot size={21}/></div><div><h2 className="font-semibold">Tell AI what you want to automate</h2><p className="ai-muted mt-1 text-xs">Use plain language. Include triggers, actions and desired outcomes.</p></div></div>
-          <form onSubmit={submit}>
-            <textarea className="ai-input" value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="Example: When a new order is paid, update my database, send a WhatsApp confirmation, create a CRM record and notify my team..." />
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs text-[#9ca7c2]">Model
-                <select value={model} onChange={e=>setModel(e.target.value)} className="rounded-lg border border-[#303a58] bg-[#0b1020] px-3 py-2 text-xs text-white"><option value="auto">Automatic (recommended)</option><option value="reasoning">Best reasoning available</option><option value="fast">Fastest available</option></select>
-              </label>
-              <button className="ai-button" disabled={busy || !prompt.trim()}>{busy?<><Loader2 size={15} className="animate-spin"/> Planning…</>:<>Create workflow plan <Send size={15}/></>}</button>
+      <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
+        <div className="builder-brand"><div className="builder-brand-mark"><Sparkles size={18}/></div><div><b>AUTONOMIQ</b><small>INTELLIGENCE</small></div></div>
+        <button className="builder-new" onClick={newChat}><Plus size={15}/> New conversation</button>
+        <label className="builder-search"><Search size={14}/><input value={historySearch} onChange={e=>setHistorySearch(e.target.value)} placeholder="Search conversations"/></label>
+        <div className="builder-section-label">RECENT CONVERSATIONS</div>
+        <div className="builder-history">
+          {filteredHistory.length === 0 ? <div style={{padding:"10px 8px",fontSize:9,color:"var(--b-muted)"}}>Your recent chats will appear here.</div> :
+            filteredHistory.map(m=><button key={m.id} className="builder-history-item" onClick={()=>document.getElementById(`message-${m.id}`)?.scrollIntoView({behavior:"smooth",block:"center"})}><MessageSquare size={13}/><span>{m.text.length>48?m.text.slice(0,48)+"…":m.text}</span></button>)}
+        </div>
+        <div className="builder-sidebar-bottom">
+          <button className="builder-side-link" onClick={()=>router.push("/")}><LayoutDashboard size={14}/> Workspace home</button>
+          <button className="builder-side-link" onClick={()=>setTheme(theme==="dark"?"light":"dark")}>{theme==="dark"?<Sun size={14}/>:<Moon size={14}/>} Switch appearance</button>
+          <button className="builder-side-link" onClick={()=>setSidebarOpen(false)}><PanelLeftClose size={14}/> Collapse sidebar</button>
+          <div className="builder-profile"><div className="builder-avatar">A</div><div><b>Workspace member</b><small>Personal workspace</small></div><MoreHorizontal size={16} color="var(--b-muted)"/></div>
+        </div>
+      </aside>
+
+      <section className="builder-main">
+        <header className="builder-topbar">
+          <div className="builder-top-left">
+            <button className="builder-icon-btn" aria-label="Toggle sidebar" onClick={()=>setSidebarOpen(v=>!v)}>{sidebarOpen?<PanelLeftClose size={16}/>:<Menu size={17}/>}</button>
+            <div className="builder-crumb">AUTONOMIQ <ChevronRight size={11} style={{display:"inline",verticalAlign:"middle",margin:"0 5px"}}/> <strong>AI Builder</strong></div>
+          </div>
+          <div className="builder-top-right">
+            <div className="builder-status"><i/> Workspace connected</div>
+            <button className="builder-icon-btn" aria-label="Help"><CircleHelp size={16}/></button>
+          </div>
+        </header>
+
+        <div className="builder-content">
+          <section className="builder-chat">
+            <div className="builder-chat-head">
+              <div><h1>AI Automation Builder</h1><p>Describe what you want. AUTONOMIQ helps you build it.</p></div>
+              <div className="builder-model-wrap">
+                <button className="builder-model" onClick={()=>setShowModelMenu(v=>!v)}><Sparkles size={12}/>{model==="auto"?"Auto model":model==="reasoning"?"Reasoning":"Fast"}<ChevronDown size={12}/></button>
+                {showModelMenu && <div className="builder-model-menu">
+                  <button onClick={()=>{setModel("auto");setShowModelMenu(false)}}><Sparkles size={13}/> Auto (recommended)</button>
+                  <button onClick={()=>{setModel("reasoning");setShowModelMenu(false)}}><Zap size={13}/> Best reasoning</button>
+                  <button onClick={()=>{setModel("fast");setShowModelMenu(false)}}><Clock3 size={13}/> Fastest available</button>
+                </div>}
+              </div>
             </div>
-          </form>
-          <div className="mt-6"><div className="mb-3 text-xs font-semibold tracking-wider text-[#7e89a6]">TRY AN EXAMPLE</div><div className="grid gap-2">{examples.map(x=><button key={x} className="ai-chip" onClick={()=>setPrompt(x)}>{x}</button>)}</div></div>
-          {busy && <div className="mt-6 rounded-xl border border-[#293451] bg-[#0a1020] p-4"><div className="mb-3 flex items-center gap-2 text-sm"><Loader2 size={15} className="animate-spin text-[#35FEE4]"/> {phase}</div><div className="h-1.5 overflow-hidden rounded-full bg-[#202943]"><div className="h-full w-2/3 animate-pulse rounded-full bg-[#35FEE4]"/></div><p className="ai-muted mt-3 text-xs">AUTONOMIQ will continue through the available planning steps. It will ask for missing access only when the connected planner identifies it.</p></div>}
-          {error && <div className="mt-5 flex gap-3 rounded-xl border border-[#63423a] bg-[#241714] p-4 text-sm text-[#f2c1a8]"><CircleAlert size={18} className="shrink-0"/><div><b>Planner unavailable</b><p className="mt-1 text-xs leading-5">{error}</p></div></div>}
-          {result && <div className="mt-6 space-y-4">
-            <div className="rounded-xl border border-[#24534c] bg-[#0d211f] p-4"><div className="mb-1 flex items-center gap-2 text-xs font-semibold text-[#75e3d3]"><CheckCircle2 size={15}/> PLAN GENERATED</div><h3 className="font-semibold">{result.title || "Your automation plan"}</h3><p className="ai-muted mt-2 text-sm">{result.summary}</p></div>
-            <div className="ai-card overflow-hidden"><div className="border-b border-[#242b43] p-4 font-semibold">Workflow steps</div>{(result.steps || []).map((s,i)=><div className="ai-step" key={s.id || i}><div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#202b62] text-xs text-[#c0c9ff]">{i+1}</div><div className="min-w-0 flex-1"><b className="text-sm">{s.title}</b><p className="ai-muted mt-1 text-xs">{s.description}</p></div><span className="text-[10px] text-[#7f8aa6]">{s.kind}</span></div>)}</div>
-            {result.integrations?.length ? <div className="ai-card p-4"><h3 className="mb-3 font-semibold">Required connections</h3>{result.integrations.map(x=><div key={x.name} className="flex items-center justify-between gap-3 border-b border-[#222a40] py-3 last:border-0"><div><b className="text-sm">{x.name}</b><p className="ai-muted mt-1 text-xs">{x.reason}</p></div><span className={x.connected?"text-xs text-[#75e3d3]":"text-xs text-[#f0c27b]"}>{x.connected?"Connected":"Connection needed"}</span></div>)}</div>:null}
-            {result.questions?.length ? <div className="rounded-xl border border-[#5b4a2d] bg-[#211b10] p-4"><b className="text-sm">A few details are needed</b>{result.questions.map((q,i)=><p key={i} className="mt-2 text-xs text-[#e7d3a9]">{i+1}. {q}</p>)}</div>:null}
-            <div className="rounded-xl border border-[#293451] p-4 text-xs text-[#aeb8d1]"><ShieldCheck size={16} className="mb-2 text-[#35FEE4]"/> Generated plans remain drafts. Workflow persistence, credential authorization and activation require their respective backend operations and user approval.</div>
-          </div>}
-        </section>
 
-        <aside className="space-y-4">
-          <div className="ai-card p-5"><div className="mb-3 flex items-center gap-2"><Workflow size={18} className="text-[#35FEE4]"/><h3 className="font-semibold">AI execution process</h3></div>{["Understand request","Plan workflow","Check integrations","Generate nodes","Validate configuration","Prepare test","Request activation approval"].map((x,i)=><div className="flex items-center gap-3 py-2 text-xs text-[#aab4ce]" key={x}><span className="grid h-6 w-6 place-items-center rounded-full border border-[#303b5a] text-[10px]">{i+1}</span>{x}</div>)}</div>
-          <div className="ai-card p-5"><div className="mb-3 flex items-center gap-2"><KeyRound size={18} className="text-[#f0c27b]"/><h3 className="font-semibold">Access & credentials</h3></div><p className="ai-muted text-xs leading-5">When the planner identifies a missing connection, AUTONOMIQ should request authorization through a secure credential or OAuth flow. Never paste secrets into ordinary chat.</p><div className="mt-4 flex items-start gap-2 rounded-lg border border-[#4a3b25] bg-[#20190f] p-3 text-xs text-[#e6c78d]"><ShieldCheck size={15} className="shrink-0"/> No credentials are collected by this planning screen.</div></div>
-          <div className="ai-card p-5"><div className="mb-3 flex items-center gap-2"><Database size={18} className="text-[#8ebdff]"/><h3 className="font-semibold">Existing platform services</h3></div><div className="space-y-3 text-xs text-[#aab4ce]"><div className="flex items-center gap-2"><Zap size={14}/> Existing workflow APIs</div><div className="flex items-center gap-2"><Bot size={14}/> Existing model/provider setup</div><div className="flex items-center gap-2"><GitBranch size={14}/> Existing React Flow editor</div><div className="flex items-center gap-2"><ShieldCheck size={14}/> Existing secure credential API</div></div></div>
-          <div className="ai-card p-5"><div className="mb-3 flex items-center gap-2"><MessageSquare size={18} className="text-[#b9a3ff]"/><h3 className="font-semibold">Conversation</h3></div>{conversation.length===0?<p className="ai-muted text-xs">Your planning conversation will appear here.</p>:conversation.map((m,i)=><div key={i} className="mb-3 rounded-lg bg-[#0a1020] p-3"><div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#7d8ab0]">{m.role==="user"?"You":"AUTONOMIQ AI"}</div><p className="whitespace-pre-wrap text-xs leading-5 text-[#d4daf0]">{m.text}</p></div>)}</div>
-        </aside>
-      </div>
-      <p className="ai-muted mt-8 text-center text-[11px]">AUTONOMIQ AI Builder · Uses connected model and workflow services when the planning API is available.</p>
-    </div>
-  </main>;
+            <div className="builder-thread" id="builder-thread">
+              {messages.length===0 ? <div className="builder-welcome">
+                <div className="builder-welcome-icon"><Sparkles size={23}/></div>
+                <h2>What can I help you automate?</h2>
+                <p>Describe the outcome in plain language. I’ll help break it into triggers, actions and connections, then prepare a workflow for review.</p>
+                {showExamples && <div className="builder-examples">{examples.map((item,i)=><button key={item.title} className="builder-example" onClick={()=>setPrompt(item.prompt)}>
+                  <div className="builder-example-top"><b>{item.icon} &nbsp;{item.title}</b><span>{item.tag}</span></div><p>{item.prompt}</p>
+                </button>)}</div>}
+              </div> : <div className="builder-messages">
+                {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""}`}>
+                  <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
+                  <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{m.text}</div>
+                    {m.plan && <div className="builder-message-plan"><b>{m.plan.steps?.length||0} workflow steps</b> · {m.plan.integrations?.length||0} connections identified</div>}
+                    {m.role==="user" && <button onClick={()=>void copyPrompt(m.text)} style={{marginTop:5,fontSize:8,color:"var(--b-muted)",background:"transparent",border:0}}>{copied?"Copied":"Copy prompt"}</button>}
+                  </div>
+                </article>)}
+                {busy && <div className="builder-message"><div className="builder-message-avatar"><Bot size={15}/></div><div className="builder-message-body"><div className="builder-message-meta">AUTONOMIQ · working</div><div className="builder-thinking"><span className="dots"><i/><i/><i/></span>{phase}</div></div></div>}
+              </div>}
+            </div>
+
+            <div className="builder-composer-wrap">
+              <form className="builder-composer" onSubmit={submit}>
+                <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={onComposerKey} placeholder="Tell AUTONOMIQ what you want to automate…" aria-label="Describe an automation" />
+                <div className="builder-composer-actions"><span className="builder-composer-hint">Enter to send · Shift + Enter for a new line</span><button className="builder-send" type="submit" disabled={!prompt.trim()||busy} aria-label="Send message">{busy?<Loader2 size={15} className="animate-spin"/>:<Send size={15}/>}</button></div>
+              </form>
+              <div className="builder-disclaimer">AUTONOMIQ can make mistakes. Review generated workflows before activating them.</div>
+            </div>
+          </section>
+
+          <aside className="builder-workspace">
+            <div className="builder-workspace-head"><div><h2>Build workspace</h2><p>{latestPlan?"Workflow plan preview":"Your workflow will appear here"}</p></div><div className="builder-tabs"><button className={activeTab==="workflow"?"active":""} onClick={()=>setActiveTab("workflow")}>Workflow</button><button className={activeTab==="activity"?"active":""} onClick={()=>setActiveTab("activity")}>Activity</button></div></div>
+            <div className="builder-workspace-body">
+              {activeTab==="workflow" ? <>
+                <div className="builder-canvas">
+                  {latestPlan?.steps?.length ? <div className="builder-flow-nodes">{latestPlan.steps.map((step,i)=><div key={step.id||i}>
+                    <div className="builder-flow-node"><div className="builder-flow-node-icon">{i===0?<Zap size={14}/>:i===latestPlan.steps!.length-1?<CheckCircle2 size={14}/>:<Workflow size={14}/>}</div><div><b>{step.title||`Workflow step ${i+1}`}</b><small>{step.description||step.kind||"Action"}</small></div><span>{step.kind||"STEP"}</span></div>
+                    {i<latestPlan.steps!.length-1 && <div className="builder-flow-arrow"><ArrowDown size={12}/></div>}
+                  </div>)}</div> : <div className="builder-canvas-empty"><div><Workflow size={19}/></div><b>Workflow canvas</b><p>Start with a prompt. Your workflow structure and connected steps will be previewed here.</p></div>}
+                </div>
+                <div className="builder-graph-footer"><span><Layers3 size={11} style={{display:"inline",verticalAlign:"middle",marginRight:4}}/>{latestPlan?.steps?.length||0} nodes</span><span>{latestPlan?.workflow?.edges?.length||0} connections</span></div>
+                <div className="builder-section-card"><div className="builder-card-title"><b>Connections</b><span>{latestPlan?.integrations?.length||0} detected</span></div>
+                  {latestPlan?.integrations?.length ? latestPlan.integrations.map(item=><div className="builder-integration" key={item.name}><div className="builder-integration-icon"><Globe2 size={13}/></div><div><b>{item.name}</b><small>{item.reason||"Required for this workflow"}</small></div><span className={`builder-integration-status ${item.connected?"ok":""}`}>{item.connected?"Connected":"Needs setup"}</span></div>) :
+                  <div style={{fontSize:9,color:"var(--b-muted)",lineHeight:1.6}}>Required app connections will be listed here when a workflow is planned.</div>}
+                </div>
+                <div className="builder-privacy"><ShieldCheck size={14}/> Credentials are handled through secure connection flows. Never share API keys or passwords in the conversation.</div>
+              </> : <div className="builder-section-card" style={{marginTop:0}}><div className="builder-card-title"><b>Task activity</b><span>{busy?"In progress":"Idle"}</span></div>
+                {(busy?phases:[ "Waiting for your automation request" ]).map((p,i)=><div className="builder-integration" key={p}><div className="builder-integration-icon">{busy&&i===phases.indexOf(phase)?<Loader2 size={13}/>:<Check size={13}/>}</div><div><b>{p}</b><small>{busy&&i===phases.indexOf(phase)?"Working on this step":"Pending planner service connection"}</small></div></div>)}
+                <div className="builder-privacy"><Activity size={14}/> This panel reflects frontend task state. Live execution telemetry will appear after the planner and workflow runtime are connected.</div>
+              </div>}
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  );
 }
