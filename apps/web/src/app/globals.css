@@ -1141,3 +1141,30 @@ body{
 .workflow-library-info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#edf0ff}
 .workflow-library-info small{display:block;margin-top:4px;font-size:8px;color:#858eaa}
 @media(max-width:760px){.workflow-library-head{align-items:flex-start;flex-direction:column}.workflow-library-actions{width:100%}.workflow-library-row{gap:7px;padding:9px}.workflow-library-row .small-button{font-size:8px;padding:0 7px;white-space:nowrap}}
+
+/* Workflow library lives in the sidebar, not in the main builder canvas. */
+.sidebar-workflow-group{min-width:0}
+.sidebar-workflow-chevron{margin-left:auto;color:#7f89a6;transition:transform .18s ease}
+.sidebar-workflow-chevron.expanded{transform:rotate(180deg);color:var(--mint)}
+.sidebar-workflow-panel{margin:5px 0 9px 9px;padding:9px 8px 8px;border:1px solid #202741;border-radius:9px;background:linear-gradient(155deg,#101629,#0a0e1c);min-width:0}
+.sidebar-workflow-title{display:flex;align-items:center;justify-content:space-between;color:#dce2f5;font-size:10px;font-weight:700;padding:0 2px 8px}
+.sidebar-workflow-title button{display:grid;place-items:center;border:0;background:transparent;color:#8792b1;padding:3px;border-radius:5px}
+.sidebar-workflow-title button:hover{background:#202944;color:var(--mint)}
+.sidebar-workflow-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-bottom:7px}
+.sidebar-workflow-filters button{min-width:0;padding:5px 2px;border:1px solid transparent;border-radius:5px;background:transparent;color:#8f99b4;font-size:9px}
+.sidebar-workflow-filters button.selected{background:#1b2541;border-color:#303c61;color:#fff}
+.sidebar-workflow-filters button span{display:block;color:#7885a6;font-size:8px;margin-top:2px}
+.sidebar-workflow-items{display:grid;gap:2px;max-height:220px;overflow:auto}
+.sidebar-workflow-item{display:flex;align-items:center;gap:7px;width:100%;min-width:0;padding:7px 6px;border:0;border-radius:6px;background:transparent;color:#aeb8d1;text-align:left;font-size:9px}
+.sidebar-workflow-item svg{flex:0 0 auto;color:#55d9ce}
+.sidebar-workflow-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-workflow-item:hover,.sidebar-workflow-item.current{background:#1a2440;color:#fff}
+.sidebar-workflow-empty{padding:9px 4px;color:#7f89a5;font-size:9px;line-height:1.5}
+.sidebar-new-workflow{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;margin-top:7px;padding:7px 5px;border:1px dashed #344266;border-radius:6px;background:#121a30;color:#b9c4ff;font-size:9px}
+.sidebar-new-workflow:hover{border-color:var(--mint);color:var(--mint)}
+.workflow-sidebar-prompt{display:flex;align-items:center;gap:12px;margin:24px 0;padding:18px;border:1px solid #202741;border-radius:12px;background:linear-gradient(120deg,#10182d,#0b1020);color:#9aa6c3}
+.workflow-sidebar-prompt>svg{color:var(--mint);flex:0 0 auto}
+.workflow-sidebar-prompt>div{flex:1;min-width:0}
+.workflow-sidebar-prompt b{display:block;color:#f3f5ff;font-size:12px}
+.workflow-sidebar-prompt p{margin:5px 0 0;font-size:10px;line-height:1.5}
+@media(max-width:760px){.sidebar-workflow-panel{display:none}.sidebar-workflow-chevron{display:none}.workflow-sidebar-prompt{align-items:flex-start;flex-wrap:wrap}.workflow-sidebar-prompt>div{flex-basis:calc(100% - 36px)}}
