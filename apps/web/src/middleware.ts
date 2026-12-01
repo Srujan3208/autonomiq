@@ -43,6 +43,22 @@ export async function middleware(request: NextRequest) {
 
   // Verify claims here so refresh-token rotation is propagated to both the request and response.
   const { data, error } = await supabase.auth.getClaims();
+  const refreshErrorCode = String((error as { code?: string } | null)?.code || "");
+  const refreshErrorMessage = String(error?.message || "");
+  const invalidRefreshToken =
+    ["refresh_token_not_found", "invalid_refresh_token", "refresh_token_already_used", "refresh_token_expired"].includes(refreshErrorCode) ||
+    /invalid refresh token|refresh token not found|refresh token expired/i.test(refreshErrorMessage);
+
+  // A revoked or rotated refresh token must not be retried on every navigation.
+  // Clear only Supabase auth cookies; leave unrelated application cookies untouched.
+  if (invalidRefreshToken) {
+    const authCookies = request.cookies.getAll().filter(({ name }) => name.startsWith("sb-") && name.includes("-auth-token"));
+    authCookies.forEach(({ name }) => {
+      request.cookies.delete(name);
+      response.cookies.delete(name);
+    });
+  }
+
   const authenticated = !error && Boolean(data?.claims?.sub);
 
   if (!authenticated && !isPublic && !isApi) {
