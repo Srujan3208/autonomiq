@@ -48,6 +48,7 @@ function conditionValue(output: any): boolean | undefined {
   return typeof output?.condition === "boolean" ? output.condition : undefined;
 }
 function edgeAllowed(edge: GraphEdge, source: StepState): boolean {
+  if (source.status === "skipped") return false;
   const branch = conditionValue(source.output);
   const handle = String(edge.sourceHandle ?? "").toLowerCase();
   if (branch === undefined || !handle) return true;
@@ -70,12 +71,12 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, runId:
   const base = (provider.base_url || "https://api.openai.com/v1").replace(/\/$/, "");
   const response = await fetch(base + "/chat/completions", {
     method: "POST",
-    headers: { Authorization: \`Bearer \${key}\`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model: agent.model_name || provider.default_model, messages: [{ role: "system", content: agent.system_prompt || "You are an automation agent. Return concise results." }, { role: "user", content: JSON.stringify(input) }], temperature: Number(agent.configuration?.temperature ?? 0.2), max_tokens: Math.min(4000, Number(agent.configuration?.maxTokens ?? 1200)) }),
     signal: AbortSignal.timeout(45000)
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(\`Provider HTTP \${response.status}: \${JSON.stringify(result).slice(0, 300)}\`);
+  if (!response.ok) throw new Error(`Provider HTTP ${response.status}: ${JSON.stringify(result).slice(0, 300)}`);
   const usage = result.usage || {};
   const { error: usageError } = await admin.from("usage_events").insert({ workspace_id: workspaceId, run_id: runId, agent_id: agent.id, provider: provider.provider, model: agent.model_name || provider.default_model, event_type: "llm_completion", quantity: 1, unit: "request", input_tokens: usage.prompt_tokens ?? null, output_tokens: usage.completion_tokens ?? null, metadata: { total_tokens: usage.total_tokens ?? null } });
   if (usageError) console.error("Usage event insert failed", usageError.message);
@@ -193,7 +194,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!bearer) return json({ error: "Unauthorized" }, 401);
-  const userClient = createClient(url, anonKey, { global: { headers: { Authorization: \`Bearer \${bearer}\` } }, auth: { persistSession: false, autoRefreshToken: false } });
+  const userClient = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${bearer}` } }, auth: { persistSession: false, autoRefreshToken: false } });
   const { data: { user }, error: authError } = await userClient.auth.getUser();
   if (authError || !user) return json({ error: "Unauthorized" }, 401);
   const body = await req.json().catch(() => ({}));
