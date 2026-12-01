@@ -14,7 +14,7 @@ type PlanStep = { id?: string; title?: string; description?: string; kind?: stri
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
   integrations?: { name: string; reason?: string; connected?: boolean }[];
-  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string;
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; jobId?: string;
 };
 type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
@@ -74,7 +74,7 @@ export default function AIBuilderPage() {
       const response = await fetch("/api/ai/messages?conversationId=" + encodeURIComponent(id), { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load this conversation.");
-      const restored: Message[] = (data.messages || []).map((item: StoredMessage) => ({ id: item.id, role: item.role, text: item.content?.text || "", time: new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), plan: item.content?.plan }));
+      const restored: Message[] = (data.messages || []).map((item: StoredMessage) => ({ id: item.id, role: item.role, text: item.content?.text || "", time: new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), plan: item.content?.plan, jobId:item.content?.plan?.status==="needs_input"?item.content?.plan?.jobId:undefined, requirements:item.content?.plan?.status==="needs_input"?(item.content?.plan?.questions||[]).map((message:string)=>({message})):undefined }));
       setConversationId(id); setMessages(restored); setResult([...restored].reverse().find(m => m.plan)?.plan || null); setShowExamples(false); setActiveTab("workflow");
     } catch (error) { setMessages(old => [...old, { id: Date.now(), role: "assistant", text: error instanceof Error ? error.message : "Could not load conversation.", time: initialTime(), error: true }]); }
   }
@@ -226,7 +226,7 @@ export default function AIBuilderPage() {
         }
         if(job.status==="needs_input"){
           const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\n")||"More information is required.";
-          setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements}]);await saveMessage(activeConversationId,"assistant",reply,{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",draftId:queued.jobId});completed=true;break;
+          setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements}]);await saveMessage(activeConversationId,"assistant",reply,{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",jobId:queued.jobId});completed=true;break;
         }
         if(job.status==="failed"||job.status==="cancelled")throw new Error(job.error?.message||"Workflow generation failed.");
         setPhase(String(job.stage||"Building workflow").replaceAll("_"," "));
