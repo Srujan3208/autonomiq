@@ -248,8 +248,8 @@ export default function AIBuilderPage() {
       const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
       const queued=await response.json().catch(()=>({}));
       if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
-      await saveMessage(activeConversationId,"user",answer);
-      setMessages(old=>[...old,{id:Date.now(),role:"user",text:answer,time:initialTime()}]);
+      await saveMessage(activeConversationId,"user",rawAnswer);
+      setMessages(old=>[...old,{id:Date.now(),role:"user",text:rawAnswer,time:initialTime()}]);
       setClarificationAnswers(old=>({...old,[parentJobId]:""}));
       let completed=false;
       for(let attempt=0;attempt<120;attempt++){
