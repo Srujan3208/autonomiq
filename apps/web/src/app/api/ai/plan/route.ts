@@ -7,11 +7,30 @@ export async function POST(request: Request) {
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) return jsonError("Describe the automation you want to build.");
   if (prompt.length > 12000) return jsonError("Prompt is too long (maximum 12,000 characters).");
-  const { data, error } = await supabase.functions.invoke("ai-workflow-builder", {
-    body: { prompt, workspaceId, model: typeof body.model === "string" ? body.model : "auto" }
-  });
-  if (error) return jsonError(error.message || "AI workflow generation failed", 502);
-  if (!data || data.error) return jsonError(data?.error || "AI workflow generation failed", 502);
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (sessionError || !accessToken) return jsonError("Your session expired. Sign in again and retry.", 401);
+  let response: Response;
+  try {
+    response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ai-workflow-builder`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${accessToken}`, "apikey": process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "", "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, workspaceId }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(60000)
+    });
+  } catch (cause) {
+    const message = cause instanceof Error && cause.name === "TimeoutError"
+      ? "AI planning took too long. Retry once; provider failover is enabled."
+      : "Could not reach the AI workflow service. Check your connection and retry.";
+    return Response.json({ error: { code: "AI_BUILDER_NETWORK_ERROR", message } }, { status: 504, headers: { "Cache-Control": "no-store" } });
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.ok) {
+    const detail = data?.error;
+    const message = typeof detail === "string" ? detail : detail?.message || "AI workflow generation failed.";
+    return Response.json({ error: { code: detail?.code || data?.code || "AI_WORKFLOW_GENERATION_FAILED", message, attempts: detail?.attempts || [] } }, { status: response.status, headers: { "Cache-Control": "no-store" } });
+  }
   const draft = data.draft ?? data.workflowDraft ?? data;
   const graph = draft.proposed_definition ?? draft.definition ?? draft.workflow ?? data.workflow ?? {};
   const nodes = Array.isArray(graph.nodes) ? graph.nodes as Array<{id?:string;name?:string;label?:string;type?:string;description?:string;kind?:string;data?:{title?:string;subtitle?:string;category?:string}}> : [];
