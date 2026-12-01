@@ -61,6 +61,7 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
 
 
 function emailDraftForMessage(messages: Message[], message: Message): PlanResult["emailDraft"] {
+  if (message.role !== "assistant" || !message.jobId) return undefined;
   if (message.plan?.emailDraft) return message.plan.emailDraft;
   const index = messages.findIndex(item => item.id === message.id);
   const earlierUserText = messages.slice(0, Math.max(index, 0)).filter(item => item.role === "user").map(item => item.text).join("\n");
@@ -252,7 +253,7 @@ export default function AIBuilderPage() {
   }
   async function resumeClarification(parentJobId:string) {
     const message=messages.find(m=>m.jobId===parentJobId);
-    const pendingEmailDraft=message?.plan?.emailDraft;
+    const pendingEmailDraft=message ? emailDraftForMessage(messages,message) : undefined;
     const rawAnswer=(clarificationAnswers[parentJobId]||pendingEmailDraft?.body||"").trim();
     if(resumingJobId)return;
     const schedule=emailSchedules[parentJobId]||pendingEmailDraft?.schedule||"once";
