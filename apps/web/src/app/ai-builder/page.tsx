@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   Activity, ArrowDown, Bot, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Globe2, Layers3, LayoutDashboard, Loader2, Menu,
-  MessageSquare, Moon, MoreHorizontal, PanelLeftClose, Plus, Search, Send,
+  Mail, MessageSquare, Moon, MoreHorizontal, PanelLeftClose, Plus, Search, Send,
   ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2
 } from "lucide-react";
 
@@ -14,7 +14,7 @@ type PlanStep = { id?: string; title?: string; description?: string; kind?: stri
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
   integrations?: { name: string; reason?: string; connected?: boolean }[];
-  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; jobId?: string;
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; emailDraft?: { to: string; subject: string; body: string; schedule: string; time: string; timezone: string }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; jobId?: string;
 };
 type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
@@ -22,7 +22,7 @@ type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; helpUrl?: string }; 
 function looksLikeSecret(value: string) {
   return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
-    || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\\s*[:=]\\s*[^\\s]{12,}/i.test(value);
+    || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]\s*[^\s]{12,}/i.test(value);
 }
 function requirementTitle(item: BuilderRequirement) {
   return item.integration || item.provider || item.type?.replaceAll("_", " ") || "Connection setup";
@@ -38,6 +38,24 @@ const examples = [
   { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" }
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function extractEmailDraft(nodes: any[]): PlanResult["emailDraft"] {
+  const send = nodes.find((node:any) => node.data?.category === "integration" && node.data?.config?.action === "gmail.send");
+  if (!send) return undefined;
+  const payload = send.data?.config?.payload || {};
+  const trigger = nodes.find((node:any) => node.data?.category === "trigger" && node.data?.config?.trigger === "schedule");
+  const cfg = trigger?.data?.config || {};
+  const timezone = String(cfg.timezone || "Asia/Kolkata");
+  const cron = String(cfg.cron || "").trim().split(/\s+/);
+  let time = "09:00";
+  if (cfg.run_at) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(cfg.run_at)).map(p => [p.type,p.value]));
+    time = String(parts.hour || "09").padStart(2,"0") + ":" + String(parts.minute || "00").padStart(2,"0");
+  } else if (cron.length === 5) {
+    time = String(cron[1]).padStart(2,"0") + ":" + String(cron[0]).padStart(2,"0");
+  }
+  const schedule = cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
+  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, time, timezone };
+}
 
 export default function AIBuilderPage() {
   const router = useRouter();
@@ -60,6 +78,8 @@ export default function AIBuilderPage() {
   const [accountLabel, setAccountLabel] = useState("Workspace member");
   const [accepting, setAccepting] = useState(false);
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
+  const [emailSchedules, setEmailSchedules] = useState<Record<string,string>>({});
+  const [emailTimes, setEmailTimes] = useState<Record<string,string>>({});
   const [resumingJobId, setResumingJobId] = useState<string|null>(null);
   useEffect(() => { let active = true; fetch("/api/ai/conversations", { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (active) setConversations(Array.isArray(d.conversations) ? d.conversations : []); }).catch(() => {}).finally(() => { if (active) setHistoryLoading(false); }); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
@@ -155,10 +175,11 @@ export default function AIBuilderPage() {
             description: String(node.data?.subtitle ?? node.data?.category ?? "Workflow action"),
             kind: String(node.data?.category ?? node.type ?? "action")
           }));
+          const emailDraft = extractEmailDraft(nodes);
           const plan: PlanResult = {
             title: draft?.name || "AI generated workflow",
             summary: "I built and validated your workflow. Review the generated steps and required connections before activation.",
-            steps, workflow: { nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] },
+            steps, workflow: { nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] }, emailDraft,
             draftId: draft?.id, status: "draft"
           };
           setResult(plan);
@@ -168,10 +189,12 @@ export default function AIBuilderPage() {
         }
         if (job.status === "needs_input") {
           const requirements = Array.isArray(job.requirements) ? job.requirements : [];
-          const message = requirements.map((item: BuilderRequirement) => item.message || item.reason || item.provider || "Additional setup required").join("\\n");
-          const reply = message || "I need a connected service or model provider before I can continue.";
-          setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false, jobId: queued.jobId, requirements }]);
-          await saveMessage(savedConversationId, "assistant", reply, { title:"Additional information required", summary:reply, questions:requirements.map((item: BuilderRequirement)=>item.message||item.reason||"Additional information required"), status:"needs_input", jobId:queued.jobId });
+          const message = requirements.map((item: BuilderRequirement) => item.message || item.reason || item.provider || "Additional setup required").join("\n");
+          const reply = message || "I need one more detail before I can continue.";
+          const pendingEmailDraft = job.result?.emailDraft;
+          const pendingPlan: PlanResult | undefined = pendingEmailDraft ? { title: "Email draft", emailDraft: pendingEmailDraft, status: "needs_input", jobId: queued.jobId } : undefined;
+          setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false, jobId: queued.jobId, requirements, plan: pendingPlan }]);
+          await saveMessage(savedConversationId, "assistant", reply, pendingPlan || { title:"Additional information required", summary:reply, questions:requirements.map((item: BuilderRequirement)=>item.message||item.reason||"Additional information required"), status:"needs_input", jobId:queued.jobId });
           completed = true; break;
         }
         if (job.status === "failed" || job.status === "cancelled") {
@@ -212,8 +235,12 @@ export default function AIBuilderPage() {
     } finally { setAccepting(false); }
   }
   async function resumeClarification(parentJobId:string) {
-    const answer=(clarificationAnswers[parentJobId]||"").trim();
-    if(!answer||resumingJobId)return;
+    const rawAnswer=(clarificationAnswers[parentJobId]||"").trim();
+    if(!rawAnswer||resumingJobId)return;
+    const pendingEmailDraft=messages.find(m=>m.jobId===parentJobId)?.plan?.emailDraft;
+    const answer=pendingEmailDraft
+      ? "Message: "+rawAnswer+"\nSchedule: "+(emailSchedules[parentJobId]||pendingEmailDraft.schedule||"once")+" at "+(emailTimes[parentJobId]||pendingEmailDraft.time||"09:00")
+      : rawAnswer;
     const activeConversationId=conversationId;
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
     setResumingJobId(parentJobId);setBusy(true);setPhase("Resuming your workflow request");
@@ -221,8 +248,8 @@ export default function AIBuilderPage() {
       const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
       const queued=await response.json().catch(()=>({}));
       if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
-      await saveMessage(activeConversationId,"user",answer);
-      setMessages(old=>[...old,{id:Date.now(),role:"user",text:answer,time:initialTime()}]);
+      await saveMessage(activeConversationId,"user",rawAnswer);
+      setMessages(old=>[...old,{id:Date.now(),role:"user",text:rawAnswer,time:initialTime()}]);
       setClarificationAnswers(old=>({...old,[parentJobId]:""}));
       let completed=false;
       for(let attempt=0;attempt<120;attempt++){
@@ -233,12 +260,14 @@ export default function AIBuilderPage() {
         const job=statusData.job;
         if(job.status==="succeeded"){
           const draft=job.result?.draft,graph=draft?.proposed_definition||{},nodes=Array.isArray(graph.nodes)?graph.nodes:[];
-          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??`Step ${index+1}`),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},draftId:draft?.id,status:"draft"};
+          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??`Step ${index+1}`),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},emailDraft:extractEmailDraft(nodes),draftId:draft?.id,status:"draft"};
           setResult(plan);setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:plan.summary!,time:initialTime(),plan}]);await saveMessage(activeConversationId,"assistant",plan.summary!,plan);completed=true;break;
         }
         if(job.status==="needs_input"){
           const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\n")||"More information is required.";
-          setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements}]);await saveMessage(activeConversationId,"assistant",reply,{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",jobId:queued.jobId});completed=true;break;
+          const pendingEmailDraft=job.result?.emailDraft;
+          const pendingPlan:PlanResult|undefined=pendingEmailDraft?{title:"Email draft",emailDraft:pendingEmailDraft,status:"needs_input",jobId:queued.jobId}:undefined;
+          setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements,plan:pendingPlan}]);await saveMessage(activeConversationId,"assistant",reply,pendingPlan||{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",jobId:queued.jobId});completed=true;break;
         }
         if(job.status==="failed"||job.status==="cancelled")throw new Error(job.error?.message||"Workflow generation failed.");
         setPhase(String(job.stage||"Building workflow").replaceAll("_"," "));
@@ -278,6 +307,39 @@ export default function AIBuilderPage() {
 .builder-history-action{width:28px;height:28px;flex:0 0 28px;opacity:1}
 .integration-provider-icon.whatsapp{background:#102b25;color:#55e6a3;border-color:#28634e}
 @media(max-width:820px){.builder-sidebar{width:min(82vw,290px);max-width:290px}.builder-sidebar.closed{width:0;max-width:0}.builder-history{max-height:42dvh}}
+/* Chat-first builder and readable, contextual Gmail composer */
+.builder-content{grid-template-columns:minmax(0,1fr)!important}
+.builder-workspace{display:none!important}
+.builder-chat{border-right:0!important}
+.builder-thread{padding:30px clamp(18px,5vw,72px) 24px}
+.builder-messages{max-width:860px;gap:22px}
+.builder-message-body{max-width:min(92%,760px)}
+.builder-message-bubble{font-size:14px;line-height:1.7;padding:14px 17px}
+.builder-message-meta{font-size:10px}
+.builder-requirement b{font-size:12px}
+.builder-requirement p{font-size:12px;line-height:1.55}
+.builder-clarification-label{font-size:12px}
+.builder-composer{max-width:860px}
+.builder-composer textarea{font-size:14px;min-height:66px}
+.builder-composer-hint{font-size:10px}
+.builder-disclaimer{font-size:9px}
+.builder-gmail-compose,.builder-gmail-preview{margin-top:10px;padding:14px;border:1px solid var(--b-line);border-radius:12px;background:var(--b-panel);color:var(--b-text)}
+.builder-gmail-compose-head{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--b-line);font-size:13px;font-weight:700}
+.builder-gmail-compose-head span{display:flex;align-items:center;gap:8px}
+.builder-gmail-compose-head svg{color:#ea665a}
+.builder-gmail-compose-head small{font-size:10px;color:var(--b-muted);font-weight:500}
+.builder-gmail-field{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--b-line);font-size:12px}
+.builder-gmail-field span{width:54px;flex:0 0 54px;color:var(--b-muted)}
+.builder-gmail-field b{font-weight:500;overflow-wrap:anywhere}
+.builder-gmail-body-label{display:block;margin:12px 0 6px;font-size:12px;color:var(--b-muted)}
+.builder-gmail-compose textarea{width:100%;min-height:105px;resize:vertical;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel2);color:var(--b-text);padding:12px;font-size:14px;line-height:1.6;outline:none}
+.builder-gmail-schedule{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.builder-gmail-schedule label{display:grid;gap:6px;font-size:11px;color:var(--b-muted)}
+.builder-gmail-schedule select,.builder-gmail-schedule input{width:100%;min-width:0;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel2);color:var(--b-text);padding:9px;font-size:12px}
+.builder-gmail-timezone{display:flex;align-items:center;gap:6px;margin-top:10px;color:var(--b-muted);font-size:11px}
+.builder-gmail-preview-body{white-space:pre-wrap;line-height:1.65;padding:14px 0;font-size:13px;color:var(--b-soft)}
+.builder-requirements-list{margin-bottom:8px}
+@media(max-width:560px){.builder-thread{padding:18px 12px}.builder-message-bubble{font-size:13px}.builder-composer textarea{font-size:14px}.builder-gmail-schedule{grid-template-columns:1fr 1fr}.builder-message-body{max-width:92%}}
       `}</style>
 
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
@@ -335,8 +397,46 @@ export default function AIBuilderPage() {
                 {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""}`}>
                   <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
                   <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{m.text}</div>
-                    {m.jobId && m.requirements && <div className="builder-message-plan"><b>What I need from you</b>{m.requirements.map((item,i)=><div key={i} className="builder-requirement"><b>{requirementTitle(item)}</b><p>{requirementDetail(item)}</p>{item.helpUrl && <a href={item.helpUrl}>Open setup guide</a>}</div>)}<div style={{marginTop:10,padding:9,border:"1px solid var(--b-line)",borderRadius:7,background:"var(--b-panel2)"}}><b style={{display:"block",fontSize:9,color:"var(--b-text)"}}>What should I enter?</b><p style={{fontSize:9,lineHeight:1.5,color:"var(--b-muted)",margin:"4px 0 0"}}>Enter non-secret details only—for example, your destination phone number, email address, timezone, message text, or preferred schedule. If a service needs an API key, connect it securely in Integrations first.</p></div><label className="builder-clarification-label" htmlFor={`clarification-${m.jobId}`}>Your answer</label><textarea id={`clarification-${m.jobId}`} aria-label="Answer clarification" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Example: Use +91… as the recipient, Asia/Kolkata timezone, and send “Good morning!”" style={{display:"block",width:"100%",minHeight:74,marginTop:4,padding:10,border:"1px solid var(--b-line)",borderRadius:7,background:"var(--b-panel2)",color:"var(--b-text)",fontSize:10,lineHeight:1.5}}/><div className="builder-clarification-hint">Do not paste passwords, API keys, access tokens or private credentials here. They are never needed in the AI conversation.</div><a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:9,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations to connect an account</a><button type="button" disabled={busy||resumingJobId===m.jobId||!(clarificationAnswers[m.jobId]||"").trim()} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:8,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Submit details & resume"}</button></div>}
-                    {m.plan && <div className="builder-message-plan"><b>{m.plan.steps?.length||0} workflow steps</b> · {m.plan.integrations?.length||0} connections identified
+                    {m.jobId && m.requirements && <div className="builder-message-plan">
+                      {m.plan?.emailDraft ? <>
+                        <div className="builder-gmail-compose">
+                          <div className="builder-gmail-compose-head"><span><Mail size={15}/> Compose email</span><small>Gmail format</small></div>
+                          <div className="builder-gmail-field"><span>From</span><b>{accountLabel}</b></div>
+                          <div className="builder-gmail-field"><span>To</span><b>{m.plan.emailDraft.to || "Add recipient"}</b></div>
+                          <div className="builder-gmail-field"><span>Subject</span><b>{m.plan.emailDraft.subject || "Message from AUTONOMIQ"}</b></div>
+                          <label className="builder-gmail-body-label" htmlFor={`clarification-\${m.jobId}`}>Message</label>
+                          <textarea id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
+                          <div className="builder-gmail-schedule">
+                            <label>Schedule
+                              <select value={emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
+                                <option value="once">One time</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option>
+                              </select>
+                            </label>
+                            <label>Time
+                              <input type="time" value={emailTimes[m.jobId]||m.plan.emailDraft.time||"09:00"} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                            </label>
+                          </div>
+                          <div className="builder-gmail-timezone">Timezone: {m.plan.emailDraft.timezone || "Asia/Kolkata"}</div>
+                        </div>
+                      </> : <>
+                        <div className="builder-requirements-list">{m.requirements.map((item,i)=><div key={i} className="builder-requirement"><b>{requirementTitle(item)}</b><p>{requirementDetail(item)}</p>{item.helpUrl && <a href={item.helpUrl}>Open setup guide</a>}</div>)}</div>
+                        <label className="builder-clarification-label" htmlFor={`clarification-\${m.jobId}`}>Your answer</label>
+                        <textarea id={`clarification-\${m.jobId}`} aria-label="Answer clarification" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Type the missing detail…" style={{display:"block",width:"100%",minHeight:66,marginTop:4,padding:10,border:"1px solid var(--b-line)",borderRadius:7,background:"var(--b-panel2)",color:"var(--b-text)",fontSize:13,lineHeight:1.5}}/>
+                        <div className="builder-clarification-hint">Never paste passwords, API keys or access tokens here.</div>
+                      </>}
+                      <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
+                      <button type="button" disabled={busy||resumingJobId===m.jobId||!(clarificationAnswers[m.jobId]||"").trim()} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
+                    </div>}
+                    {m.plan && <div className="builder-message-plan">
+                      {m.plan.emailDraft && !m.jobId && <div className="builder-gmail-preview">
+                        <div className="builder-gmail-compose-head"><span><Mail size={15}/> Gmail draft</span><small>Ready to review</small></div>
+                        <div className="builder-gmail-field"><span>From</span><b>{accountLabel}</b></div>
+                        <div className="builder-gmail-field"><span>To</span><b>{m.plan.emailDraft.to}</b></div>
+                        <div className="builder-gmail-field"><span>Subject</span><b>{m.plan.emailDraft.subject}</b></div>
+                        <div className="builder-gmail-preview-body">{m.plan.emailDraft.body}</div>
+                        <div className="builder-gmail-timezone"><Clock3 size={12}/> {m.plan.emailDraft.schedule} · {m.plan.emailDraft.time} · {m.plan.emailDraft.timezone}</div>
+                      </div>}
+                      <b>{m.plan.steps?.length||0} workflow steps</b> · {m.plan.integrations?.length||0} connections identified
                       {m.plan.draftId && <><button type="button" disabled={accepting||m.plan.accepted} onClick={()=>void acceptDraft(false)} style={{display:"block",marginTop:9,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{accepting?"Saving…":m.plan.accepted?"Saved to workflows":"Save as workflow draft"}</button><button type="button" disabled={accepting||m.plan.activated} onClick={()=>void acceptDraft(true)} style={{display:"block",marginTop:7,border:"1px solid var(--b-line)",borderRadius:7,padding:"8px 12px",background:"transparent",color:"var(--b-text)",fontSize:9,fontWeight:700}}>{accepting?"Publishing…":m.plan.activated?"Published & active":"Publish & activate schedule"}</button></>}
                     </div>}
                     {m.role==="user" && <button onClick={()=>void copyPrompt(m.text)} style={{marginTop:5,fontSize:8,color:"var(--b-muted)",background:"transparent",border:0}}>{copied?"Copied":"Copy prompt"}</button>}
