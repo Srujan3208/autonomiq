@@ -1,13 +1,31 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/auth"];
+
+function isPublicPath(pathname: string) {
+  return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"));
+}
+
+function safeNextPath(value: string | null, fallback = "/") {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return fallback;
+  try {
+    const resolved = new URL(value, "https://autonomiq.invalid");
+    return resolved.origin === "https://autonomiq.invalid" ? resolved.pathname + resolved.search + resolved.hash : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export async function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const isApi = pathname.startsWith("/api/");
+  const isPublic = isPublicPath(pathname);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
   if (!url || !key) {
-    if (request.nextUrl.pathname === "/") {
-      return NextResponse.redirect(new URL("/login", request.url));
-    }
+    if (!isApi && !isPublic) return NextResponse.redirect(new URL("/login?error=auth_not_configured", request.url));
     return NextResponse.next({ request });
   }
 
@@ -23,18 +41,23 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  // Validate/refresh the session before deciding whether the app shell can render.
-  const { data } = await supabase.auth.getClaims();
-  if (request.nextUrl.pathname === "/" && !data?.claims?.sub) {
+  // Verify claims here so refresh-token rotation is propagated to both the request and response.
+  const { data, error } = await supabase.auth.getClaims();
+  const authenticated = !error && Boolean(data?.claims?.sub);
+
+  if (!authenticated && !isPublic && !isApi) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", "/");
+    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     const redirect = NextResponse.redirect(loginUrl);
-    response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
     return redirect;
   }
 
-  if (request.nextUrl.pathname === "/login" && data?.claims?.sub) {
-    return NextResponse.redirect(new URL("/", request.url));
+  if (authenticated && (pathname === "/login" || pathname === "/signup")) {
+    const next = safeNextPath(request.nextUrl.searchParams.get("next"));
+    const redirect = NextResponse.redirect(new URL(next, request.url));
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    return redirect;
   }
 
   return response;
