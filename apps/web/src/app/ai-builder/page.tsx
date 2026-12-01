@@ -14,13 +14,13 @@ type PlanStep = { id?: string; title?: string; description?: string; kind?: stri
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
   integrations?: { name: string; reason?: string; connected?: boolean }[];
-  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean;
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string;
 };
 type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
-type BuilderRequirement = { message?: string; reason?: string; provider?: string };
-type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean };
+type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string };
+type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean; jobId?: string; requirements?: BuilderRequirement[] };
 const examples = [
   { icon: "☀", title: "Daily WhatsApp greeting", prompt: "Every day at 8 AM, send the message Good morning to my WhatsApp number." , tag: "Scheduled" },
   { icon: "▤", title: "Capture new leads", prompt: "When someone submits my website form, add them to Google Sheets, send a WhatsApp welcome message and notify my sales team.", tag: "Lead management" },
@@ -48,7 +48,7 @@ export default function AIBuilderPage() {
   const [copied, setCopied] = useState(false);
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [accountLabel, setAccountLabel] = useState("Workspace member");
-  const [accepting, setAccepting] = useState(false);
+  const [accepting, setAccepting] = useState(false);\n  const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});\n  const [resumingJobId, setResumingJobId] = useState<string|null>(null);
   useEffect(() => { let active = true; fetch("/api/ai/conversations", { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (active) setConversations(Array.isArray(d.conversations) ? d.conversations : []); }).catch(() => {}).finally(() => { if (active) setHistoryLoading(false); }); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
 
@@ -158,8 +158,8 @@ export default function AIBuilderPage() {
           const requirements = Array.isArray(job.requirements) ? job.requirements : [];
           const message = requirements.map((item: BuilderRequirement) => item.message || item.reason || item.provider || "Additional setup required").join("\\n");
           const reply = message || "I need a connected service or model provider before I can continue.";
-          setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false }]);
-          await saveMessage(savedConversationId, "assistant", reply);
+          setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false, jobId: queued.jobId, requirements }]);
+          await saveMessage(savedConversationId, "assistant", reply, { title:"Additional information required", summary:reply, questions:requirements.map(item=>item.message||item.reason||"Additional information required"), status:"needs_input", draftId:queued.jobId });
           completed = true; break;
         }
         if (job.status === "failed" || job.status === "cancelled") {
@@ -183,19 +183,57 @@ export default function AIBuilderPage() {
   async function copyPrompt(value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { setCopied(false); }
   }
-  async function acceptDraft() {
+  async function acceptDraft(activate = false) {
     const draftId = latestPlan?.draftId;
-    if (!draftId || accepting || latestPlan?.accepted) return;
+    if (!draftId || accepting || (activate ? latestPlan?.activated : latestPlan?.accepted)) return;
     setAccepting(true);
     try {
-      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId, name:latestPlan.title}) });
+      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId, name:latestPlan.title, activate}) });
       const data = await response.json().catch(()=>({}));
-      if (!response.ok) throw new Error(data.error || "Could not save this workflow draft.");
-      setResult(old => old ? {...old, accepted:true} : old);
-      setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m, plan:{...m.plan, accepted:true}} : m));
+      if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.error?.message || "Could not save this workflow.");
+      const next = {...latestPlan, accepted:true, activated:activate || latestPlan.activated, workflowId:data.workflow?.id || data.workflowId || latestPlan.workflowId};
+      setResult(next);
+      setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m, plan:next} : m));
+      if (activate) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:"Workflow published and its configured schedule triggers are active.",time:initialTime()}]);
     } catch (error) {
-      setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not accept workflow.",time:initialTime(),error:true}]);
+      setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not save workflow.",time:initialTime(),error:true}]);
     } finally { setAccepting(false); }
+  }
+  async function resumeClarification(parentJobId:string) {
+    const answer=(clarificationAnswers[parentJobId]||"").trim();
+    if(!answer||resumingJobId)return;
+    const activeConversationId=conversationId;
+    if(!activeConversationId){flash("Open the original conversation before resuming this request.");return;}
+    setResumingJobId(parentJobId);setBusy(true);setPhase("Resuming your workflow request");
+    try{
+      const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
+      const queued=await response.json().catch(()=>({}));
+      if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
+      await saveMessage(activeConversationId,"user",answer);
+      setMessages(old=>[...old,{id:Date.now(),role:"user",text:answer,time:initialTime()}]);
+      setClarificationAnswers(old=>({...old,[parentJobId]:""}));
+      let completed=false;
+      for(let attempt=0;attempt<120;attempt++){
+        await new Promise(resolve=>window.setTimeout(resolve,1500));
+        const statusResponse=await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`,{cache:"no-store"});
+        const statusData=await statusResponse.json().catch(()=>({}));
+        if(!statusResponse.ok)throw new Error(statusData.error?.message||"Could not retrieve resumed job status.");
+        const job=statusData.job;
+        if(job.status==="succeeded"){
+          const draft=job.result?.draft,graph=draft?.proposed_definition||{},nodes=Array.isArray(graph.nodes)?graph.nodes:[];
+          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??`Step ${index+1}`),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},draftId:draft?.id,status:"draft"};
+          setResult(plan);setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:plan.summary!,time:initialTime(),plan}]);await saveMessage(activeConversationId,"assistant",plan.summary!,plan);completed=true;break;
+        }
+        if(job.status==="needs_input"){
+          const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\n")||"More information is required.";
+          setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements}]);await saveMessage(activeConversationId,"assistant",reply,{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",draftId:queued.jobId});completed=true;break;
+        }
+        if(job.status==="failed"||job.status==="cancelled")throw new Error(job.error?.message||"Workflow generation failed.");
+        setPhase(String(job.stage||"Building workflow").replaceAll("_"," "));
+      }
+      if(!completed)throw new Error("The resumed request is still processing. Its job remains saved and can be checked again.");
+    }catch(error){const message=error instanceof Error?error.message:"Unable to resume workflow.";setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:message,time:initialTime(),error:true}]);await saveMessage(activeConversationId,"assistant",message).catch(()=>{});}
+    finally{setBusy(false);setResumingJobId(null);}
   }
   const latestPlan = result || [...messages].reverse().find(m => m.plan)?.plan || null;
 
@@ -277,8 +315,9 @@ export default function AIBuilderPage() {
                 {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""}`}>
                   <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
                   <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{m.text}</div>
+                    {m.jobId && m.requirements && <div className="builder-message-plan"><b>What I need from you</b>{m.requirements.map((item,i)=><div key={i} style={{marginTop:7}}>• {item.message||item.reason||"Additional information required"}</div>)}<textarea aria-label="Answer clarification" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Provide the missing details (never paste passwords or API keys)…" style={{display:"block",width:"100%",minHeight:65,marginTop:10,padding:9,border:"1px solid var(--b-line)",borderRadius:7,background:"var(--b-panel2)",color:"var(--b-text)",fontSize:9}}/><button type="button" disabled={busy||resumingJobId===m.jobId||!(clarificationAnswers[m.jobId]||"").trim()} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:8,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Submit details & resume"}</button></div>}
                     {m.plan && <div className="builder-message-plan"><b>{m.plan.steps?.length||0} workflow steps</b> · {m.plan.integrations?.length||0} connections identified
-                      {m.plan.draftId && <button type="button" disabled={accepting||m.plan.accepted} onClick={()=>void acceptDraft()} style={{display:"block",marginTop:9,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{accepting?"Saving…":m.plan.accepted?"Saved to workflows":"Save as workflow draft"}</button>}
+                      {m.plan.draftId && <><button type="button" disabled={accepting||m.plan.accepted} onClick={()=>void acceptDraft(false)} style={{display:"block",marginTop:9,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{accepting?"Saving…":m.plan.accepted?"Saved to workflows":"Save as workflow draft"}</button><button type="button" disabled={accepting||m.plan.activated} onClick={()=>void acceptDraft(true)} style={{display:"block",marginTop:7,border:"1px solid var(--b-line)",borderRadius:7,padding:"8px 12px",background:"transparent",color:"var(--b-text)",fontSize:9,fontWeight:700}}>{accepting?"Publishing…":m.plan.activated?"Published & active":"Publish & activate schedule"}</button></>}
                     </div>}
                     {m.role==="user" && <button onClick={()=>void copyPrompt(m.text)} style={{marginTop:5,fontSize:8,color:"var(--b-muted)",background:"transparent",border:0}}>{copied?"Copied":"Copy prompt"}</button>}
                   </div>
