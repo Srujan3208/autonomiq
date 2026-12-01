@@ -430,7 +430,7 @@ export default function AIBuilderPage() {
                             </label>
                           </div>
                           {(emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once")==="once" && <label className="builder-gmail-edit-field">Date
-                            <input type="date" value={emailDates[m.jobId]||m.plan.emailDraft.date||new Intl.DateTimeFormat("en-CA",{timeZone:m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                            <input type="date" min={new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} value={emailDates[m.jobId]||m.plan.emailDraft.date||new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
                           </label>}
                           <label className="builder-gmail-edit-field">Timezone
                             <input value={emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Asia/Kolkata"/>
