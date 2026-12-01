@@ -14,60 +14,19 @@ export async function POST(request: Request) {
   try {
     response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ai-workflow-builder`, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${accessToken}`, "apikey": process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "", "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${accessToken}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "", "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, workspaceId }),
       cache: "no-store",
-      signal: AbortSignal.timeout(60000)
+      signal: AbortSignal.timeout(12000)
     });
-  } catch (cause) {
-    const message = cause instanceof Error && cause.name === "TimeoutError"
-      ? "AI planning took too long. Retry once; provider failover is enabled."
-      : "Could not reach the AI workflow service. Check your connection and retry.";
-    return Response.json({ error: { code: "AI_BUILDER_NETWORK_ERROR", message } }, { status: 504, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return Response.json({ error: { code: "AI_BUILDER_NETWORK_ERROR", message: "Could not queue your request. Check your connection and retry." } }, { status: 504 });
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data?.ok) {
+  if (!response.ok || !data?.ok || !data?.job?.id) {
     const detail = data?.error;
-    const message = typeof detail === "string" ? detail : detail?.message || "AI workflow generation failed.";
-    return Response.json({ error: { code: detail?.code || data?.code || "AI_WORKFLOW_GENERATION_FAILED", message, attempts: detail?.attempts || [] } }, { status: response.status, headers: { "Cache-Control": "no-store" } });
+    const message = typeof detail === "string" ? detail : detail?.message || "AI workflow request could not be queued.";
+    return Response.json({ error: { code: detail?.code || "AI_WORKFLOW_QUEUE_FAILED", message } }, { status: response.status || 502 });
   }
-  if (data.setupRequired) {
-    const requirements = Array.isArray(data.requirements) ? data.requirements : [];
-    return Response.json({
-      plan: {
-        title: "Connection required",
-        summary: data.message || "Connect the required service before this workflow can run.",
-        steps: [],
-        integrations: requirements.map((item: { provider?: string; reason?: string; action?: string }) => ({
-          name: String(item.provider || "Required service"),
-          reason: String(item.reason || item.action || "Connection required"),
-          connected: false
-        })),
-        questions: Array.isArray(data.questions) ? data.questions : [],
-        status: "setup_required"
-      },
-      setupRequired: true,
-      requirements
-    }, { headers: { "Cache-Control": "no-store" } });
-  }
-  const draft = data.draft ?? data.workflowDraft ?? data;
-  const graph = draft.proposed_definition ?? draft.definition ?? draft.workflow ?? data.workflow ?? {};
-  const nodes = Array.isArray(graph.nodes) ? graph.nodes as Array<{id?:string;name?:string;label?:string;type?:string;description?:string;kind?:string;data?:{title?:string;subtitle?:string;category?:string}}> : [];
-  const edges = Array.isArray(graph.edges) ? graph.edges : [];
-  const steps = nodes.map((node, index: number) => ({
-    id: String(node.id ?? index),
-    title: String(node.data?.title ?? node.name ?? node.label ?? node.type ?? `Step ${index + 1}`),
-    description: String(node.data?.subtitle ?? node.description ?? node.type ?? "Workflow action"),
-    kind: String(node.data?.category ?? node.type ?? node.kind ?? "action")
-  }));
-  const plan = {
-    title: draft.name ?? data.name ?? "AI generated workflow",
-    summary: draft.description ?? data.summary ?? "Review the generated workflow structure and save it as a draft when ready.",
-    steps,
-    integrations: Array.isArray(data.integrations) ? data.integrations : [],
-    workflow: { nodes, edges },
-    draftId: data.draftId ?? draft.id ?? data.id,
-    status: "draft"
-  };
-  return Response.json({ plan, draftId: plan.draftId, editable: true }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ accepted: true, jobId: data.job.id, job: data.job }, { status: 202, headers: { "Cache-Control": "no-store" } });
 }
