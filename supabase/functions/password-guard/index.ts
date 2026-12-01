@@ -17,7 +17,23 @@ const corsHeaders = (origin: string | null) => ({
 const reply = (body: unknown, status = 200, origin: string | null = null) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders(origin), "Content-Type": "application/json" } });
 
-async function digest(value: string, algorithm: "SHA-1" | "SHA-256") {
+
+type SafeAuthFailure = { code: string; message: string; status: number };
+function mapAuthFailure(error: { code?: string; status?: number } | null, action: "signup" | "update-password"): SafeAuthFailure {
+  const providerCode = String(error?.code ?? "").toLowerCase();
+  if (providerCode === "weak_password") return { code: "PASSWORD_POLICY_REJECTED", message: "Choose a stronger password that meets the password requirements.", status: 422 };
+  if (providerCode === "user_already_exists" || providerCode === "email_exists" || providerCode === "email_address_exists") {
+    return action === "signup"
+      ? { code: "SIGNUP_CHECK_EMAIL", message: "If an account can be created with this email, you’ll receive the next steps. Try signing in or resetting your password.", status: 200 }
+      : { code: "AUTH_REQUEST_FAILED", message: "We couldn’t complete that request. Please try again.", status: 400 };
+  }
+  if (providerCode === "signup_disabled") return { code: "SIGNUP_UNAVAILABLE", message: "New account registration is temporarily unavailable. Please try again later.", status: 503 };
+  if (providerCode === "email_address_invalid" || providerCode === "validation_failed") return { code: "INVALID_EMAIL", message: "Check your email address and try again.", status: 400 };
+  if (providerCode === "session_not_found" || providerCode === "user_not_found" || providerCode === "bad_jwt") return { code: "SESSION_EXPIRED", message: "Your session has expired. Please sign in again or request a new reset link.", status: 401 };
+  if (error?.status === 429 || providerCode.includes("rate_limit") || providerCode.includes("too_many")) return { code: "AUTH_RATE_LIMITED", message: "Too many attempts. Please wait a few minutes before trying again.", status: 429 };
+  return { code: action === "signup" ? "SIGNUP_FAILED" : "PASSWORD_UPDATE_FAILED", message: action === "signup" ? "We couldn’t create your account right now. Please try again shortly." : "We couldn’t update your password right now. Please try again shortly.", status: 503 };
+}
+\nasync function digest(value: string, algorithm: "SHA-1" | "SHA-256") {
   const bytes = await crypto.subtle.digest(algorithm, new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -71,8 +87,8 @@ async function signSignup(email: string): Promise<{ ts: number; sig: string }> {
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin");
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(origin) });
-  if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405, origin);
-  if (allowedOrigin && origin !== allowedOrigin) return reply({ error: "Origin not allowed" }, 403, origin);
+  if (req.method !== "POST") return reply({ ok: false, code: "METHOD_NOT_ALLOWED", error: "This request method isn’t supported." }, 405, origin);
+  if (allowedOrigin && origin !== allowedOrigin) return reply({ ok: false, code: "ORIGIN_NOT_ALLOWED", error: "This request couldn’t be completed from this website." }, 403, origin);
 
   const raw = await req.text();
   if (raw.length > 12_000) return reply({ error: "Request too large" }, 413, origin);
@@ -92,8 +108,8 @@ Deno.serve(async (req) => {
   const { data: allowed, error: rateError } = await admin.rpc("password_guard_consume_rate_limit", {
     p_key_hash: rateKey, p_max: 8, p_window_seconds: 600,
   });
-  if (rateError) return reply({ error: "Security controls unavailable" }, 503, origin);
-  if (allowed !== true) return reply({ error: "Too many password security attempts. Try again later." }, 429, origin);
+  if (rateError) { console.error(JSON.stringify({ event: "password_guard_rate_limit_unavailable" })); return reply({ ok: false, code: "SECURITY_CHECK_UNAVAILABLE", error: "We can’t verify password security right now. Please try again shortly." }, 503, origin); }
+  if (allowed !== true) return reply({ ok: false, code: "TOO_MANY_ATTEMPTS", error: "Too many attempts. Please wait a few minutes and try again." }, 429, origin);
 
   let verdict: { ok: boolean; code?: string };
   try { verdict = await validatePassword(password); }
@@ -109,17 +125,17 @@ Deno.serve(async (req) => {
       PASSWORD_COMMON_OR_WEAK: "Choose a less common password.",
       PASSWORD_COMPROMISED: "This password appears in known data breaches. Choose another password.",
     };
-    return reply({ error: messages[verdict.code ?? ""] ?? "Choose a different password.", code: verdict.code }, 422, origin);
+    return reply({ ok: false, code: verdict.code ?? "PASSWORD_REJECTED", error: messages[verdict.code ?? ""] ?? "Choose a different password." }, 422, origin);
   }
 
   if (action === "signup") {
     const email = String(body.email ?? "").trim().toLowerCase();
     const name = String(body.displayName ?? "").trim().slice(0, 48);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply({ error: "Enter a valid email address." }, 400, origin);
-    if (!name) return reply({ error: "Full name is required." }, 400, origin);
+    if (!name) return reply({ ok: false, code: "NAME_REQUIRED", error: "Please enter your full name." }, 400, origin);
     let marker: { ts: number; sig: string };
     try { marker = await signSignup(email); }
-    catch { return reply({ error: "Signup security is not configured yet." }, 503, origin); }
+    catch { console.error(JSON.stringify({ event: "password_guard_signup_signing_unavailable" })); return reply({ ok: false, code: "SIGNUP_SECURITY_UNAVAILABLE", error: "Account security checks are temporarily unavailable. Please try again later." }, 503, origin); }
 
     const signupClient = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await signupClient.auth.signUp({
@@ -135,13 +151,13 @@ Deno.serve(async (req) => {
 
   if (action === "update-password") {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    if (!token) return reply({ error: "Authentication required." }, 401, origin);
+    if (!token) return reply({ ok: false, code: "AUTH_REQUIRED", error: "Please sign in again or request a new password reset link." }, 401, origin);
     const authClient = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
     const { data: { user }, error: authError } = await authClient.auth.getUser(token);
-    if (authError || !user) return reply({ error: "Your session is invalid or expired. Request a new reset link." }, 401, origin);
+    if (authError || !user) return reply({ ok: false, code: "SESSION_EXPIRED", error: "Your session has expired. Please request a new password reset link." }, 401, origin);
     const { error: updateError } = await admin.auth.admin.updateUserById(user.id, { password });
     if (updateError) return reply({ error: updateError.message }, 400, origin);
     return reply({ ok: true, message: "Your password has been updated securely." }, 200, origin);
   }
-  return reply({ error: "Unsupported action." }, 400, origin);
+  return reply({ ok: false, code: "UNSUPPORTED_ACTION", error: "We couldn’t complete that request. Please try again." }, 400, origin);
 });
