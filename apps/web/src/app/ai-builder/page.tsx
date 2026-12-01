@@ -205,7 +205,7 @@ export default function AIBuilderPage() {
     const answer=(clarificationAnswers[parentJobId]||"").trim();
     if(!answer||resumingJobId)return;
     const activeConversationId=conversationId;
-    if(!activeConversationId){flash("Open the original conversation before resuming this request.");return;}
+    if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
     setResumingJobId(parentJobId);setBusy(true);setPhase("Resuming your workflow request");
     try{
       const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
