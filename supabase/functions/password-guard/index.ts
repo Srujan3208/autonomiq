@@ -33,7 +33,8 @@ function mapAuthFailure(error: { code?: string; status?: number } | null, action
   if (error?.status === 429 || providerCode.includes("rate_limit") || providerCode.includes("too_many")) return { code: "AUTH_RATE_LIMITED", message: "Too many attempts. Please wait a few minutes before trying again.", status: 429 };
   return { code: action === "signup" ? "SIGNUP_FAILED" : "PASSWORD_UPDATE_FAILED", message: action === "signup" ? "We couldn’t create your account right now. Please try again shortly." : "We couldn’t update your password right now. Please try again shortly.", status: 503 };
 }
-\nasync function digest(value: string, algorithm: "SHA-1" | "SHA-256") {
+
+async function digest(value: string, algorithm: "SHA-1" | "SHA-256") {
   const bytes = await crypto.subtle.digest(algorithm, new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -114,8 +115,9 @@ Deno.serve(async (req) => {
   let verdict: { ok: boolean; code?: string };
   try { verdict = await validatePassword(password); }
   catch (error) {
-    const code = error instanceof Error ? error.message : "PASSWORD_CHECK_UNAVAILABLE";
-    return reply({ error: "Password security verification is temporarily unavailable. Please try again." }, 503, origin);
+    const internalCode = error instanceof Error ? error.message : "PASSWORD_CHECK_UNAVAILABLE";
+    console.error(JSON.stringify({ event: "password_guard_validation_failed", code: internalCode }));
+    return reply({ ok: false, code: "PASSWORD_CHECK_UNAVAILABLE", error: "We can’t verify this password right now. Please try again shortly." }, 503, origin);
   }
   if (!verdict.ok) {
     const messages: Record<string, string> = {
@@ -145,8 +147,12 @@ Deno.serve(async (req) => {
         emailRedirectTo: String(body.emailRedirectTo ?? ""),
       },
     });
-    if (error) return reply({ error: error.message }, 400, origin);
-    return reply({ ok: true, confirmationRequired: !data.session, message: "Check your inbox to confirm your email address." }, 200, origin);
+    if (error) {
+      const mapped = mapAuthFailure(error, "signup");
+      if (mapped.status !== 200) console.error(JSON.stringify({ event: "password_guard_signup_failed", code: mapped.code, providerCode: error.code ?? "unknown" }));
+      return reply({ ok: mapped.status === 200, code: mapped.code, error: mapped.status === 200 ? undefined : mapped.message, message: mapped.status === 200 ? mapped.message : undefined }, mapped.status, origin);
+    }
+    return reply({ ok: true, code: "SIGNUP_CONFIRMATION_REQUIRED", confirmationRequired: !data.session, message: "Your account request was received. Check your inbox for a verification email." }, 200, origin);
   }
 
   if (action === "update-password") {
@@ -156,8 +162,12 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await authClient.auth.getUser(token);
     if (authError || !user) return reply({ ok: false, code: "SESSION_EXPIRED", error: "Your session has expired. Please request a new password reset link." }, 401, origin);
     const { error: updateError } = await admin.auth.admin.updateUserById(user.id, { password });
-    if (updateError) return reply({ error: updateError.message }, 400, origin);
-    return reply({ ok: true, message: "Your password has been updated securely." }, 200, origin);
+    if (updateError) {
+      const mapped = mapAuthFailure(updateError, "update-password");
+      console.error(JSON.stringify({ event: "password_guard_update_failed", code: mapped.code, providerCode: updateError.code ?? "unknown" }));
+      return reply({ ok: false, code: mapped.code, error: mapped.message }, mapped.status, origin);
+    }
+    return reply({ ok: true, code: "PASSWORD_UPDATED", message: "Your password has been changed successfully." }, 200, origin);
   }
   return reply({ ok: false, code: "UNSUPPORTED_ACTION", error: "We couldn’t complete that request. Please try again." }, 400, origin);
 });
