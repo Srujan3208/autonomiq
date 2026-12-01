@@ -1,0 +1,2 @@
+import IntegrationsPanel from "@/components/integrations-panel";
+export default function IntegrationsPage(){return <main className="min-h-screen bg-[#080a14] p-5 text-white md:p-10"><div className="mx-auto max-w-5xl"><a href="/" className="text-sm text-indigo-300">← Workspace</a><header className="my-7"><p className="text-xs tracking-[.2em] text-cyan-300">AUTONOMIQ · WORKSPACE</p><h1 className="mt-2 text-3xl font-semibold">Integrations</h1><p className="mt-2 text-sm text-slate-400">Connect external services to your workflows.</p></header><IntegrationsPanel/></div></main>}
