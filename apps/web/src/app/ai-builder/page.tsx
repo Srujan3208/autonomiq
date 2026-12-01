@@ -7,7 +7,7 @@ import {
   Activity, ArrowDown, Bot, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Globe2, Layers3, LayoutDashboard, Loader2, Menu,
   MessageSquare, Moon, MoreHorizontal, PanelLeftClose, Plus, Search, Send,
-  ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut
+  ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2
 } from "lucide-react";
 
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
