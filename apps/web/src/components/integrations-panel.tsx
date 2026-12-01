@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Boxes, RefreshCw, Link2, Unplug, ShieldCheck, X, ExternalLink, Loader2 } from "lucide-react";
+import { Boxes, RefreshCw, Link2, Unplug, ShieldCheck, X, Loader2 } from "lucide-react";
 
 type Integration = {id:string;provider:string;display_name:string;status:string;connected_at?:string|null;scopes?:string[]};
 const providers = [{id:"google",name:"Google Workspace",hint:"Gmail send and Sheets scopes"},{id:"slack",name:"Slack",hint:"Post messages to channels"},{id:"github",name:"GitHub",hint:"Create repository issues"},{id:"microsoft",name:"Microsoft 365",hint:"Send mail through Microsoft Graph"}];
