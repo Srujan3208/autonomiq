@@ -81,6 +81,8 @@ export default function AIBuilderPage() {
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
   const [emailSchedules, setEmailSchedules] = useState<Record<string,string>>({});
   const [emailTimes, setEmailTimes] = useState<Record<string,string>>({});
+  const [emailRecipients, setEmailRecipients] = useState<Record<string,string>>({});
+  const [emailSubjects, setEmailSubjects] = useState<Record<string,string>>({});
   const [resumingJobId, setResumingJobId] = useState<string|null>(null);
   useEffect(() => { let active = true; fetch("/api/ai/conversations", { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (active) setConversations(Array.isArray(d.conversations) ? d.conversations : []); }).catch(() => {}).finally(() => { if (active) setHistoryLoading(false); }); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
@@ -240,7 +242,7 @@ export default function AIBuilderPage() {
     if(!rawAnswer||resumingJobId)return;
     const pendingEmailDraft=messages.find(m=>m.jobId===parentJobId)?.plan?.emailDraft;
     const answer=pendingEmailDraft
-      ? "Message: "+rawAnswer+"\nSchedule: "+(emailSchedules[parentJobId]||pendingEmailDraft.schedule||"once")+" at "+(emailTimes[parentJobId]||pendingEmailDraft.time||"09:00")
+      ? "To: "+(emailRecipients[parentJobId]||pendingEmailDraft.to||"")+"\nSubject: "+(emailSubjects[parentJobId]||pendingEmailDraft.subject||"Message from AUTONOMIQ")+"\nMessage: "+rawAnswer+"\nSchedule: "+(emailSchedules[parentJobId]||pendingEmailDraft.schedule||"once")+" at "+(emailTimes[parentJobId]||pendingEmailDraft.time||"09:00")
       : rawAnswer;
     const activeConversationId=conversationId;
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
@@ -332,6 +334,9 @@ export default function AIBuilderPage() {
 .builder-gmail-field{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--b-line);font-size:12px}
 .builder-gmail-field span{width:54px;flex:0 0 54px;color:var(--b-muted)}
 .builder-gmail-field b{font-weight:500;overflow-wrap:anywhere}
+.builder-gmail-edit-field{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--b-line);font-size:12px;color:var(--b-muted)}
+.builder-gmail-edit-field input{width:100%;min-width:0;border:0;background:transparent;color:var(--b-text);font:inherit;outline:none;padding:3px 0}
+.builder-gmail-edit-field input::placeholder{color:var(--b-muted)}
 .builder-gmail-body-label{display:block;margin:12px 0 6px;font-size:12px;color:var(--b-muted)}
 .builder-gmail-compose textarea{width:100%;min-height:105px;resize:vertical;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel2);color:var(--b-text);padding:12px;font-size:14px;line-height:1.6;outline:none}
 .builder-gmail-schedule{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
@@ -403,8 +408,12 @@ export default function AIBuilderPage() {
                         <div className="builder-gmail-compose">
                           <div className="builder-gmail-compose-head"><span><Mail size={15}/> Compose email</span><small>Gmail format</small></div>
                           <div className="builder-gmail-field"><span>From</span><b>{accountLabel}</b></div>
-                          <div className="builder-gmail-field"><span>To</span><b>{m.plan.emailDraft.to || "Add recipient"}</b></div>
-                          <div className="builder-gmail-field"><span>Subject</span><b>{m.plan.emailDraft.subject || "Message from AUTONOMIQ"}</b></div>
+                          <label className="builder-gmail-edit-field">To
+                            <input type="email" autoComplete="email" value={emailRecipients[m.jobId]??m.plan.emailDraft.to??""} onChange={e=>setEmailRecipients(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="recipient@example.com"/>
+                          </label>
+                          <label className="builder-gmail-edit-field">Subject
+                            <input value={emailSubjects[m.jobId]??m.plan.emailDraft.subject??"Message from AUTONOMIQ"} onChange={e=>setEmailSubjects(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Email subject"/>
+                          </label>
                           <label className="builder-gmail-body-label" htmlFor={`clarification-\${m.jobId}`}>Message</label>
                           <textarea id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
                           <div className="builder-gmail-schedule">
