@@ -31,6 +31,25 @@ export async function POST(request: Request) {
     const message = typeof detail === "string" ? detail : detail?.message || "AI workflow generation failed.";
     return Response.json({ error: { code: detail?.code || data?.code || "AI_WORKFLOW_GENERATION_FAILED", message, attempts: detail?.attempts || [] } }, { status: response.status, headers: { "Cache-Control": "no-store" } });
   }
+  if (data.setupRequired) {
+    const requirements = Array.isArray(data.requirements) ? data.requirements : [];
+    return Response.json({
+      plan: {
+        title: "Connection required",
+        summary: data.message || "Connect the required service before this workflow can run.",
+        steps: [],
+        integrations: requirements.map((item: { provider?: string; reason?: string; action?: string }) => ({
+          name: String(item.provider || "Required service"),
+          reason: String(item.reason || item.action || "Connection required"),
+          connected: false
+        })),
+        questions: Array.isArray(data.questions) ? data.questions : [],
+        status: "setup_required"
+      },
+      setupRequired: true,
+      requirements
+    }, { headers: { "Cache-Control": "no-store" } });
+  }
   const draft = data.draft ?? data.workflowDraft ?? data;
   const graph = draft.proposed_definition ?? draft.definition ?? draft.workflow ?? data.workflow ?? {};
   const nodes = Array.isArray(graph.nodes) ? graph.nodes as Array<{id?:string;name?:string;label?:string;type?:string;description?:string;kind?:string;data?:{title?:string;subtitle?:string;category?:string}}> : [];
