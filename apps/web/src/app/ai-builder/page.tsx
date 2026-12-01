@@ -17,6 +17,9 @@ type PlanResult = {
   questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; status?: string; draftId?: string; accepted?: boolean;
 };
 type ChatConversation = { id: string; title: string; updated_at: string };
+type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
+type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
+type BuilderRequirement = { message?: string; reason?: string; provider?: string };
 type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean };
 const examples = [
   { icon: "☀", title: "Daily WhatsApp greeting", prompt: "Every day at 8 AM, send the message Good morning to my WhatsApp number." , tag: "Scheduled" },
@@ -53,7 +56,6 @@ export default function AIBuilderPage() {
     "Understanding your request", "Planning the workflow", "Checking available connections",
     "Preparing workflow structure", "Validating the plan"
   ], []);
-  const filteredHistory = messages.filter(m => m.role === "user" && m.text.toLowerCase().includes(historySearch.toLowerCase()));
 
   async function signOut() {
     try {
@@ -72,7 +74,7 @@ export default function AIBuilderPage() {
       const response = await fetch("/api/ai/messages?conversationId=" + encodeURIComponent(id), { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load this conversation.");
-      const restored: Message[] = (data.messages || []).map((item: any) => ({ id: item.id, role: item.role, text: item.content?.text || "", time: new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), plan: item.content?.plan }));
+      const restored: Message[] = (data.messages || []).map((item: StoredMessage) => ({ id: item.id, role: item.role, text: item.content?.text || "", time: new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), plan: item.content?.plan }));
       setConversationId(id); setMessages(restored); setResult([...restored].reverse().find(m => m.plan)?.plan || null); setShowExamples(false); setActiveTab("workflow");
     } catch (error) { setMessages(old => [...old, { id: Date.now(), role: "assistant", text: error instanceof Error ? error.message : "Could not load conversation.", time: initialTime(), error: true }]); }
   }
@@ -112,8 +114,10 @@ export default function AIBuilderPage() {
     setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
     setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
     setPhase("Queueing your automation request");
+    let activeConversationId: string | null = conversationId;
     try {
       const savedConversationId = await ensureConversation(text);
+      activeConversationId = savedConversationId;
       await saveMessage(savedConversationId, "user", text);
       const response = await fetch("/api/ai/plan", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -133,7 +137,7 @@ export default function AIBuilderPage() {
           const draft = job.result?.draft;
           const graph = draft?.proposed_definition || {};
           const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
-          const steps = nodes.map((node: any, index: number) => ({
+          const steps = nodes.map((node: WorkflowNodePreview, index: number) => ({
             id: String(node.id ?? index),
             title: String(node.data?.title ?? node.type ?? `Step ${index + 1}`),
             description: String(node.data?.subtitle ?? node.data?.category ?? "Workflow action"),
@@ -152,7 +156,7 @@ export default function AIBuilderPage() {
         }
         if (job.status === "needs_input") {
           const requirements = Array.isArray(job.requirements) ? job.requirements : [];
-          const message = requirements.map((item: any) => item.message || item.reason || item.provider || "Additional setup required").join("\\n");
+          const message = requirements.map((item: BuilderRequirement) => item.message || item.reason || item.provider || "Additional setup required").join("\\n");
           const reply = message || "I need a connected service or model provider before I can continue.";
           setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false }]);
           await saveMessage(savedConversationId, "assistant", reply);
@@ -168,7 +172,7 @@ export default function AIBuilderPage() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to reach the AI Builder.";
       setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: message, time: initialTime(), error: true }]);
-      if (conversationId) await saveMessage(conversationId, "assistant", message).catch(() => {});
+      if (activeConversationId) await saveMessage(activeConversationId, "assistant", message).catch(() => {});
     } finally {
       setBusy(false);
     }
