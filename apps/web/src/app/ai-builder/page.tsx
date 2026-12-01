@@ -19,6 +19,7 @@ type PlanResult = {
 type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
+type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string } } };
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; helpUrl?: string }; 
 function looksLikeSecret(value: string) {
   return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
@@ -38,11 +39,11 @@ const examples = [
   { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" }
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-function extractEmailDraft(nodes: any[]): PlanResult["emailDraft"] {
-  const send = nodes.find((node:any) => node.data?.category === "integration" && node.data?.config?.action === "gmail.send");
+function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"] {
+  const send = nodes.find((node) => node.data?.category === "integration" && node.data?.config?.action === "gmail.send");
   if (!send) return undefined;
   const payload = send.data?.config?.payload || {};
-  const trigger = nodes.find((node:any) => node.data?.category === "trigger" && node.data?.config?.trigger === "schedule");
+  const trigger = nodes.find((node) => node.data?.category === "trigger" && node.data?.config?.trigger === "schedule");
   const cfg = trigger?.data?.config || {};
   const timezone = String(cfg.timezone || "Asia/Kolkata");
   const cron = String(cfg.cron || "").trim().split(/\s+/);
