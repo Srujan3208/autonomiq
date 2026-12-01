@@ -14,7 +14,7 @@ type PlanStep = { id?: string; title?: string; description?: string; kind?: stri
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
   integrations?: { name: string; reason?: string; connected?: boolean }[];
-  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; emailDraft?: { to: string; subject: string; body: string; schedule: string; time: string; timezone: string }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; jobId?: string;
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; emailDraft?: { to: string; subject: string; body: string; schedule: string; date?: string; time: string; timezone: string }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; jobId?: string;
 };
 type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
@@ -55,7 +55,8 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
     time = String(cron[1]).padStart(2,"0") + ":" + String(cron[0]).padStart(2,"0");
   }
   const schedule = cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
-  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, time, timezone };
+  const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, date, time, timezone };
 }
 
 export default function AIBuilderPage() {
@@ -81,6 +82,8 @@ export default function AIBuilderPage() {
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
   const [emailSchedules, setEmailSchedules] = useState<Record<string,string>>({});
   const [emailTimes, setEmailTimes] = useState<Record<string,string>>({});
+  const [emailDates, setEmailDates] = useState<Record<string,string>>({});
+  const [emailTimezones, setEmailTimezones] = useState<Record<string,string>>({});
   const [emailRecipients, setEmailRecipients] = useState<Record<string,string>>({});
   const [emailSubjects, setEmailSubjects] = useState<Record<string,string>>({});
   const [resumingJobId, setResumingJobId] = useState<string|null>(null);
@@ -242,7 +245,7 @@ export default function AIBuilderPage() {
     if(!rawAnswer||resumingJobId)return;
     const pendingEmailDraft=messages.find(m=>m.jobId===parentJobId)?.plan?.emailDraft;
     const answer=pendingEmailDraft
-      ? "To: "+(emailRecipients[parentJobId]||pendingEmailDraft.to||"")+"\nSubject: "+(emailSubjects[parentJobId]||pendingEmailDraft.subject||"Message from AUTONOMIQ")+"\nMessage: "+rawAnswer+"\nSchedule: "+(emailSchedules[parentJobId]||pendingEmailDraft.schedule||"once")+" at "+(emailTimes[parentJobId]||pendingEmailDraft.time||"09:00")
+      ? "To: "+(emailRecipients[parentJobId]||pendingEmailDraft.to||"")+"\nSubject: "+(emailSubjects[parentJobId]||pendingEmailDraft.subject||"Message from AUTONOMIQ")+"\nMessage: "+rawAnswer+"\nSchedule: "+(emailSchedules[parentJobId]||pendingEmailDraft.schedule||"once")+"\nDate: "+(emailDates[parentJobId]||pendingEmailDraft.date||"")+"\nTime: "+(emailTimes[parentJobId]||pendingEmailDraft.time||"09:00")+"\nTimezone: "+(emailTimezones[parentJobId]||pendingEmailDraft.timezone||"Asia/Kolkata")
       : rawAnswer;
     const activeConversationId=conversationId;
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
@@ -417,7 +420,7 @@ export default function AIBuilderPage() {
                           <label className="builder-gmail-body-label" htmlFor={`clarification-\${m.jobId}`}>Message</label>
                           <textarea id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
                           <div className="builder-gmail-schedule">
-                            <label>Schedule
+                            <label>Schedule frequency
                               <select value={emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
                                 <option value="once">One time</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option>
                               </select>
@@ -426,7 +429,12 @@ export default function AIBuilderPage() {
                               <input type="time" value={emailTimes[m.jobId]||m.plan.emailDraft.time||"09:00"} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
                             </label>
                           </div>
-                          <div className="builder-gmail-timezone">Timezone: {m.plan.emailDraft.timezone || "Asia/Kolkata"}</div>
+                          {(emailSchedules[m.jobId]||m.plan.emailDraft.schedule||"once")==="once" && <label className="builder-gmail-edit-field">Date
+                            <input type="date" value={emailDates[m.jobId]||m.plan.emailDraft.date||new Intl.DateTimeFormat("en-CA",{timeZone:m.plan.emailDraft.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                          </label>}
+                          <label className="builder-gmail-edit-field">Timezone
+                            <input value={emailTimezones[m.jobId]||m.plan.emailDraft.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Asia/Kolkata"/>
+                          </label>
                         </div>
                       </> : <>
                         <div className="builder-requirements-list">{m.requirements.map((item,i)=><div key={i} className="builder-requirement"><b>{requirementTitle(item)}</b><p>{requirementDetail(item)}</p>{item.helpUrl && <a href={item.helpUrl}>Open setup guide</a>}</div>)}</div>
