@@ -5,7 +5,7 @@ import { ReactFlow, Background, Controls, MiniMap, Handle, Position, addEdge, us
 import "@xyflow/react/dist/style.css";
 import { createClient } from "@/lib/supabase/client";
 import UsagePlanPanel from "@/components/usage-plan-panel";
-import { Activity, ArrowDownToLine, ArrowRight, Home, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowRight, Home as HomeIcon, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; icon: string; accent: string };
 type FlowNode = Node<FlowData>;
@@ -36,7 +36,7 @@ const palette = [
   {label:"Database",subtitle:"Read or write records",icon:"database",category:"DATA",accent:"cyan"}
 ];
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
-  {title:"WORKSPACE",items:[["Home",Home]]},
+  {title:"WORKSPACE",items:[["Home",HomeIcon]]},
   {title:"BUILD",items:[["AI Builder",Sparkles],["Workflows",Workflow],["AI Agents",Bot],["Integrations",Boxes],["Executions",Activity]]},
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["Settings",Settings2],["Help & docs",CircleHelp]]}
