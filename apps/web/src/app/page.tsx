@@ -220,7 +220,11 @@ export default function Home() {
       <div className="workspace-select workspace-select-static"><span className="workspace-avatar">W</span><span className="workspace-meta"><b>Workspace</b><small>Account workspace</small></span></div>
       {navGroups.map(group=><div key={group.title}><div className="side-caption">{group.title}</div><nav className="side-nav">{group.items.map(([label,Icon])=><button key={label} onClick={()=>{if(label==="AI Builder"){window.location.assign("/ai-builder");return;}setActiveView(label);setSelectedNode(null);}} className={activeView===label?"side-link active":"side-link"}><Icon size={17}/><span>{label}</span></button>)}</nav></div>)}
       <div className="sidebar-spacer"/>
-
+      <button type="button" className="user-profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}} aria-label="Open account profile">
+        <span className="user-avatar">{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</span>
+        <span><b>{profileName.trim()||"Your account"}</b><small>{profileEmail||"Workspace member"}</small></span>
+        <MoreHorizontal size={16}/>
+      </button>
     </aside>}
     <section className="workspace-main">
       <header className="top-header"><div className="header-left">{!sidebarOpen&&<button className="header-icon" onClick={()=>setSidebarOpen(true)} aria-label="Expand sidebar"><PanelLeftOpen size={18}/></button>}<div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong>{activeView==="Workflows"&&<><b>/</b><strong>{workflowName}</strong></>}</div></div><div className="header-right"><button className="header-icon" aria-label="Notifications" onClick={()=>flash("You're all caught up")}><Bell size={17}/></button><button className="header-icon" aria-label="Help" onClick={()=>setActiveView("Help & docs")}><CircleHelp size={17}/></button><button className="header-icon" aria-label="Sign out" title="Sign out" onClick={async()=>{try{const supabase=createClient();const {error}=await supabase.auth.signOut();if(error)throw error;window.location.assign("/login");}catch(e){flash(e instanceof Error?e.message:"Unable to sign out. Please retry.");}}}><LogOut size={17}/></button><button type="button" className="header-avatar" aria-label="Open your profile" title="Your profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}}>{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</button></div></header>
