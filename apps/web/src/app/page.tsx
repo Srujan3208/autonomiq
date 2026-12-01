@@ -5,7 +5,7 @@ import { ReactFlow, Background, Controls, MiniMap, Handle, Position, addEdge, us
 import "@xyflow/react/dist/style.css";
 import { createClient } from "@/lib/supabase/client";
 import UsagePlanPanel from "@/components/usage-plan-panel";
-import { Activity, ArrowDownToLine, ArrowRight, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowRight, Home, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; icon: string; accent: string };
 type FlowNode = Node<FlowData>;
@@ -36,6 +36,7 @@ const palette = [
   {label:"Database",subtitle:"Read or write records",icon:"database",category:"DATA",accent:"cyan"}
 ];
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
+  {title:"WORKSPACE",items:[["Home",Home]]},
   {title:"BUILD",items:[["AI Builder",Sparkles],["Workflows",Workflow],["AI Agents",Bot],["Integrations",Boxes],["Executions",Activity]]},
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["Settings",Settings2],["Help & docs",CircleHelp]]}
@@ -45,7 +46,7 @@ export default function Home() {
   const [nodes,setNodes,onNodesChange] = useNodesState<FlowNode>(starterNodes);
   const [edges,setEdges,onEdgesChange] = useEdgesState(starterEdges);
   const [selectedNode,setSelectedNode] = useState<FlowNode|null>(null);
-  const [activeView,setActiveView] = useState("Workflows");
+  const [activeView,setActiveView] = useState("Home");
   const [activeTab,setActiveTab] = useState("Editor");
   const [showPalette,setShowPalette] = useState(false);
   const [sidebarOpen,setSidebarOpen] = useState(true);
@@ -53,7 +54,7 @@ export default function Home() {
   const [workflowName,setWorkflowName] = useState("Untitled workflow");
   const [workflowId,setWorkflowId] = useState<string|null>(null);
   const [workflows,setWorkflows] = useState<WorkflowRecord[]>([]);
-  const [workflowFilter,setWorkflowFilter] = useState<"all"|"draft">("all");
+  const [workflowFilter,setWorkflowFilter] = useState<"all"|"draft"|"projects">("all");
   const [loadingWorkflows,setLoadingWorkflows] = useState(true);
   const [saving,setSaving] = useState(false);
   const [runs,setRuns] = useState<WorkflowRun[]>([]);
@@ -229,23 +230,26 @@ export default function Home() {
     <section className="workspace-main">
       <header className="top-header"><div className="header-left">{!sidebarOpen&&<button className="header-icon" onClick={()=>setSidebarOpen(true)} aria-label="Expand sidebar"><PanelLeftOpen size={18}/></button>}<div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong>{activeView==="Workflows"&&<><b>/</b><strong>{workflowName}</strong></>}</div></div><div className="header-right"><button className="header-icon" aria-label="Notifications" onClick={()=>flash("You're all caught up")}><Bell size={17}/></button><button className="header-icon" aria-label="Help" onClick={()=>setActiveView("Help & docs")}><CircleHelp size={17}/></button><button className="header-icon" aria-label="Sign out" title="Sign out" onClick={async()=>{try{const supabase=createClient();const {error}=await supabase.auth.signOut();if(error)throw error;window.location.assign("/login");}catch(e){flash(e instanceof Error?e.message:"Unable to sign out. Please retry.");}}}><LogOut size={17}/></button><button type="button" className="header-avatar" aria-label="Open your profile" title="Your profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}}>{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</button></div></header>
       <div className="page-content">
+        {activeView==="Home"&&<><PageHeading eyebrow="WORKSPACE OVERVIEW" title="Welcome to AUTONOMIQ" description="Build, manage, and run intelligent automations from one workspace." action={<><button className="button-primary" onClick={()=>{setActiveView("Workflows");setShowNewWorkflow(true);}}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={()=>window.location.assign("/ai-builder")}><Sparkles size={14}/> AI Builder</button></>}/><div className="notice-panel"><Workflow size={18}/><div><b>Your workspace is ready</b><p>Your saved workflows, drafts, and projects are organised under Workflows in the left sidebar.</p><button className="button-quiet small-button" onClick={()=>setActiveView("Workflows")}>View workflows <ArrowRight size={13}/></button></div></div></>}
+
         {activeView==="Workflows"&&<><section className="workflow-heading"><div className="heading-main"><div className="eyebrow"><i/> WORKFLOW BUILDER <span className="draft-label">DRAFT</span></div>{editingName?<input className="workflow-name-input" value={workflowName} autoFocus onChange={e=>setWorkflowName(e.target.value)} onBlur={()=>setEditingName(false)} onKeyDown={e=>e.key==="Enter"&&setEditingName(false)}/>:<h1 onClick={()=>setEditingName(true)} title="Click to rename">{workflowName}<button className="rename-icon"><Settings2 size={15}/></button></h1>}<p>Design, connect, and automate your processes with intelligent workflows.</p></div><div className="heading-buttons"><button className="button-quiet" onClick={()=>setShowNewWorkflow(true)}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={saveWorkflow} disabled={saving}><Save size={15}/> {saving?"Saving…":"Save draft"}</button><button className="button-primary" onClick={runWorkflow} disabled={running}><Play size={14} fill="currentColor"/>{running?"Testing…":"Test workflow"}</button><button className="button-quiet" onClick={duplicateWorkflow} disabled={!workflowId}><Copy size={14}/> Duplicate</button></div></section>
           
           <section className="workflow-library">
-            <div className="workflow-library-head"><div><h2>Your workflows</h2><p>Saved drafts and existing projects in this workspace</p></div>
+            <div className="workflow-library-head"><div><h2>Workflow library</h2><p>Manage all saved workflows, drafts, and projects in this workspace</p></div>
               <div className="workflow-library-actions">
                 <button className={workflowFilter==="all"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("all")}>All <span>{workflows.length}</span></button>
                 <button className={workflowFilter==="draft"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("draft")}>Drafts <span>{workflows.filter(w=>w.status==="draft").length}</span></button>
+                <button className={workflowFilter==="projects"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("projects")}>Projects <span>{workflows.filter(w=>w.status!=="draft").length}</span></button>
                 <button className="button-quiet small-button" onClick={()=>void refreshWorkflows()}><RefreshCw size={13}/> Refresh</button>
               </div></div>
             {loadingWorkflows ? <div className="workflow-library-empty">Loading saved workflows…</div> :
-              (workflowFilter==="draft"?workflows.filter(w=>w.status==="draft"):workflows).length===0 ?
-              <div className="workflow-library-empty"><Workflow size={20}/><b>{workflowFilter==="draft"?"No drafts yet":"No saved workflows yet"}</b><span>Create a workflow and it will appear here automatically.</span></div> :
-              <div className="workflow-library-list">{(workflowFilter==="draft"?workflows.filter(w=>w.status==="draft"):workflows).map(item=>
+              (workflowFilter==="draft"?workflows.filter(w=>w.status==="draft"):workflowFilter==="projects"?workflows.filter(w=>w.status!=="draft"):workflows).length===0 ?
+              <div className="workflow-library-empty"><Workflow size={20}/><b>{workflowFilter==="draft"?"No drafts yet":workflowFilter==="projects"?"No saved projects yet":"No saved workflows yet"}</b><span>Create a workflow and it will appear here automatically.</span></div> :
+              <div className="workflow-library-list">{(workflowFilter==="draft"?workflows.filter(w=>w.status==="draft"):workflowFilter==="projects"?workflows.filter(w=>w.status!=="draft"):workflows).map(item=>
                 <div className={workflowId===item.id?"workflow-library-row current":"workflow-library-row"} key={item.id}>
                   <div className="workflow-library-icon"><Workflow size={16}/></div>
                   <div className="workflow-library-info"><b>{item.name}</b><small>{item.status==="draft"?"Draft":"Published"} · v{item.current_version} · Updated {new Date(item.updated_at).toLocaleDateString()}</small></div>
-                  <button className="button-quiet small-button" onClick={()=>void openWorkflow(item)}>Open project <ArrowRight size={13}/></button>
+                  <button className="button-quiet small-button" onClick={()=>void openWorkflow(item)}>Open workflow <ArrowRight size={13}/></button>
                 </div>)}</div>}
           </section>
           <section ref={editorSectionRef} className={`editor-section${isEditorFullscreen?" editor-fullscreen":""}`}><div className="editor-toolbar"><div className="editor-tabs">{["Editor","Runs","Versions"].map(tab=><button key={tab} className={activeTab===tab?"editor-tab selected":"editor-tab"} onClick={()=>setActiveTab(tab)}>{tab}</button>)}</div><div className="editor-tools"><span className="autosave"><i/> {workflowId?"Saved · cloud":"Unsaved draft"}</span><button className="button-quiet small-button" onClick={exportWorkflow}><Copy size={14}/> Export JSON</button><button className="button-quiet small-button fullscreen-toggle" onClick={toggleEditorFullscreen} aria-label={isEditorFullscreen?"Exit full screen":"Enter full screen"} title={isEditorFullscreen?"Exit full screen":"Enter full screen"}>{isEditorFullscreen?"↙":"⛶"} <span>{isEditorFullscreen?"Exit full screen":"Full screen"}</span></button><button className="button-primary small-button" onClick={()=>setShowPalette(true)}><Plus size={14}/> Add node</button></div></div><div className="editor-body"><div className="canvas-area"><div className="canvas-topline"><div><span className="canvas-live-dot"/> CANVAS <span className="canvas-separator">/</span> {nodes.length} NODES</div><div className="canvas-hint"><Command size={12}/> Drag nodes · Connect handles</div></div>{activeTab==="Editor"?<ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} nodeTypes={nodeTypes} fitView fitViewOptions={{padding:.25}} onNodeClick={(_,node)=>setSelectedNode(node as FlowNode)} onPaneClick={()=>setSelectedNode(null)} minZoom={.25} maxZoom={1.5} defaultEdgeOptions={{style:{stroke:"#5968ff",strokeWidth:1.6},labelStyle:{fill:"#aab4d1",fontSize:10},labelBgStyle:{fill:"#11172a",fillOpacity:1}}}><Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#343d5c"/><Controls showInteractive={false}/><MiniMap pannable zoomable nodeColor={node=>node.data?.accent==="mint"?"#35FEE4":node.data?.accent==="violet"?"#9A83FF":node.data?.accent==="amber"?"#F3BB62":"#55A8FF"} maskColor="rgba(5,6,15,.72)"/></ReactFlow>:activeTab==="Runs"?<div className="data-list">{runs.length?runs.map(run=><div className="data-row" key={run.id}><b>{run.workflows?.name||"Workflow execution"}</b><span>{run.status} · v{run.workflow_version}</span><small>{new Date(run.created_at).toLocaleString()}</small></div>):<div className="empty-tab"><Activity size={26}/><b>No executions yet</b><span>Run a saved workflow to see execution history here.</span></div>}</div>:<div className="data-list">{versions.length?versions.map(v=><div className="data-row" key={v.id}><b>Version {v.version}</b><span>{v.change_note||"Workflow update"}</span><small>{new Date(v.created_at).toLocaleString()}</small></div>):<div className="empty-tab"><GitBranch size={26}/><b>No versions yet</b><span>Save your workflow to create its first version.</span></div>}</div>}</div>
