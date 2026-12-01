@@ -6,7 +6,7 @@ import {
   Activity, ArrowDown, Bot, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Globe2, Layers3, LayoutDashboard, Loader2, Menu,
   MessageSquare, Moon, MoreHorizontal, PanelLeftClose, Plus, Search, Send,
-  ShieldCheck, Sparkles, Sun, Workflow, Zap
+  ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut
 } from "lucide-react";
 
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
@@ -139,7 +139,7 @@ export default function AIBuilderPage() {
           </div>
           <div className="builder-top-right">
             <div className="builder-status"><i/> Workspace connected</div>
-            <button className="builder-icon-btn" aria-label="Help"><CircleHelp size={16}/></button>
+            <button className="builder-icon-btn" aria-label="Help"><CircleHelp size={16}/></button><button className="builder-icon-btn" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={16}/></button>
           </div>
         </header>
 
