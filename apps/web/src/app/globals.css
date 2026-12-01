@@ -1118,3 +1118,26 @@ body{
 .usage-spin{animation:usage-spin .8s linear infinite}
 @keyframes usage-spin{to{transform:rotate(360deg)}}
 @media(max-width:640px){.usage-plan-panel{padding:17px}.usage-summary-grid{grid-template-columns:1fr}.usage-status{flex-wrap:wrap}.usage-status span{width:100%;margin-left:25px}.usage-plan-top h3{font-size:19px}}
+
+
+/* Workflow library: saved projects and drafts */
+.workflow-library{margin:18px 0 16px;border:1px solid rgba(53,254,228,.16);border-radius:10px;background:linear-gradient(145deg,rgba(40,59,255,.08),#090c18 65%);overflow:hidden}
+.workflow-library-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 15px;border-bottom:1px solid rgba(130,145,190,.12)}
+.workflow-library-head h2{font:600 13px "Space Grotesk";margin:0 0 4px;color:#f4f6ff}
+.workflow-library-head p{font-size:9px;color:#929bb3;margin:0}
+.workflow-library-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.library-filter{height:29px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:#9aa4bd;font-size:9px}
+.library-filter span{margin-left:4px;color:#737e9d}
+.library-filter.active{border-color:rgba(53,254,228,.28);background:rgba(53,254,228,.08);color:#dffffa}
+.workflow-library-empty{min-height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#8791ac;font-size:9px}
+.workflow-library-empty b{font-size:10px;color:#e9edff}
+.workflow-library-empty svg{color:#35FEE4}
+.workflow-library-list{display:grid;max-height:245px;overflow:auto}
+.workflow-library-row{min-height:58px;display:flex;align-items:center;gap:11px;padding:9px 14px;border-bottom:1px solid rgba(130,145,190,.09)}
+.workflow-library-row:last-child{border-bottom:0}
+.workflow-library-row.current{background:rgba(40,59,255,.08)}
+.workflow-library-icon{width:31px;height:31px;flex:0 0 31px;display:grid;place-items:center;border:1px solid rgba(53,254,228,.18);border-radius:8px;background:rgba(53,254,228,.07);color:#35FEE4}
+.workflow-library-info{flex:1;min-width:0}
+.workflow-library-info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#edf0ff}
+.workflow-library-info small{display:block;margin-top:4px;font-size:8px;color:#858eaa}
+@media(max-width:760px){.workflow-library-head{align-items:flex-start;flex-direction:column}.workflow-library-actions{width:100%}.workflow-library-row{gap:7px;padding:9px}.workflow-library-row .small-button{font-size:8px;padding:0 7px;white-space:nowrap}}
