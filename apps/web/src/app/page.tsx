@@ -195,7 +195,7 @@ export default function Home() {
   };
   const deleteAllWorkflows=async()=>{
     if(!workflows.length)return;
-    if(!window.confirm("Delete all "+workflows.length+" workflows and their saved versions in this workspace? This cannot be undone."))return;
+    if(!window.confirm("Delete all "+workflows.length+" workflows, saved versions, triggers, and execution history in this workspace? This cannot be undone."))return;
     setDeletingWorkflows(true);
     try{
       const response=await fetch("/api/workflows",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({all:true})});
@@ -266,7 +266,7 @@ export default function Home() {
         {activeView==="Workflows"&&<>{showWorkflowEditor?<section className="workflow-heading"><div className="heading-main"><div className="eyebrow"><i/> WORKFLOW BUILDER <span className="draft-label">DRAFT</span></div>{editingName?<input className="workflow-name-input" value={workflowName} autoFocus onChange={e=>setWorkflowName(e.target.value)} onBlur={()=>setEditingName(false)} onKeyDown={e=>e.key==="Enter"&&setEditingName(false)}/>:<h1 onClick={()=>setEditingName(true)} title="Click to rename">{workflowName}<button className="rename-icon"><Settings2 size={15}/></button></h1>}<p>Design, connect, and automate your processes with intelligent workflows.</p></div><div className="heading-buttons"><button className="button-quiet" onClick={()=>setShowNewWorkflow(true)}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={saveWorkflow} disabled={saving}><Save size={15}/> {saving?"Saving…":"Save draft"}</button><button className="button-primary" onClick={runWorkflow} disabled={running}><Play size={14} fill="currentColor"/>{running?"Testing…":"Test workflow"}</button><button className="button-quiet" onClick={duplicateWorkflow} disabled={!workflowId}><Copy size={14}/> Duplicate</button></div></section>:<PageHeading eyebrow="WORKFLOW LIBRARY" title="Workflows" description="Browse your saved drafts and projects. Open any workflow to continue building or testing it." action={<button className="button-primary" onClick={()=>setShowNewWorkflow(true)}><Plus size={14}/> New workflow</button>}/>}
           
           {!showWorkflowEditor&&<section className="workflow-library">
-            <div className="workflow-library-head"><div><h2>Your workflows</h2><p>Saved drafts and projects in this workspace</p></div>
+            <div className="workflow-library-head"><div><h2>Your workflows</h2><p>Saved drafts and projects. Deleting a workflow also removes its linked run history.</p></div>
               <div className="workflow-library-actions">
                 <button className={workflowFilter==="all"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("all")}>All <span>{workflows.length}</span></button>
                 <button className={workflowFilter==="draft"?"library-filter active":"library-filter"} onClick={()=>setWorkflowFilter("draft")}>Drafts <span>{workflows.filter(w=>w.status==="draft").length}</span></button>
