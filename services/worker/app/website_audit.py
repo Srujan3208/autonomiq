@@ -267,8 +267,10 @@ def _make_pdf(report: dict) -> bytes:
     return output.getvalue()
 
 
-def run_website_audit(target_url: str, options: dict | None = None) -> tuple[dict, bytes, dict[str, bytes]]:
+def run_website_audit(target_url: str, options: dict | None = None, on_progress=None) -> tuple[dict, bytes, dict[str, bytes]]:
     options = options if isinstance(options, dict) else {}
+    max_pages = max(1, min(MAX_PAGES, int(options.get("maxPages", 8))))
+    mobile_enabled = options.get("mobile", True) is not False
     target = validate_target_url(target_url)
     started = time.monotonic()
     findings: list[dict] = []
@@ -314,7 +316,7 @@ def run_website_audit(target_url: str, options: dict | None = None) -> tuple[dic
         page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url[:220]}: {req.failure}") if len(failed_requests) < 60 else None)
         page.on("response", lambda res: http_errors.append({"url": res.url[:240], "status": res.status}) if res.status >= 400 and len(http_errors) < 100 else None)
 
-        while queue and len(pages) < MAX_PAGES and time.monotonic() - started < MAX_RUNTIME_SECONDS:
+        while queue and len(pages) < max_pages and time.monotonic() - started < MAX_RUNTIME_SECONDS:
             current = urldefrag(queue.pop(0))[0]
             if current in seen or not _safe_request_url(current):
                 continue
@@ -324,6 +326,8 @@ def run_website_audit(target_url: str, options: dict | None = None) -> tuple[dic
             seen.add(current)
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
             pages.append(result)
+            if on_progress:
+                on_progress(min(74, 18 + int((len(pages) / max_pages) * 52)), "discovering_pages")
             if len(pages) == 1:
                 try:
                     response = page.request.get(current, timeout=10000)
@@ -343,18 +347,23 @@ def run_website_audit(target_url: str, options: dict | None = None) -> tuple[dic
 
         # Mobile viewport check on the home page. This is read-only; no buttons or forms are activated.
         try:
-            page.set_viewport_size({"width": 390, "height": 844})
-            page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-            page.wait_for_timeout(700)
-            mobile = _page_metrics(page)
-            if mobile.get("horizontalOverflow"):
-                _finding(findings, "Mobile layout overflows horizontally", "high", "Responsive",
-                         "The page exceeds the 390px mobile viewport width.", target,
-                         "Fix fixed-width containers, wide tables, overflowing text and non-responsive media.")
-            try:
-                screenshots["mobile-home.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
-            except Exception:
-                pass
+            if not mobile_enabled:
+                mobile = {"skipped": True}
+            else:
+                if on_progress:
+                    on_progress(82, "checking_responsive")
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                page.wait_for_timeout(700)
+                mobile = _page_metrics(page)
+                if mobile.get("horizontalOverflow"):
+                    _finding(findings, "Mobile layout overflows horizontally", "high", "Responsive",
+                             "The page exceeds the 390px mobile viewport width.", target,
+                             "Fix fixed-width containers, wide tables, overflowing text and non-responsive media.")
+                try:
+                    screenshots["mobile-home.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
+                except Exception:
+                    pass
         except Exception as exc:
             mobile = {"error": str(exc)[:200]}
             _finding(findings, "Mobile viewport test could not complete", "medium", "Responsive",
@@ -401,10 +410,12 @@ def run_website_audit(target_url: str, options: dict | None = None) -> tuple[dic
         "summaryCounts": {"passed": passed, "findings": len(findings), "critical": counts["critical"],
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
         "summary": f"Tested {len(pages)} public page(s). Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s). The score is a heuristic prioritization aid, not a security certification.",
-        "coverage": {"pagesDiscovered": len(seen), "pagesTested": len(pages), "maxPages": MAX_PAGES,
+        "coverage": {"pagesDiscovered": len(seen), "pagesTested": len(pages), "maxPages": max_pages,
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
                      "failedRequests": len(failed_requests), "mobileViewport": "390x844"},
         "durationMs": round((time.monotonic() - started) * 1000),
     }
+    if on_progress:
+        on_progress(92, "generating_report")
     pdf = _make_pdf(report)
     return report, pdf, screenshots
