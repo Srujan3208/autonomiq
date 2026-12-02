@@ -338,8 +338,10 @@ export default function AIBuilderPage() {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { setCopied(false); }
   }
   async function acceptDraft(activate = false, sendNow = false, targetPlan?: PlanResult) {
-    const plan = targetPlan || latestPlan, draftId = plan?.draftId;
-    if (!draftId || accepting || (activate ? plan?.activated : plan?.accepted)) return;
+    const plan = targetPlan || latestPlan;
+    if (!plan) return;
+    const draftId = plan.draftId;
+    if (!draftId || accepting || (activate ? plan.activated : plan.accepted)) return;
     setAccepting(true);
     try {
       const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate}) });
