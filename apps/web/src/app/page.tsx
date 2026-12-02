@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import UsagePlanPanel from "@/components/usage-plan-panel";
 import IntegrationsPanel from "@/components/integrations-panel";
 import ExecutionsPanel from "@/components/executions-panel";
-import { Activity, ArrowDownToLine, ArrowRight, Home as HomeIcon, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
+import { Activity, ArrowRight, Home as HomeIcon, Bot, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string; config?: Record<string, unknown> };
 type FlowNode = Node<FlowData>;
