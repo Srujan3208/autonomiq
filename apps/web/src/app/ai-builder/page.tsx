@@ -24,12 +24,12 @@ type PlanStep = { id?: string; title?: string; description?: string; kind?: stri
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
   integrations?: { name: string; reason?: string; connected?: boolean }[];
-  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; emailDraft?: { to: string; subject: string; body: string; schedule: string; date?: string; time: string; timezone: string }; status?: string; draftId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; jobId?: string;
+  questions?: string[]; workflow?: { nodes?: unknown[]; edges?: unknown[] }; emailDraft?: { to: string; subject: string; body: string; schedule: string; date?: string; time: string; timezone: string; attachments?: { fileName?: string; mimeType?: string }[] }; status?: string; draftId?: string; planId?: string; accepted?: boolean; activated?: boolean; workflowId?: string; runId?: string; jobId?: string;
 };
 type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
-type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string } } };
+type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string; format?: string; title?: string; fileName?: string } } };
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; missing?: string[]; helpUrl?: string }; 
 function looksLikeSecret(value: string) {
   return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
@@ -66,7 +66,8 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   }
   const schedule = !trigger ? "now" : cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
   const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, date, time, timezone };
+  const documentNode = nodes.find((node) => node.data?.category === "document"); const documentConfig = documentNode?.data?.config || {}; const format = String(documentConfig.format || "pdf").toLowerCase(); const attachments = documentNode ? [{ fileName: String(documentConfig.fileName || documentConfig.title || "AUTONOMIQ report") + (String(documentConfig.fileName || "").toLowerCase().endsWith("."+format) ? "" : "."+format), mimeType: format === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }] : undefined;
+  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, date, time, timezone, attachments };
 }
 
 
@@ -270,14 +271,14 @@ export default function AIBuilderPage() {
       await saveMessage(savedConversationId, "user", text);
       const response = await fetch("/api/ai/plan", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: text, model, mode: "workflow_plan", responseFormat: "workflow_spec" })
+        body: JSON.stringify({ prompt: text, conversationId: savedConversationId, model, mode: "workflow_plan", responseFormat: "workflow_spec" })
       });
       const queued = await response.json().catch(() => ({}));
       if (!response.ok || !queued.jobId) throw new Error(queued.error?.message || "Could not queue your automation request.");
       setPhase("AI agent is building your workflow");
       let completed = false;
-      for (let attempt = 0; attempt < 100; attempt++) {
-        await new Promise(resolve => window.setTimeout(resolve, 1500));
+      for (let attempt = 0; attempt < 120; attempt++) {
+        await new Promise(resolve => window.setTimeout(resolve, 1000));
         const statusResponse = await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`, { cache: "no-store" });
         const statusData = await statusResponse.json().catch(() => ({}));
         if (!statusResponse.ok) throw new Error(statusData.error?.message || "Could not retrieve AI Builder progress.");
@@ -292,12 +293,12 @@ export default function AIBuilderPage() {
             description: String(node.data?.subtitle ?? node.data?.category ?? "Workflow action"),
             kind: String(node.data?.category ?? node.type ?? "action")
           }));
-          const emailDraft = extractEmailDraft(nodes);
+          const emailDraft = extractEmailDraft(nodes) || job.result?.emailDraft;
           const plan: PlanResult = {
             title: draft?.name || "AI generated workflow",
             summary: "I built and validated your workflow. Review the generated steps and required connections before activation.",
             steps, workflow: { nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] }, emailDraft,
-            draftId: draft?.id, status: "draft"
+            draftId: draft?.id, planId: job.result?.planId, status: "draft"
           };
           setResult(plan);
           setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: plan.summary || "Workflow generated.", time: initialTime(), plan }]);
@@ -309,7 +310,7 @@ export default function AIBuilderPage() {
           const message = requirements.map((item: BuilderRequirement) => item.message || item.reason || item.provider || "Additional setup required").join("\n");
           const reply = message || "I need one more detail before I can continue.";
           const pendingEmailDraft = job.result?.emailDraft;
-          const pendingPlan: PlanResult | undefined = pendingEmailDraft ? { title: "Email draft", emailDraft: pendingEmailDraft, status: "needs_input", jobId: queued.jobId } : undefined;
+          const pendingPlan: PlanResult | undefined = pendingEmailDraft ? { title: "Email draft", emailDraft: pendingEmailDraft, planId: job.result?.planId, status: "needs_input", jobId: queued.jobId } : undefined;
           setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: reply, time: initialTime(), error: false, jobId: queued.jobId, requirements, plan: pendingPlan }]);
           await saveMessage(savedConversationId, "assistant", reply, pendingPlan || { title:"Additional information required", summary:reply, questions:requirements.map((item: BuilderRequirement)=>item.message||item.reason||"Additional information required"), status:"needs_input", jobId:queued.jobId });
           completed = true; break;
@@ -335,18 +336,39 @@ export default function AIBuilderPage() {
   async function copyPrompt(value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { setCopied(false); }
   }
-  async function acceptDraft(activate = false) {
-    const draftId = latestPlan?.draftId;
-    if (!draftId || accepting || (activate ? latestPlan?.activated : latestPlan?.accepted)) return;
+  async function acceptDraft(activate = false, sendNow = false, targetPlan?: PlanResult) {
+    const plan = targetPlan || latestPlan, draftId = plan?.draftId;
+    if (!draftId || accepting || (activate ? plan?.activated : plan?.accepted)) return;
     setAccepting(true);
     try {
-      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId, name:latestPlan.title, activate}) });
+      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate}) });
       const data = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.error?.message || "Could not save this workflow.");
-      const next = {...latestPlan, accepted:true, activated:activate || latestPlan.activated, workflowId:data.workflow?.id || data.workflowId || latestPlan.workflowId};
-      setResult(next);
-      setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m, plan:next} : m));
-      if (activate) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:"Workflow published and its configured schedule triggers are active.",time:initialTime()}]);
+      const workflowId = data.workflow?.id || data.workflowId || plan.workflowId;
+      let runId: string | undefined, runStatus = "queued", runError = "";
+      if (sendNow) {
+        if (!workflowId) throw new Error("Workflow was approved but no workflow ID was returned.");
+        const runResponse = await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId,input:{},triggerType:"manual"})});
+        const runData = await runResponse.json().catch(()=>({}));
+        if (!runResponse.ok) throw new Error(runData.error?.message || runData.error || "Email workflow could not be queued.");
+        runId = String(runData.run?.id || runData.runId || "");
+        runStatus = String(runData.run?.status || "queued");
+        if (runId && !["succeeded","failed"].includes(runStatus)) {
+          for (let attempt=0; attempt<25; attempt++) {
+            await new Promise(resolve=>window.setTimeout(resolve,1000));
+            const statusResponse = await fetch("/api/runs",{cache:"no-store"});
+            const statusData = await statusResponse.json().catch(()=>({}));
+            const current = (statusData.runs || []).find((item:any)=>String(item.id)===runId);
+            if (current) { runStatus=String(current.status || runStatus); runError=String(current.error?.message || current.error || ""); }
+            if (["succeeded","failed"].includes(runStatus)) break;
+          }
+        }
+      }
+      const next = {...plan,accepted:true,activated:activate || plan.activated,workflowId,runId};
+      if (result?.draftId === draftId) setResult(next);
+      setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m,plan:next} : m));
+      if (sendNow) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:runStatus==="succeeded"?"Gmail accepted the email send request. The workflow completed successfully.":runStatus==="failed"?"The email workflow failed before Gmail confirmed the send. "+runError:"Email workflow approved and queued. Check Activity for the final execution result; this is not yet a delivery confirmation.",time:initialTime(),error:runStatus==="failed"}]);
+      else if (activate) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:plan.emailDraft?"Email schedule approved and activated. AUTONOMIQ will run it at the selected time.":"Workflow published and its configured triggers are active.",time:initialTime()}]);
     } catch (error) {
       setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not save workflow.",time:initialTime(),error:true}]);
     } finally { setAccepting(false); }
@@ -390,20 +412,20 @@ export default function AIBuilderPage() {
       setClarificationAnswers(old=>({...old,[parentJobId]:""}));setDynamicClarificationAnswers(old=>({...old,[parentJobId]:{}}));
       let completed=false;
       for(let attempt=0;attempt<120;attempt++){
-        await new Promise(resolve=>window.setTimeout(resolve,1500));
+        await new Promise(resolve=>window.setTimeout(resolve,1000));
         const statusResponse=await fetch("/api/ai/jobs?jobId="+encodeURIComponent(queued.jobId),{cache:"no-store"});
         const statusData=await statusResponse.json().catch(()=>({}));
         if(!statusResponse.ok)throw new Error(statusData.error?.message||"Could not retrieve resumed job status.");
         const job=statusData.job;
         if(job.status==="succeeded"){
           const draft=job.result?.draft,graph=draft?.proposed_definition||{},nodes=Array.isArray(graph.nodes)?graph.nodes:[];
-          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??("Step "+(index+1))),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},emailDraft:extractEmailDraft(nodes),draftId:draft?.id,status:"draft"};
+          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??("Step "+(index+1))),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},emailDraft:extractEmailDraft(nodes)||job.result?.emailDraft,draftId:draft?.id,planId:job.result?.planId,status:"draft"};
           setResult(plan);setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:plan.summary!,time:initialTime(),plan}]);await saveMessage(activeConversationId,"assistant",plan.summary!,plan);completed=true;break;
         }
         if(job.status==="needs_input"){
           const requirements=Array.isArray(job.requirements)?job.requirements:[],reply=requirements.map((item:BuilderRequirement)=>item.message||item.reason||"Additional information required").join("\n")||"More information is required.";
           const pendingEmailDraft=job.result?.emailDraft;
-          const pendingPlan:PlanResult|undefined=pendingEmailDraft?{title:"Email draft",emailDraft:pendingEmailDraft,status:"needs_input",jobId:queued.jobId}:undefined;
+          const pendingPlan:PlanResult|undefined=pendingEmailDraft?{title:"Email draft",emailDraft:pendingEmailDraft,planId:job.result?.planId,status:"needs_input",jobId:queued.jobId}:undefined;
           setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:reply,time:initialTime(),jobId:queued.jobId,requirements,plan:pendingPlan}]);await saveMessage(activeConversationId,"assistant",reply,pendingPlan||{title:"Additional information required",summary:reply,questions:requirements.map((x:BuilderRequirement)=>x.message||x.reason||""),status:"needs_input",jobId:queued.jobId});completed=true;break;
         }
         if(job.status==="failed"||job.status==="cancelled")throw new Error(job.error?.message||"Workflow generation failed.");
