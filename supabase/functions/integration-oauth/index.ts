@@ -8,7 +8,7 @@ const cors={"Access-Control-Allow-Origin":APP_ORIGIN,"Access-Control-Allow-Heade
 const json=(v:unknown,s=200)=>new Response(JSON.stringify(v),{status:s,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 const callbackResult=(code:string,provider?:string)=>{const target=new URL("/integrations",APP_ORIGIN);target.searchParams.set("oauth_error",code);if(provider)target.searchParams.set("provider",provider);return Response.redirect(target.toString(),302);};
 const sha=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,"0")).join("");
-const providers:any={google:{auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",userinfo:"https://www.googleapis.com/oauth2/v2/userinfo",scopes:["openid","email","profile","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive.metadata.readonly","https://www.googleapis.com/auth/calendar.events"]},slack:{auth:"https://slack.com/oauth/v2/authorize",token:"https://slack.com/api/oauth.v2.access",userinfo:"https://slack.com/api/auth.test",scopes:["chat:write","users:read","channels:read"]},github:{auth:"https://github.com/login/oauth/authorize",token:"https://github.com/login/oauth/access_token",userinfo:"https://api.github.com/user",scopes:["read:user","user:email","repo"]},microsoft:{auth:"https://login.microsoftonline.com/common/oauth2/v2.0/authorize",token:"https://login.microsoftonline.com/common/oauth2/v2.0/token",userinfo:"https://graph.microsoft.com/v1.0/me",scopes:["openid","profile","email","offline_access","User.Read","Mail.Send","Mail.Read","Mail.ReadWrite","Calendars.ReadWrite","Files.ReadWrite"]}};
+const providers:any={google:{auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",userinfo:"https://www.googleapis.com/oauth2/v2/userinfo",scopes:["openid","email","profile","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive.metadata.readonly","https://www.googleapis.com/auth/calendar.events"]},slack:{auth:"https://slack.com/oauth/v2/authorize",token:"https://slack.com/api/oauth.v2.access",userinfo:"https://slack.com/api/auth.test",scopes:["chat:write","users:read","channels:read"]},github:{auth:"https://github.com/login/oauth/authorize",token:"https://github.com/login/oauth/access_token",userinfo:"https://api.github.com/user",scopes:["read:user","user:email","repo"]},microsoft:{auth:"https://login.microsoftonline.com/common/oauth2/v2.0/authorize",token:"https://login.microsoftonline.com/common/oauth2/v2.0/token",userinfo:"https://graph.microsoft.com/v1.0/me",scopes:["openid","profile","email","offline_access","User.Read","Mail.Send","Mail.Read","Mail.ReadWrite","Calendars.ReadWrite","Files.ReadWrite"]}};
 async function auth(req:Request){const t=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");if(!t)return null;const c=createClient(SUPABASE_URL,ANON,{global:{headers:{Authorization:"Bearer "+t}},auth:{persistSession:false,autoRefreshToken:false}});const {data:{user},error}=await c.auth.getUser(t);return error?null:{user,client:c};}
 async function workspaceAccess(wid:string,uid:string,manage=false){const {data:w}=await admin.from("workspaces").select("id,owner_id").eq("id",wid).maybeSingle();if(!w)return false;if(w.owner_id===uid)return true;const {data:m}=await admin.from("workspace_members").select("role").eq("workspace_id",wid).eq("user_id",uid).not("accepted_at","is",null).maybeSingle();return manage?["owner","admin"].includes(String(m?.role)):["owner","admin","editor"].includes(String(m?.role));}
 async function config(wid:string,p:string){const {data:d,error}=await admin.from("integration_provider_configs").select("provider,client_id,client_secret_vault_id,redirect_uri,scopes").eq("workspace_id",wid).eq("provider",p).eq("enabled",true).maybeSingle();if(error||!d)return null;const {data:secret,error:se}=await admin.rpc("read_vault_secret",{p_secret_id:d.client_secret_vault_id});return se||typeof secret!=="string"?null:{...d,client_secret:secret};}
@@ -33,10 +33,10 @@ Deno.serve(async(req)=>{
   let {data:integration}=await admin.from("integrations").select("id").eq("workspace_id",st.workspace_id).eq("provider",st.provider).eq("external_account_id",account).maybeSingle();
   if(!integration){const ins=await admin.from("integrations").insert({workspace_id:st.workspace_id,provider:st.provider,display_name:String(identity.name??identity.login??identity.email??identity.user?.name??identity.team?.name??st.provider).slice(0,120),external_account_id:account,status:"connected",scopes:cfg.scopes,connected_by:st.created_by,connected_at:new Date().toISOString()}).select("id").single();integration=ins.data;if(ins.error||!integration)return callbackResult("integration_record_failed",st.provider);}
   const expires=new Date(Date.now()+Math.max(60,Number(td.expires_in??3600))*1000).toISOString();
-  const grantedScopes=typeof td.scope==="string"?td.scope.split(/\\s+/).filter(Boolean):cfg.scopes;
+  const grantedScopes=typeof td.scope==="string"?td.scope.split(/\s+/).filter(Boolean):[];
   const saved=await admin.rpc("store_oauth_access_credential",{p_integration_id:integration.id,p_access_token:td.access_token,p_refresh_token:td.refresh_token??null,p_token_type:td.token_type??"Bearer",p_expires_at:expires,p_scopes:grantedScopes,p_actor:st.created_by});if(saved.error)return callbackResult("credential_storage_failed",st.provider);
   const scopeUpdate=await admin.from("integrations").update({status:"connected",scopes:grantedScopes,connected_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",integration.id).eq("workspace_id",st.workspace_id);if(scopeUpdate.error)return callbackResult("integration_scope_update_failed",st.provider);
-  await admin.from("audit_events").insert({workspace_id:st.workspace_id,actor_id:st.created_by,action:"integration.oauth.connected",resource_type:"integration",resource_id:integration.id,outcome:"success",metadata:{provider:st.provider,scopeCount:cfg.scopes.length}});
+  await admin.from("audit_events").insert({workspace_id:st.workspace_id,actor_id:st.created_by,action:"integration.oauth.connected",resource_type:"integration",resource_id:integration.id,outcome:"success",metadata:{provider:st.provider,scopeCount:grantedScopes.length,requestedScopeCount:cfg.scopes.length}});
   const redirect=new URL(st.redirect_to);if(!ALLOWED_APP_ORIGINS.has(redirect.origin)||redirect.pathname!=="/integrations")return callbackResult("invalid_return_url",st.provider);redirect.searchParams.set("integration","connected");redirect.searchParams.set("provider",st.provider);return Response.redirect(redirect.toString(),302);
  }
  const session=await auth(req);if(!session)return json({error:"Unauthorized"},401);const user=session.user,body=req.method==="POST"?await req.json().catch(()=>({})): {};
@@ -44,7 +44,7 @@ Deno.serve(async(req)=>{
  const limit=await admin.rpc("consume_api_rate_limit",{p_workspace_id:wid,p_user_id:user.id,p_route_key:"integration:"+action,p_limit:action==="start-oauth"?8:action==="configure-provider"?5:30,p_window_seconds:60});if(limit.error||!limit.data?.allowed)return json({error:"Rate limit exceeded",retryAt:limit.data?.reset_at??null},429);
  if(action==="configure-provider"&&req.method==="POST"){
   const p=String(body.provider??"").toLowerCase(),clientId=String(body.clientId??""),secret=String(body.clientSecret??""),redirect=String(body.redirectUri??"");
-  if(!providers[p]||!clientId||!secret||!redirect.startsWith("https://"))return json({error:"Provider, client ID, client secret and HTTPS callback URI required"},400);
+  const expectedCallback=(SUPABASE_URL.endsWith("/")?SUPABASE_URL.slice(0,-1):SUPABASE_URL)+"/functions/v1/integration-oauth";if(!providers[p]||!clientId||!secret||redirect!==expectedCallback)return json({error:"Provider, client ID and client secret are required; callback URI must exactly match the AUTONOMIQ Supabase OAuth callback"},400);
   const requestedScopes=Array.isArray(body.scopes)?body.scopes.map(String).filter((s:string)=>providers[p].scopes.includes(s)):providers[p].scopes;const scopes=p==="google"?Array.from(new Set([...requestedScopes,"https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive.metadata.readonly","https://www.googleapis.com/auth/calendar.events"])):requestedScopes;
   const {error}=await admin.rpc("store_oauth_provider_config",{p_workspace_id:wid,p_provider:p,p_client_id:clientId,p_client_secret:secret,p_redirect_uri:redirect,p_scopes:scopes,p_actor:user.id});if(error)return json({error:"Vault credential storage failed"},500);
   return json({ok:true,provider:p,configured:true,clientSecretStored:true});
@@ -114,6 +114,37 @@ Deno.serve(async(req)=>{
   await admin.from("audit_events").insert({workspace_id:wid,actor_id:user.id,action:"integration.action."+tool,resource_type:"integration",resource_id:id,outcome:status,metadata:{tool}});
   if(status==="failed")return json({error:"Third-party action failed",code:errorCode},502);
   return json({ok:true,result:redact(result)});
+ }
+
+ if(action==="readiness"&&req.method==="GET"){
+  const [{data:configs,error:configError},{data:integrations,error:integrationError}] = await Promise.all([
+   admin.from("integration_provider_configs").select("provider,enabled").eq("workspace_id",wid),
+   admin.from("integrations").select("id,provider,status,scopes,connected_at").eq("workspace_id",wid).order("created_at",{ascending:false})
+  ]);
+  if(configError||integrationError)return json({error:"Integration readiness could not be loaded"},500);
+  const activeIds=(integrations??[]).filter((x:any)=>x.status==="connected").map((x:any)=>x.id);
+  const {data:credentials,error:credentialError}=activeIds.length
+   ? await admin.from("integration_credentials").select("integration_id,scopes,revoked_at").eq("workspace_id",wid).in("integration_id",activeIds).is("revoked_at",null)
+   : {data:[],error:null};
+  if(credentialError)return json({error:"Integration credentials could not be checked"},500);
+  const required:any={
+   google:["https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive.metadata.readonly","https://www.googleapis.com/auth/calendar.events"],
+   slack:["chat:write"],github:["repo"],microsoft:["Mail.Send","Mail.Read","Mail.ReadWrite","Calendars.ReadWrite","Files.ReadWrite"],
+   whatsapp:["whatsapp_business_messaging"],telegram:["telegram_bot_api"],discord:["discord_webhook"],twilio:["sms_send"]
+  };
+  const methods:any={google:"oauth",slack:"oauth",github:"oauth",microsoft:"oauth",whatsapp:"api_credentials",telegram:"bot_token",discord:"webhook",twilio:"api_credentials"};
+  const providersList=["google","microsoft","slack","github","whatsapp","telegram","discord","twilio"];
+  const providersState=providersList.map(provider=>{
+   const cfg=(configs??[]).find((x:any)=>x.provider===provider);
+   const integration=(integrations??[]).find((x:any)=>x.provider===provider);
+   const credential=integration?(credentials??[]).find((x:any)=>x.integration_id===integration.id):null;
+   const granted=Array.isArray(credential?.scopes)?credential.scopes.map(String):Array.isArray(integration?.scopes)?integration.scopes.map(String):[];
+   const missingScopes=(required[provider]??[]).filter((scope:string)=>!granted.includes(scope));
+   const connected=!!integration&&integration.status==="connected"&&!!credential;
+   const configured=methods[provider]==="oauth"?!!cfg?.enabled:true;
+   return {provider,method:methods[provider],configured,connected,ready:connected&&missingScopes.length===0,missingScopes,reauthorizationRequired:connected&&missingScopes.length>0,credentialLinked:!!credential};
+  });
+  return json({providers:providersState,summary:{total:providersState.length,configured:providersState.filter(x=>x.configured).length,connected:providersState.filter(x=>x.connected).length,ready:providersState.filter(x=>x.ready).length}});
  }
  if(action==="list"&&req.method==="GET"){const {data,error}=await session.client.from("integrations").select("id,provider,display_name,status,external_account_id,scopes,connected_at,last_error,created_at").eq("workspace_id",wid).order("created_at",{ascending:false});if(error)return json({error:"Unable to list integrations"},500);return json({integrations:data});}
  return json({error:"Unsupported action"},404);
