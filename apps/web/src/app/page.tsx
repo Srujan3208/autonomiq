@@ -103,9 +103,9 @@ export default function Home() {
   const [toast,setToast] = useState("");
   const [isEditorFullscreen,setIsEditorFullscreen] = useState(false);
   const editorSectionRef = useRef<HTMLElement|null>(null);
-  const monthlyRunsUsed = 0;
-  const monthlyRunLimit = 0;
-  const usagePercent = 0;
+  const [monthlyRunsUsed, setMonthlyRunsUsed] = useState(0);
+  const [monthlyRunLimit, setMonthlyRunLimit] = useState(0);
+  const usagePercent = monthlyRunLimit > 0 ? Math.min(100, Math.round((monthlyRunsUsed / monthlyRunLimit) * 100)) : 0;
 
   useEffect(() => {
     let active=true;
