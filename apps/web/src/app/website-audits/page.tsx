@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, Monitor, Smartphone, Tablet, Laptop, ExternalLink } from "lucide-react";
+import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink } from "lucide-react";
 import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
@@ -19,12 +19,12 @@ type AuditJob = {
 };
 
 const stageLabels: Record<string, string> = {
-  queued: "Waiting for an available browser worker",
-  launching_browser: "Starting an isolated browser session",
+  queued: "Waiting for the Supabase audit worker",
+  launching_browser: "Starting the Supabase audit worker",
   discovering_pages: "Discovering public pages",
-  testing_functionality: "Checking page functionality",
-  measuring_performance: "Measuring page performance",
-  checking_responsive: "Testing mobile responsiveness",
+  testing_functionality: "Inspecting HTML and metadata",
+  measuring_performance: "Measuring HTTP response time",
+  checking_responsive: "Not included in HTTP-only mode",
   checking_security: "Reviewing passive security indicators",
   generating_report: "Generating the detailed PDF report",
   completed: "Audit completed",
@@ -41,9 +41,6 @@ function shortUrl(value: string) {
 export default function WebsiteAuditsPage() {
   const [targetUrl, setTargetUrl] = useState("");
   const [maxPages, setMaxPages] = useState("8");
-  const [devicePreset, setDevicePreset] = useState("iphone");
-  const devicePresets = [{id:"iphone",name:"iPhone 15",width:393,height:852,kind:"phone"},{id:"pixel",name:"Pixel 8",width:412,height:915,kind:"phone"},{id:"samsung",name:"Galaxy S24",width:360,height:780,kind:"phone"},{id:"ipad",name:"iPad",width:768,height:1024,kind:"tablet"},{id:"laptop",name:"Laptop",width:1366,height:768,kind:"laptop"},{id:"desktop",name:"Desktop",width:1920,height:1080,kind:"desktop"}];
-  const selectedDevice = devicePresets.find(item => item.id === devicePreset) || devicePresets[0];
   const [jobs, setJobs] = useState<AuditJob[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -103,7 +100,7 @@ export default function WebsiteAuditsPage() {
     try {
       const response = await fetch("/api/website-audits", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetUrl, options: { maxPages: Number(maxPages), mobile: selectedDevice.kind === "phone" || selectedDevice.kind === "tablet", viewport: { width: selectedDevice.width, height: selectedDevice.height }, device: selectedDevice.name } }),
+        body: JSON.stringify({ targetUrl, options: { maxPages: Number(maxPages) } }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.job?.id) throw new Error(data.error || "Could not start the website audit.");
@@ -164,7 +161,7 @@ export default function WebsiteAuditsPage() {
           <div>
             <div className="audit-kicker">Automated quality assurance</div>
             <h1>Know what breaks<br/>before your users do.</h1>
-            <p>Give AUTONOMIQ a public website URL. The isolated browser worker discovers pages, checks HTTP and JavaScript errors, measures load performance, inspects accessibility signals, tests a mobile viewport and creates an evidence-based PDF report.</p>
+            <p>Give AUTONOMIQ a public website URL. Supabase checks public pages, HTTP responses, page metadata, accessibility signals and security headers, then creates a downloadable PDF. Browser rendering, JavaScript execution and device emulation are not included in this release.</p>
           </div>
           <div className="audit-hero-stat"><strong>12 pages</strong><span>Maximum crawl depth per audit · read-only checks</span></div>
         </section>
@@ -176,10 +173,6 @@ export default function WebsiteAuditsPage() {
             <form onSubmit={startAudit}>
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
-              <label className="audit-label">Test viewport</label>
-              <div className="audit-device-grid" role="group" aria-label="Select a test device">
-                {devicePresets.map(device => { const Icon=device.kind==="phone"?Smartphone:device.kind==="tablet"?Tablet:device.kind==="laptop"?Laptop:Monitor; return <button type="button" key={device.id} className={"audit-device "+(devicePreset===device.id?"selected":"")} onClick={()=>setDevicePreset(device.id)}><Icon size={16}/><strong>{device.name}</strong><span>{device.width} × {device.height}</span></button>; })}
-              </div>
               <div className="audit-options">
                 <label className="audit-check">Maximum pages
                   <select className="audit-select" style={{width:86,height:34,padding:"0 8px"}} value={maxPages} onChange={event => setMaxPages(event.target.value)}>
@@ -196,7 +189,7 @@ export default function WebsiteAuditsPage() {
             {active && (
               <div className="audit-live">
                 <div className="audit-live-head">
-                  <div><span className={"audit-live-dot "+active.status}/><strong>{active.status==="completed"?"Test session finished":active.status==="failed"?"Test session failed": "Live browser test session"}</strong><small>{activeStage}</small></div>
+                  <div><span className={"audit-live-dot "+active.status}/><strong>{active.status==="completed"?"Test session finished":active.status==="failed"?"Test session failed": "Live website audit"}</strong><small>{activeStage}</small></div>
                   <span className="audit-live-percent">{active.progress}%</span>
                 </div>
                 <div className="audit-track"><span style={{width: Math.max(active.status==="completed"?100:3, active.progress) + "%"}}/></div>
@@ -204,14 +197,14 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>Browser run completed</strong><span>{result?.pagesTested ?? 0} pages inspected · {result?.summaryCounts?.findings ?? 0} findings recorded</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Browser run stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Isolated browser is testing your site</strong><p>{selectedDevice.name} · {selectedDevice.width} × {selectedDevice.height}</p><small>Live preview is represented by the worker&apos;s recorded actions and evidence below.</small></>}
+                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>HTTP/HTML audit completed</strong><span>{result?.pagesTested ?? 0} pages inspected · {result?.summaryCounts?.findings ?? 0} findings recorded</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Supabase is inspecting your site</strong><p>Public HTTP and HTML checks</p><small>Browser rendering and JavaScript checks are not part of this audit mode.</small></>}
                     </div>
-                    <div className="audit-browser-foot"><span><i className="audit-dot running"/> Browser activity</span><span>{active.status.toUpperCase()}</span></div>
+                    <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
                   <div className="audit-action-feed">
-                    <div className="audit-feed-title"><Activity size={14}/> Browser activity timeline</div>
+                    <div className="audit-feed-title"><Activity size={14}/> Audit activity timeline</div>
                     {timeline.slice(-8).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
-                    {isRunning && <div className="audit-worker-wait">The server-side browser runner executes this job. Actions appear here as the worker reports progress.</div>}
+                    {isRunning && <div className="audit-worker-wait">The Supabase Edge worker processes this job and records its findings here.</div>}
                   </div>
                 </div>
               </div>
@@ -267,7 +260,7 @@ export default function WebsiteAuditsPage() {
             </div>
             <div style={{marginTop:24}}>
               <h2><Monitor size={16} style={{verticalAlign:"-3px",marginRight:7}}/>Selected test device</h2>
-              <div className="audit-device-summary"><strong>{selectedDevice.name}</strong><span>{selectedDevice.width} × {selectedDevice.height} px</span><small>The browser uses this viewport when the next audit starts.</small></div>
+
             </div>
             <div style={{marginTop:24}}>
               <h2><ShieldCheck size={16} style={{verticalAlign:"-3px",marginRight:7}}/>What gets checked</h2>
