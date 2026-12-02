@@ -15,7 +15,7 @@ type AuditResult = {
 type AuditJob = {
   id: string; target_url: string; status: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress: number; stage: string; result?: AuditResult; error?: { message?: string }; report_path?: string;
-  created_at: string; finished_at?: string; events?: { at: string; label: string; detail?: string; status?: string; pageUrl?: string }[];
+  created_at: string; updated_at?: string; finished_at?: string; events?: { at: string; label: string; detail?: string; status?: string; pageUrl?: string }[];
 };
 
 const stageLabels: Record<string, string> = {
