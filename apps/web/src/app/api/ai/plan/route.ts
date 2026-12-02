@@ -12,9 +12,9 @@ export async function POST(request: Request) {
   if (sessionError || !accessToken) return jsonError("Your session expired. Sign in again and retry.", 401);
   let response: Response;
   try {
-    response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ai-workflow-builder`, {
+    response = await fetch(`${(process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "")}/functions/v1/ai-workflow-builder`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "", "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${accessToken}`, apikey: (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""), "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, workspaceId, conversationId: typeof body?.conversationId === "string" ? body.conversationId : null }),
       cache: "no-store",
       signal: AbortSignal.timeout(12000)
