@@ -2,7 +2,7 @@
 
 **AI-native workflow automation.** Build visual workflows, use AI agents, connect approved integrations, and execute multi-step tasks with durable workflow state.
 
-> **Backend status (verified 2026-12-02):** AUTONOMIQ runs on the dedicated Supabase Project2 environment. The deployed workflow engine includes AI request planning, OAuth handling, a model gateway, webhook and schedule dispatch, execution history, and private artifacts. The live document node now accepts PDF, DOCX, XLSX and PPTX definitions. The integration catalog remains limited; see [the backend capability audit](docs/backend-current-state.md) for exact supported actions and blockers.
+> **Backend status (verified 2026-12-02):** AUTONOMIQ runs on the dedicated Supabase Project2 environment. The deployed workflow engine includes AI request planning, OAuth handling, a model gateway, webhook and schedule dispatch, execution history, and private artifacts. The live document node accepts PDF, DOCX, XLSX and PPTX definitions; the code node now runs inside a restricted QuickJS WASM sandbox. OAuth readiness and missing provider permissions are now reported by the backend; real provider connections still require account consent and credentials. See [the backend capability audit](docs/backend-current-state.md) for supported actions and blockers.
 
 ## Architecture
 
@@ -50,10 +50,10 @@ These capabilities are not equivalent to a full connector marketplace. An action
 - The PDF renderer currently uses the built-in Helvetica font and substitutes unsupported Unicode characters. It is not suitable for Kannada or other non-Latin scripts until an embedded Unicode font pipeline is added.
 - Google Drive and Google Calendar actions are not currently in the workflow integration allowlist.
 - Telegram, Discord, SMS, Outlook inbox read, CRM, social publishing, e-commerce, finance, education, healthcare, travel and government-specific connectors are not yet verified as executable.
-- Generic HTTP and arbitrary code nodes remain disabled. Do not enable them without SSRF-resistant egress controls and an isolated execution sandbox.
+- The JavaScript code node is enabled through QuickJS WASM isolation with a 250 ms execution deadline, 16 MB memory cap, 512 KB stack cap and no host network/Deno/environment APIs. Generic HTTP remains disabled until an outbound proxy provides DNS-pinned destination allowlisting and redirect revalidation.
 - The legacy `database` node alias is a JSON mapper, not an arbitrary database connector.
 - Personal WhatsApp account automation is not supported. Use the official WhatsApp Business Platform only.
-- The Render Redis queue gateway and document worker are scaffolded in `render.yaml`, but no Render resources have been created yet. The current Supabase dispatcher continues to claim jobs directly from Project2; the Render queue is not connected to live workflow execution.
+- Production uses Vercel plus Supabase Project2. Render is not used.
 
 ## Local development
 
