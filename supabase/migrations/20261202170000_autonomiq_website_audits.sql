@@ -9,6 +9,10 @@ create table if not exists public.website_audit_jobs (
   progress integer not null default 0 check (progress between 0 and 100),
   stage text not null default 'queued',
   options jsonb not null default '{}'::jsonb,
+  attempt_count integer not null default 0 check (attempt_count >= 0),
+  max_attempts integer not null default 2 check (max_attempts between 1 and 5),
+  next_attempt_at timestamptz not null default now(),
+  lease_expires_at timestamptz,
   result jsonb,
   error jsonb,
   report_path text,
@@ -71,3 +75,46 @@ create policy autonomiq_audit_report_owner_read
       )
     )
   );
+
+
+-- The browser worker claims jobs atomically. Only the service role may call this
+-- SECURITY DEFINER function; browser clients cannot bypass the queue or RLS.
+create or replace function public.claim_website_audit_job()
+returns setof public.website_audit_jobs
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  claimed public.website_audit_jobs;
+begin
+  select * into claimed
+  from public.website_audit_jobs
+  where attempt_count < max_attempts
+    and next_attempt_at <= now()
+    and (status = 'queued' or (status = 'running' and lease_expires_at < now()))
+  order by created_at asc
+  for update skip locked
+  limit 1;
+
+  if not found then
+    return;
+  end if;
+
+  update public.website_audit_jobs
+  set status = 'running',
+      stage = 'launching_browser',
+      progress = 5,
+      attempt_count = attempt_count + 1,
+      started_at = coalesce(started_at, now()),
+      lease_expires_at = now() + interval '10 minutes',
+      updated_at = now()
+  where id = claimed.id
+  returning * into claimed;
+
+  return next claimed;
+end;
+$$;
+
+revoke all on function public.claim_website_audit_job() from public, anon, authenticated;
+grant execute on function public.claim_website_audit_job() to service_role;
