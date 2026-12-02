@@ -12,7 +12,6 @@ from supabase import Client, create_client
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("autonomiq.document-worker")
 QUEUE = os.getenv("WORKER_QUEUE", "autonomiq:document-jobs")
-AUDIT_QUEUE = os.getenv("AUDIT_QUEUE", "autonomiq:website-audit-jobs")
 STOP = False
 
 
@@ -52,21 +51,10 @@ def process(client: Client, job: dict[str, Any]) -> dict[str, Any]:
 
 
 
-def process_website_audit(client: Client, job: dict[str, Any]) -> dict[str, Any]:
+def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]:
     from .website_audit import run_website_audit
-    workspace_id = str(uuid.UUID(str(job.get("workspace_id", ""))))
-    job_id = str(uuid.UUID(str(job.get("job_id", ""))))
-    rows = client.table("website_audit_jobs").select("*").eq("id", job_id).eq("workspace_id", workspace_id).limit(1).execute().data or []
-    if not rows:
-        raise ValueError("Website audit job was not found in its workspace")
-    row = rows[0]
-    if row.get("status") in {"completed", "cancelled"}:
-        return {"status": row.get("status"), "jobId": job_id}
-    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    client.table("website_audit_jobs").update({
-        "status": "running", "stage": "launching_browser", "progress": 5,
-        "started_at": row.get("started_at") or now, "updated_at": now
-    }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+    workspace_id = str(uuid.UUID(str(row["workspace_id"])))
+    job_id = str(uuid.UUID(str(row["id"])))
     try:
         report, pdf, screenshots = run_website_audit(row["target_url"], row.get("options") or {})
         user_id = str(uuid.UUID(str(row["user_id"])))
@@ -85,27 +73,48 @@ def process_website_audit(client: Client, job: dict[str, Any]) -> dict[str, Any]
             "status": "completed", "stage": "completed", "progress": 100,
             "result": report, "report_path": report_path,
             "report_file_name": "autonomiq-website-audit.pdf",
-            "finished_at": finished, "updated_at": finished, "error": None
+            "finished_at": finished, "updated_at": finished,
+            "lease_expires_at": None, "error": None
         }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
         return {"status": "completed", "jobId": job_id, "score": report["score"], "pagesTested": report["pagesTested"]}
     except Exception as exc:
         finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        attempts = int(row.get("attempt_count") or 1)
+        terminal = isinstance(exc, ValueError) or attempts >= int(row.get("max_attempts") or 2)
         client.table("website_audit_jobs").update({
-            "status": "failed", "stage": "failed", "progress": 100,
+            "status": "failed" if terminal else "queued",
+            "stage": "failed" if terminal else "retry_wait",
+            "progress": 100 if terminal else 0,
             "error": {"code": "WEBSITE_AUDIT_FAILED", "message": str(exc)[:700]},
-            "finished_at": finished, "updated_at": finished
+            "finished_at": finished if terminal else None,
+            "next_attempt_at": None if terminal else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * attempts)),
+            "lease_expires_at": None, "updated_at": finished
         }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
         raise
+
+
+def claim_website_audit(client: Client) -> dict[str, Any] | None:
+    response = client.rpc("claim_website_audit_job").execute()
+    rows = response.data or []
+    return rows[0] if rows else None
 
 
 def main() -> None:
     supabase = create_client(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"))
     broker = redis.Redis.from_url(required("RENDER_REDIS_URL"), decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
     broker.ping()
-    log.info("ready queues=%s,%s", QUEUE, AUDIT_QUEUE)
+    log.info("ready document_queue=%s and database website-audit queue", QUEUE)
     while not STOP:
         try:
-            message = broker.blpop([QUEUE, AUDIT_QUEUE], timeout=5)
+            audit_job = claim_website_audit(supabase)
+            if audit_job:
+                try:
+                    result = process_website_audit(supabase, audit_job)
+                    log.info("completed website audit job_id=%s result=%s", audit_job.get("id"), result)
+                except Exception:
+                    log.exception("website audit job failed or was rescheduled")
+                continue
+            message = broker.blpop(QUEUE, timeout=5)
             if not message:
                 continue
             _, raw = message
@@ -123,9 +132,6 @@ def main() -> None:
                     if run_id:
                         broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status":"succeeded","result":result}))
                     log.info("completed document job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
-                elif kind == "website.audit":
-                    result = process_website_audit(supabase, job)
-                    log.info("completed website audit job_id=%s result=%s", job.get("job_id"), result)
                 else:
                     raise ValueError("Unsupported queue job type")
             except Exception as exc:
