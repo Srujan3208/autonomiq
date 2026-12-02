@@ -2,7 +2,7 @@
 // Rule: a node either resolves to a known, enabled kind or the run fails with a clear
 // error BEFORE any node executes. Nothing silently passes through.
 
-export type NodeKind = "trigger" | "condition" | "transform" | "database" | "agent" | "integration" | "document";
+export type NodeKind = "trigger" | "condition" | "transform" | "database" | "agent" | "integration" | "document" | "wait";
 
 export type RegistryNode = {
   id: string | number;
@@ -18,6 +18,7 @@ const KIND_ALIASES: Record<string, NodeKind> = {
   database: "database",
   agent: "agent", ai: "agent", ai_agent: "agent", "ai-agent": "agent",
   integration: "integration", document: "document", "document.generate": "document",
+  wait: "wait", delay: "wait",
 };
 
 // Recognised but deliberately disabled until allowlists / sandboxing exist.
@@ -110,6 +111,10 @@ export function validateNodes(nodes: RegistryNode[]): void {
     if ((r.kind === "transform" || r.kind === "database") && cfg.mapping !== undefined &&
         (typeof cfg.mapping !== "object" || cfg.mapping === null || Array.isArray(cfg.mapping))) {
       issues.push(`Node "${id}" (${r.kind}) mapping must be an object`);
+    }
+    if(r.kind==="wait"){
+      const seconds=Number(cfg.seconds);
+      if(!Number.isInteger(seconds)||seconds<1||seconds>2592000)issues.push(`Node "${id}" wait seconds must be an integer between 1 and 2592000`);
     }
     if(r.kind==="database"&&cfg.operation!==undefined){
       const operation=String(cfg.operation).toLowerCase();
