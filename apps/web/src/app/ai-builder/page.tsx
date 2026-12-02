@@ -10,7 +10,7 @@ import {
   ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2, Mic, MicOff, FileText, FileDown
 } from "lucide-react";
 
-type SpeechRecognitionResultLike = { readonly length: number; readonly [index: number]: { transcript?: string } };
+type SpeechRecognitionResultLike = { readonly length: number; readonly [index: number]: { transcript?: string }; readonly isFinal?: boolean };
 type SpeechRecognitionEventLike = { resultIndex: number; results: { readonly length: number; readonly [index: number]: SpeechRecognitionResultLike } };
 type SpeechRecognitionLike = {
   lang: string; continuous: boolean; interimResults: boolean;
