@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ai-workflow-builder`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "", "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, workspaceId }),
+      body: JSON.stringify({ prompt, workspaceId, conversationId: typeof body?.conversationId === "string" ? body.conversationId : null }),
       cache: "no-store",
       signal: AbortSignal.timeout(12000)
     });
