@@ -57,13 +57,18 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
     job_id = str(uuid.UUID(str(row["id"])))
     try:
         def progress(value: int, stage: str) -> None:
-            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            client.table("website_audit_jobs").update({
-                "progress": value, "stage": stage,
-                "lease_expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 600)),
-                "updated_at": stamp
-            }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
-        report, pdf, screenshots = run_website_audit(row["target_url"], row.get("options") or {}, on_progress=progress)
+            stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            event = {'at': stamp, 'label': stage.replace('_', ' ').title(), 'detail': f'Browser test progress: {value}%', 'status': 'running'}
+            old_events = row.get('events') if isinstance(row.get('events'), list) else []
+            events = (old_events + [event])[-40:]
+            client.table('website_audit_jobs').update({
+                'progress': value, 'stage': stage, 'events': events,
+                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 600)),
+                'updated_at': stamp
+            }).eq('id', job_id).eq('workspace_id', workspace_id).execute()
+            row['events'] = events
+        progress(8, 'launching_browser')
+        report, pdf, screenshots = run_website_audit(row['target_url'], row.get('options') or {}, on_progress=progress)
         user_id = str(uuid.UUID(str(row["user_id"])))
         base = f"{workspace_id}/audits/{user_id}/{job_id}"
         storage = client.storage.from_("autonomiq-artifacts")
@@ -78,6 +83,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         client.table("website_audit_jobs").update({
             "status": "completed", "stage": "completed", "progress": 100,
+            "events": (row.get("events") or []) + [{"at": finished, "label": "PDF report generated", "detail": "Screenshots and findings have been saved to private storage.", "status": "done"}],
             "result": report, "report_path": report_path,
             "report_file_name": "autonomiq-website-audit.pdf",
             "finished_at": finished, "updated_at": finished,
@@ -93,6 +99,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             "stage": "failed" if terminal else "retry_wait",
             "progress": 100 if terminal else 0,
             "error": {"code": "WEBSITE_AUDIT_FAILED", "message": str(exc)[:700]},
+            "events": (row.get("events") or []) + [{"at": finished, "label": "Browser test error", "detail": str(exc)[:240], "status": "failed"}],
             "finished_at": finished if terminal else None,
             "next_attempt_at": None if terminal else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * attempts)),
             "lease_expires_at": None, "updated_at": finished
