@@ -9,12 +9,12 @@ This document separates deployed code from the larger n8n-like product target. A
 ## 1. Verified infrastructure
 
 - Supabase Project2 reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
-- 20 Edge Functions are now deployed as ACTIVE after the Telegram credential function was added.
+- 20 Edge Functions are deployed as ACTIVE, including OAuth, provider credential, scheduler, webhook and worker functions.
 - Core deployed functions include `workflow-worker` v71, `model-gateway` v28, `integration-oauth` v18, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
 - The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints. The Wait/Delay node now checkpoints and releases its lease, then resumes from the durable Postgres queue without keeping an Edge Function open. Safe transform operations include filter, split, merge, sort, unique, aggregate, templates, JSON parse/stringify and field mapping; arbitrary eval remains disabled. It now supports a workspace-isolated JSONB data store with bounded CRUD operations and RLS for direct authenticated access.
 - Tables exist for workspaces, workflows, workflow versions/runs/steps/jobs, triggers, credentials, integrations, agents, request plans, approvals, audit events and dead letters.
-- Supabase security advisor returned one warning: leaked-password protection disabled. Performance advisor reported 48 unused-index findings (informational; do not delete indexes without workload analysis). Health advisor returned no findings.
-- Vercel reported no runtime error clusters in the inspected 24-hour window at the previous audit. A new preview build of the AUTONOMIQ feature branch completed successfully on 2026-12-02; this did not promote production.
+- Supabase issue checks are complete. The only current warning is leaked-password protection disabled; it requires enabling in Supabase Auth settings. No health or performance issues were returned by the current issue check.
+- Vercel reported no runtime error clusters in the inspected 24-hour window at the previous audit. The feature branch commit was promoted to Vercel production on 2026-12-02. The production deployment is READY and `https://autonomiq-nu.vercel.app` returned HTTP 200.
 
 ## 2. Current workflow node registry
 
@@ -30,8 +30,8 @@ This document separates deployed code from the larger n8n-like product target. A
 | DOCX generation | Implemented, limited | Private artifact storage |
 | XLSX generation | Implemented, limited | ExcelJS executor; requires columns and rows; bounded row count; private artifact storage |
 | PPTX generation | Implemented, limited | PptxGenJS executor; 1–100 slide definitions; private artifact storage |
-| Generic HTTP request | Disabled | SSRF/egress allowlist controls are not in place |
-| Arbitrary code/script | Disabled | No isolated sandboxed execution environment |
+| Generic HTTP request | Disabled | A safe outbound egress proxy with DNS pinning, destination allowlists and redirect revalidation is still required; do not enable arbitrary URLs |
+| JavaScript code/script | Implemented with limits | QuickJS WASM isolation; 32 KB source cap, 250 ms execution deadline, 16 MB memory cap, 512 KB stack cap; no host fetch/Deno/process/env access |
 
 ## 3. Integration actions in the live worker allowlist
 
@@ -89,12 +89,12 @@ Google Drive/Calendar and Microsoft Outlook/Calendar/OneDrive actions are implem
 - Connect a Telegram bot token through `telegram-credentials` (workspace owner/admin only); the function verifies the token with Telegram and stores it in Supabase Vault. Then test a sendMessage action to a chat ID.
 - Configure Meta WhatsApp Business Cloud API app, phone-number ID, access token, webhook URL and verification secret. Do not use personal WhatsApp scraping.
 - Configure OAuth/API credentials and any required app review for each social, CRM, commerce, payment, Microsoft, Slack and developer provider.
-- Decide and provision a sandbox runtime before enabling arbitrary code nodes.
+- Provision a trusted outbound HTTP egress proxy before enabling arbitrary destination requests. The code node is now enabled only through the restricted QuickJS sandbox.
 - Select and provision a trusted Unicode font for PDF output; current renderer substitutes unsupported glyphs.
 
 These are real authorization/provider requirements, not missing prompts that can safely be bypassed by backend code.
 
-## 7. Render and preview deployment status\n\n- A Vercel preview build for `feature/autonomiq-render-worker-foundation` completed with Next.js compilation, type checking and generation of all 25 static pages. Existing lint and Supabase Edge Runtime warnings remain, and npm audit reported one high and one moderate advisory. Production was not promoted.\n- A Render Blueprint is present in the Render workspace, but its plan requires payment information for the private gateway and background worker services. No Render resources have been created.\n- The Render Redis queue is not yet connected to the live Supabase job-claim path; do not mark the Render worker operational until a durable producer/acknowledgement/retry bridge and end-to-end execution test are in place.\n\n## 8. Verification baseline
+## 7. Production deployment status\n\n- Production deployment is READY at `https://autonomiq-nu.vercel.app`; the root route returned HTTP 200.\n- Supabase Project2 functions are independently deployed and active; the workflow worker is v72 and OAuth readiness is v22.\n- No Render resources are part of the AUTONOMIQ production architecture.\n\n## 8. Verification baseline
 
 At audit time:
 - Workflow runs: 9 succeeded, 3 failed (historical snapshot; the three failures are classified and were not replayed).
@@ -104,7 +104,7 @@ At audit time:
 - Supabase security advisor: leaked-password protection disabled warning.
 - Supabase performance advisor: 48 unused-index findings; review with production query statistics before any index removal.
 
-The three failed historical runs must be individually classified before replay. In particular, a Gmail read-scope failure requires reconnecting the account; a workflow with no nodes is invalid and should not be replayed.
+Do not replay the three historical dead letters automatically. The Gmail workflow needs Google reauthorization before a deliberate retry; the empty workflow must be rebuilt with valid nodes first.
 
 ## 9. Completion definition
 
