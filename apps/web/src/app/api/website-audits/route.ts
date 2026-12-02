@@ -58,6 +58,7 @@ export async function POST(request: Request) {
     options,
   }).select("id,target_url,status,progress,stage,options,created_at").single();
   if (error || !data) {
+    if (error?.code === "P0001") return jsonError(error.message || "Website audit limit reached. Try again later.", 429);
     console.error("website audit insert failed", error?.code);
     return jsonError("Could not queue the website audit. Check workspace access and try again.", 500);
   }
