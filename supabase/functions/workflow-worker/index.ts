@@ -121,7 +121,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
  const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
  if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"],whatsapp:["whatsapp.send"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(ce||!cred)throw new Error("Active integration credential not found");
@@ -139,6 +139,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  const {data:raw,error:re}=await admin.rpc("read_vault_secret",{p_secret_id:cred.vault_secret_id});if(re||typeof raw!=="string")throw new Error("Integration credential could not be read");
  let token:any;try{token=JSON.parse(raw);}catch{token={access_token:raw};}
+ if(integration.provider==="telegram"&&(!token.bot_token||!scopes.includes("telegram_bot_api")))throw new Error("Telegram bot credential is invalid or missing the Telegram Bot API scope");
  if(token.expires_at&&new Date(token.expires_at).getTime()<Date.now()+60000){
   if(!token.refresh_token)throw new Error("Integration token expired; reconnect required");
   const {data:pc}=await admin.from("integration_provider_configs").select("client_id,client_secret_vault_id").eq("workspace_id",workspaceId).eq("provider",integration.provider).eq("enabled",true).maybeSingle();
@@ -292,7 +293,27 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    endpoint="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,size";method="POST";
    requestBody={__rawBody:body,__contentType:"multipart/related; boundary="+boundary};
   }
-  if(action==="calendar.create"){
+  if(action==="telegram.sendMessage"){
+  const chatId=String(payload.chatId??payload.chat_id??"").trim(),message=String(payload.text??"");
+  if(!chatId||!message||message.length>4096)throw new Error("Telegram sendMessage requires chatId and text (maximum 4096 characters)");
+  endpoint="https://api.telegram.org/bot"+token.bot_token+"/sendMessage";method="POST";
+  requestBody={chat_id:chatId,text:message,...(payload.parseMode?{parse_mode:String(payload.parseMode)}:{}),...(payload.replyToMessageId?{reply_to_message_id:Number(payload.replyToMessageId)}:{}),disable_web_page_preview:Boolean(payload.disableWebPagePreview)};
+ }
+ if(action==="telegram.sendPhoto"||action==="telegram.sendDocument"){
+  const chatId=String(payload.chatId??payload.chat_id??"").trim();
+  const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+  if(!chatId||!artifact)throw new Error("Telegram media send requires chatId and a generated artifact");
+  const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
+  if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Telegram media artifact is not owned by this workspace");
+  const downloaded=await admin.storage.from(bucket).download(path);if(downloaded.error||!downloaded.data)throw new Error("Could not read generated artifact for Telegram");
+  const bytes=new Uint8Array(await downloaded.data.arrayBuffer());if(bytes.length>20*1024*1024)throw new Error("Telegram media upload is limited to 20 MB");
+  const form=new FormData();form.set("chat_id",chatId);
+  const mime=String(artifact.mimeType||"application/octet-stream"),fileName=String(artifact.fileName||"autonomiq-file");
+  form.set(action==="telegram.sendPhoto"?"photo":"document",new Blob([bytes],{type:mime}),fileName);
+  if(payload.caption)form.set("caption",String(payload.caption).slice(0,1024));
+  endpoint="https://api.telegram.org/bot"+token.bot_token+"/"+(action==="telegram.sendPhoto"?"sendPhoto":"sendDocument");method="POST";requestBody=form;
+ }
+ if(action==="calendar.create"){
    const event=payload.event&&typeof payload.event==="object"?payload.event:payload;
    const summary=String(event.summary||"").trim(),start=event.start,end=event.end;
    if(!summary||!start||!end)throw new Error("Calendar event requires summary, start and end");
@@ -327,7 +348,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  let response:Response,result:any={};
  try{
   if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
-  else {const init:any={method,headers:{Authorization:"Bearer "+token.access_token,"Content-Type":requestBody?.__contentType||"application/json","Accept":"application/json","User-Agent":"AUTONOMIQ"},signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||JSON.stringify(requestBody);response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
+  else {const headers:any={"Accept":"application/json","User-Agent":"AUTONOMIQ"};if(integration.provider!=="telegram")headers.Authorization="Bearer "+token.access_token;if(!(requestBody instanceof FormData))headers["Content-Type"]=requestBody?.__contentType||"application/json";const init:any={method,headers,signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||((requestBody instanceof FormData)?requestBody:JSON.stringify(requestBody));response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
   if(action==="gmail.search"){
    const messages=Array.isArray(result.messages)?result.messages:[];
    if(payload.includeBody!==false){const enriched=[];for(const item of messages.slice(0,10)){const full=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(item.id)+"?format=full",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});const m=await full.json().catch(()=>({}));if(full.ok)enriched.push({id:m.id,threadId:m.threadId,from:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="from")?.value||"",subject:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="subject")?.value||"",snippet:m.snippet||"",body:extractText(m.payload).slice(0,8000)});}
@@ -339,11 +360,12 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   if(action==="calendar.list")workflowOutput={events:Array.isArray(result.items)?result.items:[],nextPageToken:result.nextPageToken??null};
   if(action==="drive.upload")workflowOutput={fileId:result.id??null,name:result.name??null,mimeType:result.mimeType??null,webViewLink:result.webViewLink??null,size:result.size??null};
   if(action==="calendar.create")workflowOutput={eventId:result.id??null,summary:result.summary??null,htmlLink:result.htmlLink??null,start:result.start??null,end:result.end??null};
+  if(integration.provider==="telegram")workflowOutput=result.result??result;
  }catch(error){
   if(execution)await admin.from("integration_execution_logs").update({status:"failed",error_code:"DELIVERY_STATUS_UNKNOWN",response_metadata:{provider:integration.provider,action,deliveryStatus:"unknown"},finished_at:new Date().toISOString()}).eq("id",execution.id);
   throw new Error(readOnlyAction?"Gmail read request failed: "+String(error instanceof Error?error.message:error).slice(0,180):"Provider request ended without a confirmed response. Delivery status is unknown; AUTONOMIQ will not resend automatically.");
  }
- if(!response.ok||(integration.provider==="slack"&&result.ok===false)){
+ if(!response.ok||(integration.provider==="slack"&&result.ok===false)||(integration.provider==="telegram"&&result.ok===false)){
   if(execution)await admin.from("integration_execution_logs").update({status:"failed",error_code:"PROVIDER_ACTION_FAILED",response_metadata:{provider:integration.provider,action,httpStatus:response.status,deliveryStatus:"not_confirmed"},finished_at:new Date().toISOString()}).eq("id",execution.id);
   throw new Error("Third-party action failed with HTTP "+response.status);
  }
