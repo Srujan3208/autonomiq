@@ -1279,7 +1279,7 @@ body{
 .connection-app-copy{flex:1;min-width:0}
 .connection-app-copy b{display:block;color:#e9edfb;font-size:11px}
 .connection-app-copy small{display:block;margin-top:4px;color:#8490aa;font-size:9px;text-transform:capitalize}
-.integration-disconnect{height:29px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;border:1px solid rgba(255,117,137,.22);border-radius:6px;background:rgba(255,97,123,.06);color:#ffacba;font-size:9px}
+.integration-disconnect{height:29px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;border:1px solid rgba(255,117,137,.22);border-radius:6px;background:rgba(255,97,123,.06);color:#ffacba;font-size:9px}.connection-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}.integration-delete{height:29px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;border:1px solid rgba(255,117,137,.34);border-radius:6px;background:rgba(255,97,123,.11);color:#ff8fa3;font-size:9px}.integration-delete:hover:not(:disabled){background:rgba(255,97,123,.2);border-color:rgba(255,117,137,.55)}.integration-disconnect:disabled,.integration-delete:disabled{opacity:.55;cursor:not-allowed}
 .integration-security-note{display:flex;align-items:flex-start;gap:11px;padding:14px 16px;border:1px solid rgba(53,254,228,.14);border-radius:9px;background:rgba(53,254,228,.035);color:var(--mint)}
 .integration-security-note>div{min-width:0}
 .integration-security-note b{display:block;color:#c8fff7;font-size:11px}
