@@ -48,7 +48,7 @@ These capabilities are not equivalent to a full connector marketplace. An action
 
 - The active document worker accepts all four formats, but document output has not yet passed a real end-to-end file-open test for every format in a connected production workflow.
 - The PDF renderer currently uses the built-in Helvetica font and substitutes unsupported Unicode characters. It is not suitable for Kannada or other non-Latin scripts until an embedded Unicode font pipeline is added.
-- Google Drive and Google Calendar actions are not currently in the workflow integration allowlist.
+- Google Drive and Google Calendar actions are registered, but the connected Google grant still needs Drive and Calendar consent.
 - Telegram, Discord, SMS, Outlook inbox read, CRM, social publishing, e-commerce, finance, education, healthcare, travel and government-specific connectors are not yet verified as executable.
 - The JavaScript code node is enabled through QuickJS WASM isolation with a 250 ms execution deadline, 16 MB memory cap, 512 KB stack cap and no host network/Deno/environment APIs. Generic HTTP remains disabled until an outbound proxy provides DNS-pinned destination allowlisting and redirect revalidation.
 - The legacy `database` node alias is a JSON mapper, not an arbitrary database connector.
