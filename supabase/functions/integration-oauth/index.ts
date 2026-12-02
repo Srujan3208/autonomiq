@@ -30,7 +30,7 @@ Deno.serve(async(req)=>{
   if(!tokenRes.ok||td.error||!td.access_token)return callbackResult("token_exchange_failed",st.provider);
   let identity:any={};const ir=await fetch(p.userinfo,{headers:{Authorization:"Bearer "+td.access_token,"Accept":"application/json","User-Agent":"AUTONOMIQ"}});identity=await ir.json().catch(()=>({}));if(!ir.ok||(st.provider==="slack"&&!identity.ok))return callbackResult("profile_verification_failed",st.provider);
   const account=String(identity.id??identity.user_id??identity.sub??identity.team?.id??identity.team_id??identity.login??identity.mail??"unknown");
-  let {data:integration}=await admin.from("integrations").select("id").eq("workspace_id",st.workspace_id).eq("provider",st.provider).eq("external_account_id",account).maybeSingle();
+  let {data:integration}=await admin.from("integrations").select("id").eq("workspace_id",st.workspace_id).eq("provider",st.provider).eq("external_account_id",account).eq("connected_by",st.created_by).maybeSingle();
   if(!integration){const ins=await admin.from("integrations").insert({workspace_id:st.workspace_id,provider:st.provider,display_name:String(identity.name??identity.login??identity.email??identity.user?.name??identity.team?.name??st.provider).slice(0,120),external_account_id:account,status:"connected",scopes:cfg.scopes,connected_by:st.created_by,connected_at:new Date().toISOString()}).select("id").single();integration=ins.data;if(ins.error||!integration)return callbackResult("integration_record_failed",st.provider);}
   const expires=new Date(Date.now()+Math.max(60,Number(td.expires_in??3600))*1000).toISOString();
   const grantedScopes=typeof td.scope==="string"?td.scope.split(/\s+/).filter(Boolean):[];
@@ -49,6 +49,30 @@ Deno.serve(async(req)=>{
   const {error}=await admin.rpc("store_oauth_provider_config",{p_workspace_id:wid,p_provider:p,p_client_id:clientId,p_client_secret:secret,p_redirect_uri:redirect,p_scopes:scopes,p_actor:user.id});if(error)return json({error:"Vault credential storage failed"},500);
   return json({ok:true,provider:p,configured:true,clientSecretStored:true});
  }
+ if(action==="set-sharing"&&req.method==="POST"){
+  const sharingScope=String(body.sharingScope??"");
+  if(!["private","workspace"].includes(sharingScope))return json({error:"sharingScope must be private or workspace"},400);
+  const integrationId=String(body.integrationId??"");
+  const modelProviderId=String(body.modelProviderId??"");
+  if(Boolean(integrationId)===Boolean(modelProviderId))return json({error:"Provide exactly one integrationId or modelProviderId"},400);
+  let updated=false;
+  if(integrationId){
+   const {data:credential,error}=await admin.from("integration_credentials").select("id,integration_id,owner_user_id,sharing_scope").eq("integration_id",integrationId).eq("workspace_id",wid).eq("owner_user_id",user.id).is("revoked_at",null).maybeSingle();
+   if(error||!credential)return json({error:"Credential not found or you are not its owner"},404);
+   const {error:updateError}=await admin.from("integration_credentials").update({sharing_scope:sharingScope,updated_at:new Date().toISOString()}).eq("id",credential.id).eq("workspace_id",wid).eq("owner_user_id",user.id);
+   if(updateError)return json({error:"Credential sharing could not be updated"},500);
+   await admin.from("audit_events").insert({workspace_id:wid,actor_id:user.id,action:"integration.credential.sharing_changed",resource_type:"integration_credential",resource_id:credential.id,outcome:"success",metadata:{sharingScope}});
+   updated=true;
+  }else{
+   const {data:provider,error}=await admin.from("model_providers").select("id,owner_user_id,sharing_scope").eq("id",modelProviderId).eq("workspace_id",wid).eq("owner_user_id",user.id).maybeSingle();
+   if(error||!provider)return json({error:"Model provider credential not found or you are not its owner"},404);
+   const {error:updateError}=await admin.from("model_providers").update({sharing_scope:sharingScope,updated_at:new Date().toISOString()}).eq("id",modelProviderId).eq("workspace_id",wid).eq("owner_user_id",user.id);
+   if(updateError)return json({error:"Model provider sharing could not be updated"},500);
+   await admin.from("audit_events").insert({workspace_id:wid,actor_id:user.id,action:"model_provider.credential.sharing_changed",resource_type:"model_provider",resource_id:modelProviderId,outcome:"success",metadata:{sharingScope}});
+   updated=true;
+  }
+  return json({ok:updated,sharingScope,credentialValueReturned:false});
+ }
  if(action==="start-oauth"&&req.method==="POST"){
   const p=String(body.provider??"").toLowerCase();if(!providers[p])return json({error:"Unsupported provider"},400);const cfg=await config(wid,p);if(!cfg)return json({error:"Configure this provider's OAuth client credentials first"},409);
   const callback=String(body.callbackUrl??"");let callbackUrl:URL;try{callbackUrl=new URL(callback);}catch{return json({error:"Callback URL is invalid"},400);}if(callbackUrl.protocol!=="https:"||!ALLOWED_APP_ORIGINS.has(callbackUrl.origin)||callbackUrl.pathname!=="/integrations")return json({error:"Callback must use an approved AUTONOMIQ integrations URL"},400);
@@ -58,8 +82,8 @@ Deno.serve(async(req)=>{
   return json({ok:true,provider:p,authorizationUrl:a.toString(),expiresInSeconds:600});
  }
  if(action==="disconnect"&&req.method==="POST"){
-  const id=String(body.integrationId??"");const {data:row}=await admin.from("integrations").select("id,provider").eq("id",id).eq("workspace_id",wid).maybeSingle();if(!row)return json({error:"Integration not found"},404);
-  const {data:creds}=await admin.from("integration_credentials").select("id,vault_secret_id").eq("integration_id",id).is("revoked_at",null);
+  const id=String(body.integrationId??"");const {data:row}=await admin.from("integrations").select("id,provider,connected_by").eq("id",id).eq("workspace_id",wid).eq("connected_by",user.id).maybeSingle();if(!row)return json({error:"Integration not found"},404);
+  const {data:creds}=await admin.from("integration_credentials").select("id,vault_secret_id").eq("integration_id",id).eq("workspace_id",wid).eq("owner_user_id",user.id).is("revoked_at",null);
   let remoteRevocation="unsupported";
   if(creds?.length){const {data:stored}=await admin.rpc("read_vault_secret",{p_secret_id:creds[0].vault_secret_id});let tok:any={};try{tok=JSON.parse(String(stored??"{}"));}catch{} try{if(row.provider==="google"){const rr=await fetch("https://oauth2.googleapis.com/revoke",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({token:tok.refresh_token??tok.access_token})});remoteRevocation=rr.ok?"revoked":"failed";}else if(row.provider==="slack"){const rr=await fetch("https://slack.com/api/auth.revoke",{method:"POST",headers:{Authorization:"Bearer "+tok.access_token,"Content-Type":"application/x-www-form-urlencoded"},body:""});const rd=await rr.json().catch(()=>({}));remoteRevocation=rr.ok&&rd.ok?"revoked":"failed";}else if(row.provider==="github"){const cfg=await config(wid,"github");if(cfg){const basic=btoa(cfg.client_id+":"+cfg.client_secret);const rr=await fetch("https://api.github.com/applications/"+encodeURIComponent(cfg.client_id)+"/token",{method:"DELETE",headers:{Authorization:"Basic "+basic,"Accept":"application/vnd.github+json","Content-Type":"application/json","X-GitHub-Api-Version":"2022-11-28"},body:JSON.stringify({access_token:tok.access_token})});remoteRevocation=rr.ok?"revoked":"failed";}}}catch{remoteRevocation="failed";}}
   for(const credential of (creds??[])){await admin.rpc("revoke_integration_credential",{p_credential_id:credential.id});}
@@ -117,15 +141,16 @@ Deno.serve(async(req)=>{
  }
 
  if(action==="readiness"&&req.method==="GET"){
-  const [{data:configs,error:configError},{data:integrations,error:integrationError}] = await Promise.all([
+  const [{data:configs,error:configError},{data:credentials,error:credentialError}] = await Promise.all([
    admin.from("integration_provider_configs").select("provider,enabled").eq("workspace_id",wid),
-   admin.from("integrations").select("id,provider,status,scopes,connected_at").eq("workspace_id",wid).order("created_at",{ascending:false})
+   admin.from("integration_credentials").select("integration_id,scopes,revoked_at,owner_user_id,sharing_scope").eq("workspace_id",wid).is("revoked_at",null).or(`owner_user_id.eq.${user.id},sharing_scope.eq.workspace`)
   ]);
-  if(configError||integrationError)return json({error:"Integration readiness could not be loaded"},500);
-  const activeIds=(integrations??[]).filter((x:any)=>x.status==="connected").map((x:any)=>x.id);
-  const {data:credentials,error:credentialError}=activeIds.length
-   ? await admin.from("integration_credentials").select("integration_id,scopes,revoked_at").eq("workspace_id",wid).in("integration_id",activeIds).is("revoked_at",null)
+  if(configError||credentialError)return json({error:"Integration readiness could not be loaded"},500);
+  const activeIds=(credentials??[]).map((x:any)=>x.integration_id);
+  const {data:integrations,error:integrationError}=activeIds.length
+   ? await admin.from("integrations").select("id,provider,status,scopes,connected_at").eq("workspace_id",wid).in("id",activeIds).order("created_at",{ascending:false})
    : {data:[],error:null};
+  if(integrationError)return json({error:"Integration readiness could not be loaded"},500);
   if(credentialError)return json({error:"Integration credentials could not be checked"},500);
   const required:any={
    google:["https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive.metadata.readonly","https://www.googleapis.com/auth/calendar.events"],
@@ -146,6 +171,6 @@ Deno.serve(async(req)=>{
   });
   return json({providers:providersState,summary:{total:providersState.length,configured:providersState.filter(x=>x.configured).length,connected:providersState.filter(x=>x.connected).length,ready:providersState.filter(x=>x.ready).length}});
  }
- if(action==="list"&&req.method==="GET"){const {data,error}=await session.client.from("integrations").select("id,provider,display_name,status,external_account_id,scopes,connected_at,last_error,created_at").eq("workspace_id",wid).order("created_at",{ascending:false});if(error)return json({error:"Unable to list integrations"},500);return json({integrations:data});}
+ if(action==="list"&&req.method==="GET"){const {data:visibleCreds,error:visibleError}=await session.client.from("integration_credentials").select("integration_id").eq("workspace_id",wid).is("revoked_at",null);if(visibleError)return json({error:"Unable to list integrations"},500);const visibleIds=[...new Set((visibleCreds??[]).map((x:any)=>x.integration_id))];const {data,error}=visibleIds.length?await session.client.from("integrations").select("id,provider,display_name,status,external_account_id,scopes,connected_at,last_error,created_at").eq("workspace_id",wid).in("id",visibleIds).order("created_at",{ascending:false}):{data:[],error:null};if(error)return json({error:"Unable to list integrations"},500);return json({integrations:data});}
  return json({error:"Unsupported action"},404);
 });
