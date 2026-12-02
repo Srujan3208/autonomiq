@@ -291,7 +291,6 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     page_errors: list[str] = []
     failed_requests: list[str] = []
     http_errors: list[dict] = []
-    response_headers: dict = {}
     seen: set[str] = set()
     queue = [target]
     origin = (urlparse(target).scheme, urlparse(target).hostname, urlparse(target).port)
@@ -411,7 +410,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     passed = max(0, len(pages) * 5 + (4 if mobile.get("error") is None and not mobile.get("skipped") else 0) - len(findings))
     report = {
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-        "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k != "links"} for p in pages],
+        "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
         "mobile": mobile, "findings": findings,
         "summaryCounts": {"passed": passed, "findings": len(findings), "critical": counts["critical"],
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
