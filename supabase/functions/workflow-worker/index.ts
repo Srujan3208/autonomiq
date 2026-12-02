@@ -5,6 +5,7 @@ import ExcelJS from "npm:exceljs@4.4.0";
 import PptxGenJS from "npm:pptxgenjs@3.12.0";
 import { Document, Paragraph, TextRun, HeadingLevel, Packer } from "npm:docx@9.5.1";
 import { resolveNode, validateNodes, evalCondition, applyMapping } from "./node-registry.ts";
+import { getQuickJS } from "npm:quickjs-emscripten@0.32.0";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -555,12 +556,36 @@ async function runDatabaseNode(node:GraphNode,input:any,workspaceId:string,reque
  return {deleted:data||[],count:(data||[]).length,collection};
 }
 
+
+async function runIsolatedCode(node: GraphNode, input: any) {
+  const cfg = node.data?.config || {};
+  const source = String(cfg.code ?? cfg.source ?? "").trim();
+  if (!source || source.length > 32768) throw new Error("Code node requires source code up to 32 KB");
+  const inputJson = JSON.stringify(input ?? null);
+  const nl = String.fromCharCode(10);
+  const wrapped = "(function(input){" + nl + '"use strict";' + nl + source + nl + "})(JSON.parse(" + JSON.stringify(inputJson) + "))";
+  const QuickJS = await getQuickJS();
+  const deadline = Date.now() + 250;
+  try {
+    return QuickJS.evalCode(wrapped, {
+      memoryLimitBytes: 16 * 1024 * 1024,
+      maxStackSizeBytes: 512 * 1024,
+      shouldInterrupt: () => Date.now() > deadline
+    }) ?? null;
+  } catch (error) {
+    const message = String(error instanceof Error ? error.message : error).slice(0, 180);
+    if (/interrupted/i.test(message)) throw new Error("Code node exceeded its 250 ms execution limit");
+    throw new Error("Isolated code execution failed: " + message);
+  }
+}
+
 async function executeNode(node: GraphNode, input: any, workspaceId: string, runId: string, requestedBy?: string | null, requestPlanId?: string | null) {
   // Strict registry: unknown/disabled types throw. Nothing silently passes through.
   const resolved = resolveNode(node);
   if (!resolved.ok) throw new Error(resolved.reason);
   const cfg = node.data?.config || {};
   switch (resolved.kind) {
+    case "code": return await runIsolatedCode(node, input);
     case "agent": return await runAgent(node, input, workspaceId, requestedBy, requestPlanId);
     case "integration": return await runIntegration(node,input,workspaceId,runId,requestedBy,requestPlanId);
     case "document": return await generateDocument(node,input,workspaceId);
