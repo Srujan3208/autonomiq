@@ -6,7 +6,7 @@ create table if not exists public.workflow_data_records (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces(id) on delete cascade,
   collection text not null check (collection ~ '^[a-z][a-z0-9_-]{0,62}$'),
-  data jsonb not null check (jsonb_typeof(data)='object'),
+  data jsonb not null check (jsonb_typeof(data)='object') check (pg_column_size(data)<=65536),
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -27,7 +27,7 @@ create policy workflow_data_records_read_members on public.workflow_data_records
 drop policy if exists workflow_data_records_insert_editors on public.workflow_data_records;
 create policy workflow_data_records_insert_editors on public.workflow_data_records
   for insert to authenticated
-  with check (private.has_workspace_role(workspace_id,array['owner','admin','editor']::public.workspace_role[]));
+  with check (private.has_workspace_role(workspace_id,array['owner','admin','editor']::public.workspace_role[]) and (created_by is null or created_by=auth.uid()));
 
 drop policy if exists workflow_data_records_update_editors on public.workflow_data_records;
 create policy workflow_data_records_update_editors on public.workflow_data_records
@@ -41,6 +41,22 @@ create policy workflow_data_records_delete_admins on public.workflow_data_record
   using (private.has_workspace_role(workspace_id,array['owner','admin']::public.workspace_role[]));
 
 grant select,insert,update,delete on public.workflow_data_records to authenticated;
+
+create or replace function private.set_workflow_data_record_updated_at()
+returns trigger
+language plpgsql
+set search_path=''
+as $function$
+begin
+  new.updated_at:=now();
+  return new;
+end
+$function$;
+
+drop trigger if exists workflow_data_records_updated_at on public.workflow_data_records;
+create trigger workflow_data_records_updated_at
+before update on public.workflow_data_records
+for each row execute function private.set_workflow_data_record_updated_at();
 
 update public.node_definitions
 set config_schema='{
