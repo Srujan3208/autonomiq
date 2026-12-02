@@ -248,7 +248,6 @@ def _make_pdf(report: dict) -> bytes:
         ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#e9e3f2")),
         ("GRID", (0,0), (-1,-1), .3, colors.HexColor("#d8d1e2")),
         ("FONTSIZE", (0,0), (-1,-1), 7), ("VALIGN", (0,0), (-1,-1), "TOP"),
-        ("WORDWRAP", (0,0), (-1,-1), "CJK"),
     ]))
     story += [perf, Paragraph("Findings and recommended corrections", styles["AuditH"])]
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -402,7 +401,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         counts[f["severity"]] += 1
     penalties = {"critical": 24, "high": 12, "medium": 5, "low": 2}
     score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items())))
-    passed = max(0, len(pages) * 5 + (4 if mobile.get("error") is None else 0) - len(findings))
+    passed = max(0, len(pages) * 5 + (4 if mobile.get("error") is None and not mobile.get("skipped") else 0) - len(findings))
     report = {
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k != "links"} for p in pages],
