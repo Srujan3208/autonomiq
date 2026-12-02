@@ -10,7 +10,7 @@ This document separates deployed code from the larger n8n-like product target. A
 
 - Supabase Project2 reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
 - 20 Edge Functions are deployed as ACTIVE, including OAuth, provider credential, scheduler, webhook and worker functions.
-- Core deployed functions include `workflow-worker` v71, `model-gateway` v28, `integration-oauth` v18, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
+- Core deployed functions include `workflow-worker` v73, `model-gateway` v29, `integration-oauth` v26, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
 - The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints. The Wait/Delay node now checkpoints and releases its lease, then resumes from the durable Postgres queue without keeping an Edge Function open. Safe transform operations include filter, split, merge, sort, unique, aggregate, templates, JSON parse/stringify and field mapping; arbitrary eval remains disabled. It now supports a workspace-isolated JSONB data store with bounded CRUD operations and RLS for direct authenticated access.
 - Tables exist for workspaces, workflows, workflow versions/runs/steps/jobs, triggers, credentials, integrations, agents, request plans, approvals, audit events and dead letters.
 - Supabase issue checks are complete. The only current warning is leaked-password protection disabled; it requires enabling in Supabase Auth settings. No health or performance issues were returned by the current issue check.
@@ -104,7 +104,7 @@ At audit time:
 - Supabase security advisor: leaked-password protection disabled warning.
 - Supabase performance advisor: 48 unused-index findings; review with production query statistics before any index removal.
 
-Do not replay the three historical dead letters automatically. The Gmail workflow needs Google reauthorization before a deliberate retry; the empty workflow must be rebuilt with valid nodes first.
+Do not replay the three historical dead letters automatically. The retry RPC now validates the immutable workflow version and checks the original run actor's credential ownership/sharing and required provider scopes before queueing a retry. The empty workflow is rejected until repaired; the AI-generated Gmail workflow's earlier requestPlanId failure is fixed in the worker, but Gmail read consent is still missing.
 
 ## 11. Completion definition
 
