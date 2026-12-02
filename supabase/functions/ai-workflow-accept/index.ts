@@ -63,8 +63,17 @@ Deno.serve(async(req)=>{
   const {error:planStateError}=await admin.rpc("set_ai_request_plan_state",{p_plan_id:planId,p_state:state,p_approval_state:approval});
   if(planStateError)return json({error:"Workflow was saved, but its request-plan state could not be updated.",code:"REQUEST_PLAN_STATE_UPDATE_FAILED",workflowId:workflow.id},500);
  }
- await admin.from("ai_builder_drafts").update({status:"accepted",updated_at:new Date().toISOString()}).eq("id",draftId).eq("workspace_id",workspaceId);
  let activation:any=null;
+ if(planId&&requestPlan){
+  const requestPlanData={...(requestPlan.request_plan??{}),workflowId:workflow.id};
+  const {error:planUpdateError}=await admin.from("ai_request_plans").update({request_plan:requestPlanData,updated_at:new Date().toISOString()}).eq("id",planId).eq("workspace_id",workspaceId).eq("user_id",user.id);
+  if(planUpdateError)return json({error:"Workflow was saved, but its request plan could not be linked.",code:"REQUEST_PLAN_LINK_FAILED",workflowId:workflow.id},500);
+  const approval=b.activate===true?"approved":requestPlan.risk_level==="external_write"?"pending":"not_required";
+  const state=b.activate===true?"queued":"ready";
+  const {error:planStateError}=await admin.rpc("set_ai_request_plan_state",{p_plan_id:planId,p_state:state,p_approval_state:approval});
+  if(planStateError)return json({error:"Workflow was saved, but its request-plan state could not be updated.",code:"REQUEST_PLAN_STATE_UPDATE_FAILED",workflowId:workflow.id},500);
+ }
+ await admin.from("ai_builder_drafts").update({status:"accepted",updated_at:new Date().toISOString()}).eq("id",draftId).eq("workspace_id",workspaceId);
  if(b.activate===true){
   const {data:published,error:publishError}=await client.rpc("activate_workflow_with_triggers",{p_workflow_id:workflow.id,p_change_note:"AI Builder user-approved activation"});
   if(publishError||!published){
