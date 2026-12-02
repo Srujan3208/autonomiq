@@ -30,7 +30,7 @@ This document separates deployed code from the larger n8n-like product target. A
 | DOCX generation | Implemented, limited | Private artifact storage |
 | XLSX generation | Implemented, limited | ExcelJS executor; requires columns and rows; bounded row count; private artifact storage |
 | PPTX generation | Implemented, limited | PptxGenJS executor; 1–100 slide definitions; private artifact storage |
-| Generic HTTP request | Disabled | A safe outbound egress proxy with DNS pinning, destination allowlists and redirect revalidation is still required; do not enable arbitrary URLs |
+| Generic HTTP request | Disabled | A separate Node.js outbound proxy with DNS-pinned HTTPS connections, exact destination allowlists and redirect revalidation must be deployed and tested before enabling arbitrary URLs |
 | JavaScript code/script | Implemented with limits | QuickJS WASM isolation; 32 KB source cap, 250 ms execution deadline, 16 MB memory cap, 512 KB stack cap; no host fetch/Deno/process/env access |
 
 ## 4. Integration actions in the live worker allowlist
