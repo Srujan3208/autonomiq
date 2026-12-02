@@ -120,12 +120,14 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
 }
 async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:string,requestedBy?:string|null,requestPlanId?:string|null){
  const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
- const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
+ const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status,connected_by").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
  if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
  const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
- const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
+ const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes,owner_user_id,sharing_scope").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).or(requestedBy?`owner_user_id.eq.${requestedBy},sharing_scope.eq.workspace`:"sharing_scope.eq.workspace").order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(ce||!cred)throw new Error("Active integration credential not found");
+ if(cred.sharing_scope!=="workspace"&&(!requestedBy||cred.owner_user_id!==requestedBy))throw new Error("This integration credential is private to another user");
+ if(cred.owner_user_id&&integration.connected_by&&cred.owner_user_id!==integration.connected_by)throw new Error("Integration credential owner mismatch");
  const scopes=Array.isArray(cred.scopes)?cred.scopes.map(String):[];
  const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
  const driveFile="https://www.googleapis.com/auth/drive.file",driveMetadata="https://www.googleapis.com/auth/drive.metadata.readonly",calendarEvents="https://www.googleapis.com/auth/calendar.events";
@@ -163,7 +165,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const rr=await fetch(urls[integration.provider],{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},body:form,signal:AbortSignal.timeout(15000)});const td=await rr.json().catch(()=>({}));
   if(!rr.ok||td.error||!td.access_token)throw new Error("OAuth refresh failed; reconnect integration");
   token={access_token:td.access_token,refresh_token:td.refresh_token??token.refresh_token,token_type:td.token_type??"Bearer",expires_at:new Date(Date.now()+Math.max(60,Number(td.expires_in??3600))*1000).toISOString()};
-  const saved=await admin.rpc("store_oauth_access_credential",{p_integration_id:integrationId,p_access_token:token.access_token,p_refresh_token:token.refresh_token,p_token_type:token.token_type,p_expires_at:token.expires_at,p_scopes:cred.scopes,p_actor:requestedBy??null});if(saved.error)throw new Error("Could not persist refreshed integration token");
+  const saved=await admin.rpc("store_oauth_access_credential",{p_integration_id:integrationId,p_access_token:token.access_token,p_refresh_token:token.refresh_token,p_token_type:token.token_type,p_expires_at:token.expires_at,p_scopes:cred.scopes,p_actor:cred.owner_user_id??integration.connected_by});if(saved.error)throw new Error("Could not persist refreshed integration token");
  }
  const incoming=input&&typeof input==="object"?input:{};
   const workflowOutputs=incoming.__workflowOutputs&&typeof incoming.__workflowOutputs==="object"?incoming.__workflowOutputs:{};
