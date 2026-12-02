@@ -112,6 +112,14 @@ export function validateNodes(nodes: RegistryNode[]): void {
         (typeof cfg.mapping !== "object" || cfg.mapping === null || Array.isArray(cfg.mapping))) {
       issues.push(`Node "${id}" (${r.kind}) mapping must be an object`);
     }
+    if(r.kind==="transform"&&cfg.operation!==undefined){
+      const operation=String(cfg.operation).toLowerCase();
+      if(!["map","filter","split","merge","sort","unique","aggregate","template","parse_json","stringify_json"].includes(operation))issues.push(`Node "${id}" transform operation is unsupported`);
+      if(["filter","sort","unique","aggregate"].includes(operation)&&!String(cfg.path||""))issues.push(`Node "${id}" transform ${operation} requires a path`);
+      if(operation==="filter"&&!(CONDITION_OPERATORS as readonly string[]).includes(String(cfg.operator||"equals")))issues.push(`Node "${id}" filter operator is unsupported`);
+      if(operation==="aggregate"&&!["count","sum","avg","min","max","groupBy"].includes(String(cfg.aggregate||"count")))issues.push(`Node "${id}" aggregate operation is unsupported`);
+      if(operation==="template"&&typeof cfg.template!=="string")issues.push(`Node "${id}" template transform requires a template string`);
+    }
     if(r.kind==="wait"){
       const seconds=Number(cfg.seconds);
       if(!Number.isInteger(seconds)||seconds<1||seconds>2592000)issues.push(`Node "${id}" wait seconds must be an integer between 1 and 2592000`);
@@ -144,10 +152,92 @@ export function evalCondition(cfg: Record<string, any>, input: any): boolean {
 }
 
 export function applyMapping(cfg: Record<string, any>, input: any): any {
-  const mapping = cfg.mapping && typeof cfg.mapping === "object" ? cfg.mapping : {};
-  const output: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(mapping)) {
-    output[key] = typeof value === "string" && value.startsWith("$.") ? getPath(input, value.slice(2)) : value;
+  const operation=String(cfg.operation||"map").toLowerCase();
+  if(operation==="map"){
+    const mapping=cfg.mapping&&typeof cfg.mapping==="object"?cfg.mapping:{};
+    const output:Record<string,unknown>={};
+    for(const [key,value] of Object.entries(mapping)){
+      output[key]=typeof value==="string"&&value.startsWith("$.")?getPath(input,value.slice(2)):value;
+    }
+    return Object.keys(output).length?output:input;
   }
-  return Object.keys(output).length ? output : input;
+  if(operation==="filter"){
+    if(!Array.isArray(input))throw new Error("Filter transform requires an array input");
+    const path=String(cfg.path||"value"),operator=String(cfg.operator||"equals");
+    if(!(CONDITION_OPERATORS as readonly string[]).includes(operator))throw new Error("Filter transform operator is unsupported");
+    return input.filter(item=>evalCondition({path,operator,value:cfg.value},item)).slice(0,10000);
+  }
+  if(operation==="split"){
+    const source=cfg.path?getPath(input,String(cfg.path)):input;
+    if(Array.isArray(source))return source.slice(0,10000);
+    if(typeof source==="string"){
+      const delimiter=String(cfg.delimiter??"\\n");
+      if(!delimiter)throw new Error("Split transform delimiter cannot be empty");
+      return source.split(delimiter).slice(0,10000);
+    }
+    throw new Error("Split transform requires an array or string input");
+  }
+  if(operation==="merge"){
+    const values=Array.isArray(input)?input:(input&&typeof input==="object"?Object.values(input):[input]);
+    const mode=String(cfg.mode||"object");
+    if(mode==="array")return values;
+    const merged:Record<string,any>={};
+    for(const value of values){
+      if(value&&typeof value==="object"&&!Array.isArray(value))Object.assign(merged,value);
+      else if(cfg.wrapScalars===true)merged["value_"+Object.keys(merged).length]=value;
+    }
+    return merged;
+  }
+  if(operation==="sort"){
+    if(!Array.isArray(input))throw new Error("Sort transform requires an array input");
+    const path=String(cfg.path||"value"),direction=String(cfg.direction||"asc")==="desc"?-1:1;
+    return [...input].sort((a,b)=>{
+      const av=getPath(a,path),bv=getPath(b,path);
+      if(av===bv)return 0;
+      if(av==null)return -1*direction;if(bv==null)return 1*direction;
+      if(typeof av==="number"&&typeof bv==="number")return (av-bv)*direction;
+      return String(av).localeCompare(String(bv),undefined,{numeric:true,sensitivity:"base"})*direction;
+    }).slice(0,10000);
+  }
+  if(operation==="unique"){
+    if(!Array.isArray(input))throw new Error("Unique transform requires an array input");
+    const path=String(cfg.path||"");
+    const seen=new Set<string>(),out:any[]=[];
+    for(const item of input){
+      const value=path?getPath(item,path):item;
+      const key=JSON.stringify(value)??String(value);
+      if(!seen.has(key)){seen.add(key);out.push(item);}
+      if(out.length>=10000)break;
+    }
+    return out;
+  }
+  if(operation==="aggregate"){
+    if(!Array.isArray(input))throw new Error("Aggregate transform requires an array input");
+    const aggregate=String(cfg.aggregate||"count"),path=String(cfg.path||"value");
+    if(aggregate==="count")return {count:input.length};
+    if(aggregate==="groupBy"){
+      const groups:Record<string,any[]>={};
+      for(const item of input){const key=String(getPath(item,path)??"null");(groups[key]??=[]).push(item);}
+      return groups;
+    }
+    const values=input.map(item=>Number(getPath(item,path))).filter(Number.isFinite);
+    if(!values.length)return {value:null,count:0};
+    if(aggregate==="sum")return {value:values.reduce((a,b)=>a+b,0),count:values.length};
+    if(aggregate==="avg")return {value:values.reduce((a,b)=>a+b,0)/values.length,count:values.length};
+    if(aggregate==="min")return {value:Math.min(...values),count:values.length};
+    if(aggregate==="max")return {value:Math.max(...values),count:values.length};
+    throw new Error("Aggregate operation must be count, sum, avg, min, max or groupBy");
+  }
+  if(operation==="template"){
+    const template=String(cfg.template??"");
+    if(template.length>50000)throw new Error("Template transform is limited to 50 KB");
+    return template.replace(/\\{\\{\\s*([A-Za-z0-9_.-]+)\\s*\\}\\}/g,(_match,path)=>{const value=getPath(input,path);return value==null?"":typeof value==="string"?value:JSON.stringify(value);});
+  }
+  if(operation==="parse_json"){
+    const source=cfg.path?getPath(input,String(cfg.path)):input;
+    if(typeof source!=="string"||source.length>1000000)throw new Error("Parse JSON transform requires a string up to 1 MB");
+    return JSON.parse(source);
+  }
+  if(operation==="stringify_json")return JSON.stringify(input,null,Number(cfg.indent??2));
+  throw new Error("Unsupported transform operation: "+operation);
 }
