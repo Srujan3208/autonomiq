@@ -2,7 +2,7 @@
 // Rule: a node either resolves to a known, enabled kind or the run fails with a clear
 // error BEFORE any node executes. Nothing silently passes through.
 
-export type NodeKind = "trigger" | "condition" | "transform" | "database" | "agent" | "integration" | "document" | "wait";
+export type NodeKind = "trigger" | "condition" | "transform" | "database" | "agent" | "integration" | "document" | "wait" | "code";
 
 export type RegistryNode = {
   id: string | number;
@@ -17,12 +17,12 @@ const KIND_ALIASES: Record<string, NodeKind> = {
   transform: "transform", set: "transform", mapping: "transform",
   database: "database",
   agent: "agent", ai: "agent", ai_agent: "agent", "ai-agent": "agent",
-  integration: "integration", document: "document", "document.generate": "document",
+  integration: "integration", document: "document", "document.generate": "document", code: "code", script: "code",
   wait: "wait", delay: "wait",
 };
 
 // Recognised but deliberately disabled until allowlists / sandboxing exist.
-const DISABLED_ALIASES = new Set(["http", "http_request", "code", "script"]);
+const DISABLED_ALIASES = new Set(["http", "http_request"]);
 
 export const CONDITION_OPERATORS = ["equals", "not_equals", "contains", "greater_than", "less_than"] as const;
 
@@ -92,6 +92,10 @@ export function validateNodes(nodes: RegistryNode[]): void {
       const allowed = ["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","chat.postMessage","issues.create","mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload","whatsapp.send","telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument","discord.sendMessage","twilio.sendSms"];
       if (!cfg.integrationId) issues.push(`Node "${id}" (integration) requires integrationId`);
       if (!allowed.includes(action)) issues.push(`Node "${id}" (integration) action is not allowlisted`);
+    }
+    if (r.kind === "code") {
+      const source = cfg.code ?? cfg.source;
+      if (typeof source !== "string" || !source.trim() || source.length > 32768) issues.push(`Node "${id}" (code) requires source code up to 32 KB`);
     }
     if (r.kind === "agent" && !(node.data?.agentId || cfg.agentId || (typeof cfg.systemPrompt === "string" && cfg.systemPrompt.trim()))) {
       issues.push(`Node "${id}" (agent) requires an active agent or a built-in systemPrompt`);
