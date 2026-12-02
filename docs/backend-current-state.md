@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-02  
 **Target:** Supabase Project2 `bfcqbiewvpngscjybosp` (Mumbai, `ap-south-1`)  
-**Repository branch inspected:** `feature/autonomiq-ai-builder-frontend`
+**Repository branch inspected:** `feature/autonomiq-render-worker-foundation`
 
 This document separates deployed code from the larger n8n-like product target. A connector is not considered done merely because a node appears in the UI or a database row exists.
 
@@ -10,11 +10,11 @@ This document separates deployed code from the larger n8n-like product target. A
 
 - Supabase Project2 reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
 - 17 Edge Functions were listed as ACTIVE at audit time.
-- Core deployed functions include `workflow-worker` v53, `model-gateway` v28, `integration-oauth` v14, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
+- Core deployed functions include `workflow-worker` v56, `model-gateway` v28, `integration-oauth` v14, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
 - The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints.
 - Tables exist for workspaces, workflows, workflow versions/runs/steps/jobs, triggers, credentials, integrations, agents, request plans, approvals, audit events and dead letters.
 - Supabase security advisor returned one warning: leaked-password protection disabled. Performance advisor reported 48 unused-index findings (informational; do not delete indexes without workload analysis). Health advisor returned no findings.
-- Vercel reported no runtime error clusters in the inspected 24-hour window.
+- Vercel reported no runtime error clusters in the inspected 24-hour window at the previous audit. A new preview build of the AUTONOMIQ feature branch completed successfully on 2026-12-02; this did not promote production.
 
 ## 2. Current workflow node registry
 
@@ -28,8 +28,8 @@ This document separates deployed code from the larger n8n-like product target. A
 | Integration node | Limited allowlist | Provider-specific actions below |
 | PDF generation | Implemented, limited | Private artifact storage; Helvetica causes Unicode substitution |
 | DOCX generation | Implemented, limited | Private artifact storage |
-| XLSX generation | Not implemented | No executor in current worker |
-| PPTX generation | Not implemented | No executor in current worker |
+| XLSX generation | Implemented, limited | ExcelJS executor; requires columns and rows; bounded row count; private artifact storage |
+| PPTX generation | Implemented, limited | PptxGenJS executor; 1–100 slide definitions; private artifact storage |
 | Generic HTTP request | Disabled | SSRF/egress allowlist controls are not in place |
 | Arbitrary code/script | Disabled | No isolated sandboxed execution environment |
 
@@ -55,7 +55,7 @@ No Telegram, Discord, Drive, Calendar, CRM or social integration was verified as
 |---|---|---|
 | Communication | Gmail send/search/get/reply/digest, Slack send, Microsoft mail send, WhatsApp send registered | Outlook read, Telegram, Discord, SMS, multi-channel routing, inbox watch and verified provider credentials |
 | AI-powered automation | Agent node, Model Gateway, AI request planning and knowledge infrastructure | Durable tool-calling supervisor, multi-agent coordination, budget policy, verified task-specific tools |
-| Documents and files | PDF/DOCX generation and private artifact storage | XLSX, PPTX, Drive/OneDrive file operations, conversion, merge/split/compression, templates and artifact QA |
+| Documents and files | PDF/DOCX/XLSX/PPTX generation and private artifact storage | Drive/OneDrive file operations, conversion, merge/split/compression, templates and full artifact QA |
 | Business and office | Workflow primitives and schedules | HR, attendance, leave, payroll, procurement, expenses, inventory, vendor and CRM connectors |
 | Website and SaaS | Auth/workspace infrastructure, webhook receiver, workflow API and execution engine | Subscription/payment lifecycle, OTP and account event connectors, backup workflows and provider-specific webhook signatures |
 | Social media | No publishing executor verified | Official platform APIs, app review/permissions, scheduling, publishing, comments and analytics |
@@ -94,7 +94,7 @@ No Telegram, Discord, Drive, Calendar, CRM or social integration was verified as
 
 These are real authorization/provider requirements, not missing prompts that can safely be bypassed by backend code.
 
-## 7. Verification baseline
+## 7. Render and preview deployment status\n\n- A Vercel preview build for `feature/autonomiq-render-worker-foundation` completed with Next.js compilation, type checking and generation of all 25 static pages. Existing lint and Supabase Edge Runtime warnings remain, and npm audit reported one high and one moderate advisory. Production was not promoted.\n- A Render Blueprint is present in the Render workspace, but its plan requires payment information for the private gateway and background worker services. No Render resources have been created.\n- The Render Redis queue is not yet connected to the live Supabase job-claim path; do not mark the Render worker operational until a durable producer/acknowledgement/retry bridge and end-to-end execution test are in place.\n\n## 8. Verification baseline
 
 At audit time:
 - Workflow runs: 9 succeeded, 3 failed.
@@ -106,7 +106,7 @@ At audit time:
 
 The three failed historical runs must be individually classified before replay. In particular, a Gmail read-scope failure requires reconnecting the account; a workflow with no nodes is invalid and should not be replayed.
 
-## 8. Completion definition
+## 9. Completion definition
 
 A category is complete only after all of the following are true:
 - Its server-side connector/action implementation is deployed.
