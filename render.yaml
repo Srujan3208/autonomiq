@@ -6,13 +6,34 @@ services:
     maxmemoryPolicy: noeviction
     ipAllowList: []
 
+  - type: pserv
+    name: autonomiq-queue-gateway
+    runtime: docker
+    dockerfilePath: ./services/worker/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: starter
+    autoDeploy: false
+    healthCheckPath: /health
+    envVars:
+      - key: WORKER_BRIDGE_TOKEN
+        generateValue: true
+      - key: RENDER_REDIS_URL
+        fromService:
+          name: autonomiq-jobs
+          type: keyvalue
+          property: connectionString
+      - key: WORKER_QUEUE
+        value: autonomiq:document-jobs
+
   - type: worker
     name: autonomiq-document-worker
     runtime: docker
     dockerfilePath: ./services/worker/Dockerfile
     dockerContext: .
+    dockerCommand: python -m app.worker
     region: singapore
-    plan: free
+    plan: starter
     autoDeploy: false
     envVars:
       - key: SUPABASE_URL
@@ -26,5 +47,3 @@ services:
           property: connectionString
       - key: WORKER_QUEUE
         value: autonomiq:document-jobs
-      - key: WORKER_CONCURRENCY
-        value: "2"
