@@ -17,7 +17,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak,
-    KeepTogether
+    KeepTogether, Image as ReportImage
 )
 
 MAX_PAGES = 12
@@ -114,10 +114,12 @@ def _page_metrics(page) -> dict:
 
 def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     response_status = None
+    response_headers = {}
     started = time.monotonic()
     try:
         response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
         response_status = response.status if response else None
+        response_headers = dict(response.headers) if response else {}
         page.wait_for_timeout(900)
     except PlaywrightTimeoutError:
         _finding(findings, "Page navigation timed out", "high", "Reliability",
@@ -179,7 +181,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
                  "The document is wider than the viewport and may require horizontal scrolling.", info.get("url", url),
                  "Inspect fixed-width elements, long strings, grids and media sizing at narrow viewports.")
     return {"url": info.get("url", url), "title": info.get("title", ""),
-            "httpStatus": response_status, "metrics": metrics,
+            "httpStatus": response_status, "headers": response_headers, "metrics": metrics,
             "forms": info.get("forms", 0), "buttons": info.get("buttons", 0),
             "links": info.get("links", [])}
 
@@ -203,7 +205,7 @@ def _security_headers(headers: dict, url: str, findings: list[dict]) -> None:
                      f"The main document response does not include {key}.", url, recommendation)
 
 
-def _make_pdf(report: dict) -> bytes:
+def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> bytes:
     output = io.BytesIO()
     doc = SimpleDocTemplate(output, pagesize=A4, rightMargin=17*mm, leftMargin=17*mm,
                             topMargin=16*mm, bottomMargin=16*mm, title="AUTONOMIQ Website Audit")
@@ -237,7 +239,17 @@ def _make_pdf(report: dict) -> bytes:
         ("GRID", (0,0), (-1,-1), .35, colors.HexColor("#ddd5ea")),
         ("TOPPADDING", (0,0), (-1,-1), 7), ("BOTTOMPADDING", (0,0), (-1,-1), 7),
     ]))
-    story += [table, Paragraph("Performance", styles["AuditH"])]
+    story += [table]
+    if screenshots:
+        story.append(Paragraph("Browser evidence", styles["AuditH"]))
+        for name, image_bytes in screenshots.items():
+            story.append(Paragraph(html.escape(name), styles["AuditBody"]))
+            try:
+                story.append(ReportImage(io.BytesIO(image_bytes), width=165*mm, height=90*mm, kind="proportional"))
+                story.append(Spacer(1, 3*mm))
+            except Exception:
+                story.append(Paragraph("Screenshot could not be embedded in the PDF.", styles["AuditSmall"]))
+    story.append(Paragraph("Performance", styles["AuditH"]))
     perf_rows = [["Page", "TTFB", "FCP", "LCP", "Load"]]
     for p in report["pages"]:
         m = p["metrics"]
@@ -328,12 +340,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             if on_progress:
                 on_progress(min(74, 18 + int((len(pages) / max_pages) * 52)), "discovering_pages")
             if len(pages) == 1:
-                try:
-                    response = page.request.get(current, timeout=10000)
-                    response_headers = dict(response.headers)
-                    _security_headers(response_headers, current, findings)
-                except Exception:
-                    pass
+                _security_headers(result.get("headers", {}), current, findings)
                 try:
                     screenshots["desktop-home.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
                 except Exception:
@@ -416,5 +423,5 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     }
     if on_progress:
         on_progress(92, "generating_report")
-    pdf = _make_pdf(report)
+    pdf = _make_pdf(report, screenshots)
     return report, pdf, screenshots
