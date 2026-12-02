@@ -569,6 +569,11 @@ async function executeNode(node: GraphNode, input: any, workspaceId: string, run
     }
     case "transform": return applyMapping(cfg, input);
     case "database": return cfg.operation ? await runDatabaseNode(node,input,workspaceId,requestedBy) : applyMapping(cfg,input);
+    case "wait": {
+      const seconds=Number(cfg.seconds);
+      if(!Number.isInteger(seconds)||seconds<1||seconds>2592000)throw new Error("Wait node seconds must be an integer between 1 and 2592000");
+      return {__autonomiqWaitUntil:new Date(Date.now()+seconds*1000).toISOString(),__autonomiqWaitOutput:input};
+    }
     case "trigger": return input;
   }
 }
@@ -709,29 +714,33 @@ async function processRun(job:any,workerId:string,workspaceIds:string[]){
    const results=await Promise.allSettled(batch.map(async id=>{
     const node=nodeMap.get(id)!;
     const edgesIn=(incoming.get(id)||[]).filter(e=>edgeAllowed(e,states.get(String(e.source))!));
-    const inputs=edgesIn.map(e=>({source:String(e.source),output:states.get(String(e.source))!.output}));
+    const inputs=edgesIn.map(e=>{const output=states.get(String(e.source))!.output;return {source:String(e.source),output:output&&typeof output==="object"&&Object.prototype.hasOwnProperty.call(output,"__autonomiqWaitOutput")?output.__autonomiqWaitOutput:output};});
     const directInput=edgesIn.length===0?(run.input||{}):inputs.length===1?(inputs[0].output??{}):Object.fromEntries(inputs.map(x=>[x.source,x.output]));
      const nodeCategory=String(node.data?.category??"");const input=["integration","document"].includes(nodeCategory)?{...(directInput&&typeof directInput==="object"?directInput:{value:directInput}),__workflowOutputs:Object.fromEntries([...states.entries()].map(([nodeId,state])=>[nodeId,state.output]))}:directInput;
     const state=await executeAndCheckpoint(job,workerId,run,node,input,attempt,orderMap.get(id)??0,requestPlanId);
     return {id,state};
    }));
    let firstFailure:any=null;
+   let deferredUntil:string|null=null;
    for(let i=0;i<results.length;i++){
     const r=results[i],id=batch[i];
     if(r.status==="fulfilled"){
      states.set(id,r.value.state);inputs.set(id,null);pending.delete(id);
+     const waitUntil=r.value.state.output?.__autonomiqWaitUntil;
+     if(waitUntil&&(!deferredUntil||Date.parse(String(waitUntil))>Date.parse(deferredUntil)))deferredUntil=String(waitUntil);
     }else{
      firstFailure??=r.reason;
      // The successful siblings in this batch are already checkpointed. Failed siblings stay pending for retry.
     }
    }
    if(firstFailure) throw firstFailure;
+   if(deferredUntil)return {__deferred:true,runId:run.id,workflowId:run.workflow_id,deferredUntil,usageMetadata:{attempt}};
   }
  }
  const incomplete=nodes.filter(n=>!states.has(String(n.id)));
  if(incomplete.length) throw new Error("Unresolved workflow nodes: "+incomplete.map(n=>String(n.id)).join(", "));
  const leaves=nodes.filter(n=>!(edges.some(e=>String(e.source)===String(n.id)))&&states.get(String(n.id))?.status==="succeeded");
- const outputs=leaves.map(n=>({nodeId:String(n.id),output:states.get(String(n.id))!.output}));
+ const outputs=leaves.map(n=>{const output=states.get(String(n.id))!.output;return {nodeId:String(n.id),output:output&&typeof output==="object"&&Object.prototype.hasOwnProperty.call(output,"__autonomiqWaitOutput")?output.__autonomiqWaitOutput:output};});
  const finalOutput=outputs.length===1?outputs[0].output:{outputs};
  const completedSteps=[...states.values()].filter(x=>x.status==="succeeded").length;
  const skippedSteps=[...states.values()].filter(x=>x.status==="skipped").length;
@@ -774,6 +783,16 @@ Deno.serve(async (req: Request) => {
   for (const job of jobs || []) {
     try {
       const result = await processRun(job, workerId, workspaceIds);
+      if((result as any).__deferred){
+        const {data:deferredStatus,error:deferError}=await admin.rpc("defer_workflow_run_owned",{
+          p_job_id:job.id,p_worker_id:workerId,p_resume_at:(result as any).deferredUntil
+        });
+        if(deferError)throw deferError;
+        if(deferredStatus==="lease_lost"){results.push({runId:job.run_id,status:"lease_lost"});continue;}
+        if(deferredStatus!=="deferred")throw new Error("Workflow defer finalization rejected: "+String(deferredStatus));
+        results.push({runId:job.run_id,status:"waiting",resumeAt:(result as any).deferredUntil});
+        continue;
+      }
       const { data: completion, error } = await admin.rpc("complete_workflow_run_owned", {
         p_job_id: job.id,
         p_worker_id: workerId,
