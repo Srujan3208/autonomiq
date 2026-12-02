@@ -11,7 +11,19 @@ do $patch$
 declare v_def text;
 begin
  v_def:=pg_get_functiondef('private.validate_workflow_definition_impl(jsonb)'::regprocedure);
- v_def:=replace(v_def,$old$'discord.sendMessage'$old$,$new$'discord.sendMessage','twilio.sendSms'$new$);
+ if position($needle
+ execute v_def;
+end
+$patch$;
+twilio.sendSms'$needle$ in v_def)=0 then\n  v_def:=replace(v_def,$old
+ execute v_def;
+end
+$patch$;
+discord.sendMessage'$old$,$new
+ execute v_def;
+end
+$patch$;
+discord.sendMessage','twilio.sendSms'$new$);\n end if;
  execute v_def;
 end
 $patch$;
