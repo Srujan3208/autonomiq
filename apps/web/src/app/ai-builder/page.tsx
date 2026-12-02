@@ -327,10 +327,10 @@ export default function AIBuilderPage() {
       const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
       const queued=await response.json().catch(()=>({}));
       if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
-      const userConfirmation=pendingEmailDraft?"Email details completed for "+recipient+" · "+schedule+" at "+selectedTime:rawAnswer;
+      const userConfirmation=pendingEmailDraft?"Email details completed for "+recipient+" · "+schedule+(schedule!=="now"?" at "+selectedTime:""):dynamicForm?dynamicAnswer+(dynamicForm.scheduled?" · "+schedule+" at "+selectedTime:""):rawAnswer;
       await saveMessage(activeConversationId,"user",userConfirmation);
       setMessages(old=>[...old,{id:Date.now(),role:"user",text:userConfirmation,time:initialTime()}]);
-      setClarificationAnswers(old=>({...old,[parentJobId]:""}));
+      setClarificationAnswers(old=>({...old,[parentJobId]:""}));setDynamicClarificationAnswers(old=>({...old,[parentJobId]:{}}));
       let completed=false;
       for(let attempt=0;attempt<120;attempt++){
         await new Promise(resolve=>window.setTimeout(resolve,1500));
