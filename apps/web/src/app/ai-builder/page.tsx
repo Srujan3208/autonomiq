@@ -361,8 +361,9 @@ export default function AIBuilderPage() {
             await new Promise(resolve=>window.setTimeout(resolve,1000));
             const statusResponse = await fetch("/api/runs",{cache:"no-store"});
             const statusData = await statusResponse.json().catch(()=>({}));
-            const current = (statusData.runs || []).find((item:any)=>String(item.id)===runId);
-            if (current) { runStatus=String(current.status || runStatus); runError=String(current.error?.message || current.error || ""); }
+            const runs = Array.isArray(statusData.runs) ? statusData.runs as { id?: string; status?: string; error?: { message?: string } | string }[] : [];
+            const current = runs.find(item=>String(item.id)===runId);
+            if (current) { runStatus=String(current.status || runStatus); runError=typeof current.error==="string"?current.error:current.error?.message||""; }
             if (["succeeded","failed"].includes(runStatus)) break;
           }
         }
