@@ -551,7 +551,7 @@ export default function AIBuilderPage() {
                             <div className="builder-clarification-hint">Only enter task details. Keep passwords, API keys and access tokens in secure Integrations.</div>
                           </div>;
                         })()}
-                      </>
+                      </>}
                       <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
                       <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"") || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"once")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : (()=>{const form=dynamicClarificationForMessage(messages,m);const values=dynamicClarificationAnswers[m.jobId!]||{};return form ? form.fields.some(field=>field.required&&!String(values[field.key]||"").trim()) || (form.scheduled&&(!(emailTimes[m.jobId]||"") || ((emailSchedules[m.jobId]||"once")==="once"&&!(emailDates[m.jobId]||"")))) : !(clarificationAnswers[m.jobId]||"").trim();})())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                     </div>}
