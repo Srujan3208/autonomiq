@@ -14,7 +14,6 @@ services:
     region: singapore
     plan: free
     autoDeploy: false
-    startCommand: python -m app.worker
     envVars:
       - key: SUPABASE_URL
         sync: false
