@@ -16,7 +16,13 @@ import redis
 
 app = FastAPI(title="AUTONOMIQ Render Worker Gateway", version="1.0.0", docs_url=None, redoc_url=None)
 QUEUE = os.getenv("WORKER_QUEUE", "autonomiq:document-jobs")
+AUDIT_QUEUE = os.getenv("AUDIT_QUEUE", "autonomiq:website-audit-jobs")
 MAX_BODY = 128 * 1024
+
+
+class WebsiteAuditJob(BaseModel):
+    workspace_id: str
+    job_id: str
 
 
 class DocumentJob(BaseModel):
@@ -77,6 +83,32 @@ async def enqueue_document_job(job: DocumentJob, authorization: str | None = Hea
         return {"accepted": True, "duplicate": False, "jobId": job_id, "queue": QUEUE}
     except redis.RedisError as exc:
         raise HTTPException(status_code=503, detail="Queue is temporarily unavailable") from exc
+
+
+@app.post("/internal/v1/website-audit-jobs", status_code=202)
+async def enqueue_website_audit_job(job: WebsiteAuditJob, authorization: str | None = Header(default=None)):
+    require_worker_token(authorization)
+    try:
+        workspace_id = str(uuid.UUID(job.workspace_id))
+        job_id = str(uuid.UUID(job.job_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid workspace or job identifier") from exc
+    envelope = {"kind": "website.audit", "workspace_id": workspace_id, "job_id": job_id}
+    encoded = json.dumps(envelope, separators=(",", ":"))
+    key = f"autonomiq:audit-dedupe:{job_id}"
+    try:
+        queue = broker()
+        inserted = queue.set(key, "queued", nx=True, ex=24 * 3600)
+        if not inserted:
+            return JSONResponse({"accepted": True, "duplicate": True, "jobId": job_id}, status_code=202)
+        try:
+            queue.rpush(AUDIT_QUEUE, encoded)
+        except Exception:
+            queue.delete(key)
+            raise
+        return {"accepted": True, "duplicate": False, "jobId": job_id, "queue": AUDIT_QUEUE}
+    except redis.RedisError as exc:
+        raise HTTPException(status_code=503, detail="Website audit queue is temporarily unavailable") from exc
 
 
 @app.get("/internal/v1/document-jobs/{job_id}")
