@@ -87,6 +87,10 @@ Deno.serve(async(req)=>{
   const {data:integration}=await admin.from("integrations").select("id,provider,status").eq("id",id).eq("workspace_id",wid).maybeSingle();if(!integration||integration.status!=="connected")return json({error:"Connected integration not found"},404);
   const allowed:any={google:["gmail.send"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"]};
   if(!allowed[integration.provider]?.includes(tool))return json({error:"Action is not allowlisted for this provider"},403);
+  const requestPlanId=String(body.requestPlanId??"");
+  if(!requestPlanId)return json({error:"External write actions require an approved request plan"},403);
+  const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",wid).maybeSingle();
+  if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))return json({error:"External write action is blocked until the exact request plan is approved"},403);
   const {data:cred}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes,expires_at").eq("integration_id",id).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();if(!cred)return json({error:"No active credential"},409);
   let {data:stored,error:readErr}=await admin.rpc("read_vault_secret",{p_secret_id:cred.vault_secret_id});if(readErr||typeof stored!=="string")return json({error:"Credential unavailable"},500);
   let token:any;try{token=JSON.parse(stored);}catch{return json({error:"Credential format invalid"},500);}
