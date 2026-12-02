@@ -9,7 +9,7 @@ import IntegrationsPanel from "@/components/integrations-panel";
 import ExecutionsPanel from "@/components/executions-panel";
 import { Activity, ArrowDownToLine, ArrowRight, Home as HomeIcon, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
 
-type FlowData = { title: string; subtitle: string; category: string; icon: string; accent: string };
+type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string };
 type FlowNode = Node<FlowData>;
 type WorkflowRun = { id: string; status: string; workflow_version: number; created_at: string; workflows?: { name?: string | null } | null; name?: string; time?: string; duration?: string };
 type AgentRecord = { id: string; name: string; description?: string | null; model_name?: string | null; is_active?: boolean };
@@ -21,7 +21,7 @@ function WorkflowNode({ data, selected }: NodeProps<FlowNode>) {
   const Icon = iconMap[data.icon] || Sparkles;
   return <div className={`workflow-node ${selected ? "selected" : ""} ${data.accent}`}>
     <Handle type="target" position={Position.Top} className="node-handle"/>
-    <div className="workflow-node-top"><div className="workflow-node-icon"><Icon size={17}/></div><span className="node-category">{data.category}</span><span className="node-ready"><i/> Ready</span></div>
+    <div className="workflow-node-top"><div className="workflow-node-icon"><Icon size={17}/></div><span className="node-category">{data.categoryLabel || data.category.toUpperCase()}</span><span className="node-ready"><i/> Ready</span></div>
     <div className="workflow-node-title">{data.title}</div><div className="workflow-node-subtitle">{data.subtitle}</div>
     <Handle type="source" position={Position.Bottom} className="node-handle"/>
   </div>;
@@ -30,12 +30,10 @@ const nodeTypes = { workflow: WorkflowNode };
 const starterNodes: FlowNode[] = [];
 const starterEdges: Edge[] = [];
 const palette = [
-  {label:"Webhook trigger",subtitle:"Start from an incoming event",icon:"webhook",category:"TRIGGER",accent:"mint"},
-  {label:"AI agent",subtitle:"Reason, plan and use tools",icon:"agent",category:"AI AGENT",accent:"violet"},
-  {label:"Condition",subtitle:"Branch your workflow",icon:"condition",category:"LOGIC",accent:"amber"},
-  {label:"HTTP request",subtitle:"Connect any REST API",icon:"http",category:"INTEGRATION",accent:"blue"},
-  {label:"Code",subtitle:"Run custom JavaScript",icon:"code",category:"DEVELOPERS",accent:"pink"},
-  {label:"Database",subtitle:"Read or write records",icon:"database",category:"DATA",accent:"cyan"}
+  {label:"Webhook trigger",subtitle:"Start from a signed incoming event",icon:"webhook",category:"trigger",categoryLabel:"TRIGGER",accent:"mint"},
+  {label:"AI agent",subtitle:"Reason with your configured model",icon:"agent",category:"agent",categoryLabel:"AI AGENT",accent:"violet"},
+  {label:"Condition",subtitle:"Branch your workflow",icon:"condition",category:"condition",categoryLabel:"LOGIC",accent:"amber"},
+  {label:"Data mapping",subtitle:"Shape and map upstream records",icon:"database",category:"database",categoryLabel:"DATA MAPPING",accent:"cyan"}
 ];
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
   {title:"OVERVIEW",items:[["Home",HomeIcon]]},
@@ -213,7 +211,7 @@ export default function Home() {
   const onConnect = useCallback((connection:Connection)=>{setEdges((eds)=>addEdge({...connection,animated:true},eds));flash("Connection added to canvas");},[setEdges]);
   const addNode = (item:typeof palette[number]) => {
     const id=String(Date.now());
-    const next:FlowNode={id,type:"workflow",position:{x:250+Math.round(Math.random()*60),y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,icon:item.icon,accent:item.accent}};
+    const next:FlowNode={id,type:"workflow",position:{x:250+Math.round(Math.random()*60),y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,categoryLabel:item.categoryLabel,icon:item.icon,accent:item.accent,config:item.category==="agent"?{systemPrompt:"You are an AUTONOMIQ workflow agent. Use only the task context and connected tools supplied by the workflow. Never claim an action was completed unless a tool result confirms it.",temperature:0.2,maxTokens:1200}:item.category==="condition"?{operator:"equals",path:"value",value:true}:item.category==="database"?{mapping:{}}:{}}};
     setNodes(current=>[...current,next]);setShowPalette(false);setSelectedNode(next);flash(item.label+" added");
   };
   const runWorkflow = async () => { let id=workflowId; if(!id) id=await saveWorkflow(); else await saveWorkflow(); if(!id)return; setRunning(true); try { const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
