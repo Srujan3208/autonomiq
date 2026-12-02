@@ -26,6 +26,7 @@ const stageLabels: Record<string, string> = {
   measuring_performance: "Measuring page performance",
   checking_responsive: "Testing mobile responsiveness",
   checking_security: "Reviewing passive security indicators",
+  generating_report: "Generating the detailed PDF report",
   completed: "Audit completed",
   failed: "Audit failed",
 };
