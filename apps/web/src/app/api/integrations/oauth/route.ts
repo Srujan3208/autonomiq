@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   if (!data.session?.access_token) return jsonError("Session expired", 401);
   const body = await request.json().catch(() => null);
   const action = typeof body?.action === "string" ? body.action : "";
-  if (!["configure-provider", "start-oauth", "disconnect", "refresh-token"].includes(action)) return jsonError("Unsupported integration action", 400);
+  if (!["configure-provider", "start-oauth", "disconnect", "delete", "refresh-token"].includes(action)) return jsonError("Unsupported integration action", 400);
   try {
     const result = await callOAuth(action, "POST", { ...body, workspaceId }, data.session.access_token);
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
