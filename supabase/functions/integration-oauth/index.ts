@@ -40,7 +40,7 @@ Deno.serve(async(req)=>{
   const redirect=new URL(st.redirect_to);if(!ALLOWED_APP_ORIGINS.has(redirect.origin)||redirect.pathname!=="/integrations")return callbackResult("invalid_return_url",st.provider);redirect.searchParams.set("integration","connected");redirect.searchParams.set("provider",st.provider);return Response.redirect(redirect.toString(),302);
  }
  const session=await auth(req);if(!session)return json({error:"Unauthorized"},401);const user=session.user,body=req.method==="POST"?await req.json().catch(()=>({})): {};
- const wid=String(body.workspaceId??u.searchParams.get("workspaceId")??"");if(!wid||!await workspaceAccess(wid,user.id,["configure-provider","disconnect"].includes(action)))return json({error:"Workspace access denied"},403);
+ const wid=String(body.workspaceId??u.searchParams.get("workspaceId")??"");if(!wid||!await workspaceAccess(wid,user.id,action==="configure-provider"))return json({error:"Workspace access denied"},403);
  const limit=await admin.rpc("consume_api_rate_limit",{p_workspace_id:wid,p_user_id:user.id,p_route_key:"integration:"+action,p_limit:action==="start-oauth"?8:action==="configure-provider"?5:30,p_window_seconds:60});if(limit.error||!limit.data?.allowed)return json({error:"Rate limit exceeded",retryAt:limit.data?.reset_at??null},429);
  if(action==="configure-provider"&&req.method==="POST"){
   const p=String(body.provider??"").toLowerCase(),clientId=String(body.clientId??""),secret=String(body.clientSecret??""),redirect=String(body.redirectUri??"");
