@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap } from "lucide-react";
+import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, Monitor, Smartphone, Tablet, Laptop, ExternalLink } from "lucide-react";
 import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
@@ -15,7 +15,7 @@ type AuditResult = {
 type AuditJob = {
   id: string; target_url: string; status: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress: number; stage: string; result?: AuditResult; error?: { message?: string }; report_path?: string;
-  created_at: string; finished_at?: string;
+  created_at: string; finished_at?: string; events?: { at: string; label: string; detail?: string; status?: string; pageUrl?: string }[];
 };
 
 const stageLabels: Record<string, string> = {
@@ -41,7 +41,9 @@ function shortUrl(value: string) {
 export default function WebsiteAuditsPage() {
   const [targetUrl, setTargetUrl] = useState("");
   const [maxPages, setMaxPages] = useState("8");
-  const [mobile, setMobile] = useState(true);
+  const [devicePreset, setDevicePreset] = useState("iphone");
+  const devicePresets = [{id:"iphone",name:"iPhone 15",width:393,height:852,kind:"phone"},{id:"pixel",name:"Pixel 8",width:412,height:915,kind:"phone"},{id:"samsung",name:"Galaxy S24",width:360,height:780,kind:"phone"},{id:"ipad",name:"iPad",width:768,height:1024,kind:"tablet"},{id:"laptop",name:"Laptop",width:1366,height:768,kind:"laptop"},{id:"desktop",name:"Desktop",width:1920,height:1080,kind:"desktop"}];
+  const selectedDevice = devicePresets.find(item => item.id === devicePreset) || devicePresets[0];
   const [jobs, setJobs] = useState<AuditJob[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,7 +103,7 @@ export default function WebsiteAuditsPage() {
     try {
       const response = await fetch("/api/website-audits", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetUrl, options: { maxPages: Number(maxPages), mobile } }),
+        body: JSON.stringify({ targetUrl, options: { maxPages: Number(maxPages), mobile: selectedDevice.kind === "phone" || selectedDevice.kind === "tablet", viewport: { width: selectedDevice.width, height: selectedDevice.height }, device: selectedDevice.name } }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.job?.id) throw new Error(data.error || "Could not start the website audit.");
@@ -143,6 +145,8 @@ export default function WebsiteAuditsPage() {
 
   const counts = result?.summaryCounts;
   const activeStage = active ? stageLabels[active.stage] || active.stage.replaceAll("_", " ") : "";
+  const timeline = active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []);
+  const isRunning = !!active && ["queued","running"].includes(active.status);
   const sortedFindings = useMemo(() => [...(result?.findings || [])].sort((a, b) => {
     const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
     return (rank[a.severity] ?? 5) - (rank[b.severity] ?? 5);
@@ -172,8 +176,11 @@ export default function WebsiteAuditsPage() {
             <form onSubmit={startAudit}>
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
+              <label className="audit-label">Test viewport</label>
+              <div className="audit-device-grid" role="group" aria-label="Select a test device">
+                {devicePresets.map(device => { const Icon=device.kind==="phone"?Smartphone:device.kind==="tablet"?Tablet:device.kind==="laptop"?Laptop:Monitor; return <button type="button" key={device.id} className={"audit-device "+(devicePreset===device.id?"selected":"")} onClick={()=>setDevicePreset(device.id)}><Icon size={16}/><strong>{device.name}</strong><span>{device.width} × {device.height}</span></button>; })}
+              </div>
               <div className="audit-options">
-                <label className="audit-check"><input type="checkbox" checked={mobile} onChange={event => setMobile(event.target.checked)}/> Mobile viewport (390 × 844)</label>
                 <label className="audit-check">Maximum pages
                   <select className="audit-select" style={{width:86,height:34,padding:"0 8px"}} value={maxPages} onChange={event => setMaxPages(event.target.value)}>
                     <option value="3">3</option><option value="5">5</option><option value="8">8</option><option value="12">12</option>
@@ -186,11 +193,27 @@ export default function WebsiteAuditsPage() {
             </form>
             {error && <div className="audit-alert"><CircleAlert size={14} style={{verticalAlign:"-3px",marginRight:6}}/>{error}</div>}
 
-            {active && ["queued", "running"].includes(active.status) && (
-              <div className="audit-progress">
-                <div className="audit-progress-row"><span>{activeStage}</span><span>{active.progress}%</span></div>
-                <div className="audit-track"><span style={{width: Math.max(3, active.progress) + "%"}}/></div>
-                <div className="audit-muted" style={{marginTop:10}}>This job runs in the background. You can leave this page and return to its history.</div>
+            {active && (
+              <div className="audit-live">
+                <div className="audit-live-head">
+                  <div><span className={"audit-live-dot "+active.status}/><strong>{active.status==="completed"?"Test session finished":active.status==="failed"?"Test session failed": "Live browser test session"}</strong><small>{activeStage}</small></div>
+                  <span className="audit-live-percent">{active.progress}%</span>
+                </div>
+                <div className="audit-track"><span style={{width: Math.max(active.status==="completed"?100:3, active.progress) + "%"}}/></div>
+                <div className="audit-live-layout">
+                  <div className="audit-browser">
+                    <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
+                    <div className="audit-browser-stage">
+                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>Browser run completed</strong><span>{result?.pagesTested ?? 0} pages inspected · {result?.summaryCounts?.findings ?? 0} findings recorded</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Browser run stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Isolated browser is testing your site</strong><p>{selectedDevice.name} · {selectedDevice.width} × {selectedDevice.height}</p><small>Live preview is represented by the worker's recorded actions and evidence below.</small></>}
+                    </div>
+                    <div className="audit-browser-foot"><span><i className="audit-dot running"/> Browser activity</span><span>{active.status.toUpperCase()}</span></div>
+                  </div>
+                  <div className="audit-action-feed">
+                    <div className="audit-feed-title"><Activity size={14}/> Browser activity timeline</div>
+                    {timeline.slice(-8).map((event,index)=><div className="audit-feed-item" key={event.at+index}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
+                    {isRunning && <div className="audit-worker-wait">The server-side browser runner executes this job. Actions appear here as the worker reports progress.</div>}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -241,6 +264,10 @@ export default function WebsiteAuditsPage() {
                     <small>{formatDate(job.created_at)} · <span className="audit-status"><i className={"audit-dot " + job.status}/>{job.status}</span>{job.result ? " · Score " + job.result.score : ""}</small>
                   </button>
                 )) : <div className="audit-empty">No audits yet. Enter a URL to run your first test.</div>}
+            </div>
+            <div style={{marginTop:24}}>
+              <h2><Monitor size={16} style={{verticalAlign:"-3px",marginRight:7}}/>Selected test device</h2>
+              <div className="audit-device-summary"><strong>{selectedDevice.name}</strong><span>{selectedDevice.width} × {selectedDevice.height} px</span><small>The browser uses this viewport when the next audit starts.</small></div>
             </div>
             <div style={{marginTop:24}}>
               <h2><ShieldCheck size={16} style={{verticalAlign:"-3px",marginRight:7}}/>What gets checked</h2>
