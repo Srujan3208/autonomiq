@@ -218,7 +218,7 @@ export default function WebsiteAuditsPage() {
                 <div className="audit-score-row">
                   <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Heuristic score</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
-                  <div className="audit-metric"><strong>{counts?.passed ?? 0}</strong><span>Checks passed*</span></div>
+                  <div className="audit-metric"><strong>{result.score}/100</strong><span>Heuristic score</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
                 </div>
                 <p className="audit-muted">{result.summary}</p>
@@ -239,7 +239,7 @@ export default function WebsiteAuditsPage() {
                   <article className="audit-finding" key={page.url}>
                     <div className="audit-finding-top"><strong>{page.title || shortUrl(page.url)}</strong><span className="audit-status">HTTP {page.httpStatus ?? "—"}</span></div>
                     <p>{shortUrl(page.url)}</p>
-                    <small>TTFB {page.metrics.ttfbMs ?? "N/A"} ms · FCP {page.metrics.fcpMs ?? "N/A"} ms · Load {page.metrics.loadMs ?? "N/A"} ms</small>
+                    <small>HTTP response time {page.metrics.responseMs ?? "N/A"} ms · HTML size {page.metrics.htmlBytes ?? "N/A"} bytes</small>
                   </article>
                 ))}
                 <div className="audit-footer">*Passed checks are a lightweight coverage estimate, not a formal test count. The score is heuristic, not a security certification. Authenticated flows, payment flows, API contracts and destructive actions are not tested by this read-only audit.</div>
@@ -259,23 +259,19 @@ export default function WebsiteAuditsPage() {
                 )) : <div className="audit-empty">No audits yet. Enter a URL to run your first test.</div>}
             </div>
             <div style={{marginTop:24}}>
-              <h2><Monitor size={16} style={{verticalAlign:"-3px",marginRight:7}}/>Selected test device</h2>
-
-            </div>
-            <div style={{marginTop:24}}>
               <h2><ShieldCheck size={16} style={{verticalAlign:"-3px",marginRight:7}}/>What gets checked</h2>
               <div className="audit-history">
                 {[
-                  ["HTTP and routes","Status codes, broken resources and reachable pages."],
-                  ["Browser functionality","Console errors, runtime exceptions, failed requests and form/button inventory."],
-                  ["Performance","TTFB, DOM readiness, load time, FCP, LCP and resource counts where available."],
-                  ["Accessibility","Missing image alt text, unlabeled controls and unnamed links."],
-                  ["Mobile layout","390px viewport and horizontal overflow."],
-                  ["Security indicators","HTTPS, selected response headers and mixed-content forms/resources."],
+                  ["HTTP availability","Response status, redirects and reachable public pages."],
+                  ["Page metadata","HTML title and meta description presence."],
+                  ["Accessibility signals","Missing image alt attributes, unlabeled form controls and unnamed buttons."],
+                  ["Security headers","HTTPS and selected response-header presence."],
+                  ["Response timing","Server response duration and downloaded HTML size."],
+                  ["PDF evidence","Findings, recommendations and explicit test limitations."],
                 ].map(([title,description]) => <div className="audit-finding" key={title}><strong>{title}</strong><p>{description}</p></div>)}
               </div>
             </div>
-            <div className="audit-footer">Tests are bounded and non-destructive. Results depend on public pages available to the audit browser at the time of execution.</div>
+            <div className="audit-footer">Tests are bounded and non-destructive. Results depend on public pages reachable by the Supabase HTTP audit worker at the time of execution. This mode does not render a browser or execute JavaScript.</div>
           </aside>
         </div>
       </div>
