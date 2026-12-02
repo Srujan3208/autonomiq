@@ -78,7 +78,9 @@ export function validateNodes(nodes: RegistryNode[]): void {
       issues.push(`Node "${id}" (agent) requires an active agent or a built-in systemPrompt`);
     }
     if (r.kind === "document") {
-      if (!(["pdf","docx"].includes(String(cfg.format || "").toLowerCase()))) issues.push(`Node "${id}" (document) format must be pdf or docx`);
+      if (!(["pdf","docx","xlsx","pptx"].includes(String(cfg.format || "").toLowerCase()))) issues.push(`Node "${id}" (document) format must be pdf, docx, xlsx or pptx`);
+      if (String(cfg.format || "").toLowerCase() === "xlsx" && (!Array.isArray(cfg.columns) || !Array.isArray(cfg.rows))) issues.push(`Node "${id}" (document) XLSX requires columns and rows arrays`);
+      if (String(cfg.format || "").toLowerCase() === "pptx" && !Array.isArray(cfg.slides)) issues.push(`Node "${id}" (document) PPTX requires a slides array`);
       if (!String(cfg.title || "").trim()) issues.push(`Node "${id}" (document) requires a title`);
     }
     if (r.kind === "condition") {
