@@ -113,7 +113,11 @@ def main() -> None:
     log.info("ready document_queue=%s and database website-audit queue", QUEUE)
     while not STOP:
         try:
-            audit_job = claim_website_audit(supabase)
+            try:
+                audit_job = claim_website_audit(supabase)
+            except Exception:
+                log.exception("could not claim website audit job")
+                audit_job = None
             if audit_job:
                 try:
                     result = process_website_audit(supabase, audit_job)
