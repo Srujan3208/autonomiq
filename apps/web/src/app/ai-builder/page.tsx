@@ -10,6 +10,16 @@ import {
   ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2, Mic, MicOff, FileText, FileDown
 } from "lucide-react";
 
+type SpeechRecognitionResultLike = { readonly length: number; readonly [index: number]: { transcript?: string } };
+type SpeechRecognitionEventLike = { resultIndex: number; results: { readonly length: number; readonly [index: number]: SpeechRecognitionResultLike } };
+type SpeechRecognitionLike = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void; stop(): void;
+};
+type SpeechWindow = Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
@@ -150,7 +160,7 @@ export default function AIBuilderPage() {
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [artifactBusy, setArtifactBusy] = useState(false);
   const threadRef = useRef<HTMLDivElement | null>(null);
-  const speechRef = useRef<SpeechRecognition | null>(null);
+  const speechRef = useRef<SpeechRecognitionLike | null>(null);
   const shouldAutoScrollRef = useRef(true);
   const scrollToLatest = (behavior: ScrollBehavior = "smooth") => {
     const thread = threadRef.current;
@@ -160,7 +170,7 @@ export default function AIBuilderPage() {
   useEffect(() => () => { speechRef.current?.stop(); }, []);
   function toggleVoiceInput() {
     if (listening) { speechRef.current?.stop(); setListening(false); return; }
-    const speechWindow = window as Window & { SpeechRecognition?: new () => SpeechRecognition; webkitSpeechRecognition?: new () => SpeechRecognition };
+    const speechWindow = window as SpeechWindow;
     const SpeechApi = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!SpeechApi) { setSpeechError("Voice input is not supported here. Try Chrome on Android or use the keyboard."); return; }
     setSpeechError(null);
