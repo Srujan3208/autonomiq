@@ -10,7 +10,7 @@ This document separates deployed code from the larger n8n-like product target. A
 
 - Supabase Project2 reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
 - 17 Edge Functions were listed as ACTIVE at audit time.
-- Core deployed functions include `workflow-worker` v56, `model-gateway` v28, `integration-oauth` v14, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
+- Core deployed functions include `workflow-worker` v58, `model-gateway` v28, `integration-oauth` v16, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
 - The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints.
 - Tables exist for workspaces, workflows, workflow versions/runs/steps/jobs, triggers, credentials, integrations, agents, request plans, approvals, audit events and dead letters.
 - Supabase security advisor returned one warning: leaked-password protection disabled. Performance advisor reported 48 unused-index findings (informational; do not delete indexes without workload analysis). Health advisor returned no findings.
@@ -37,17 +37,17 @@ This document separates deployed code from the larger n8n-like product target. A
 
 | Provider | Registered actions |
 |---|---|
-| Google | `gmail.send`, `gmail.search`, `gmail.get`, `gmail.reply`, `gmail.digest`, `sheets.append` |
+| Google | `gmail.send`, `gmail.search`, `gmail.get`, `gmail.reply`, `gmail.digest`, `sheets.append`, `drive.search`, `drive.upload`, `calendar.list`, `calendar.create` |
 | Slack | `chat.postMessage` |
 | GitHub | `issues.create` |
 | Microsoft | `mail.send` |
 | WhatsApp Business | `whatsapp.send` |
 
-Each action also requires a connected integration in the same workspace, a non-revoked Vault credential, sufficient OAuth scopes, provider-side app configuration, valid payloads and any applicable approval.
+Each action also requires a connected integration in the same workspace, a non-revoked Vault credential, sufficient OAuth scopes, provider-side app configuration, valid payloads and approval for every external write. The workflow worker and direct integration-action endpoint both enforce request-plan approval for external writes.
 
-At audit time, the database had one Google integration connected. Its granted scopes were openid, email, profile, Gmail send and Google Sheets. It did **not** have Gmail read scope. Consequently, Gmail search/get/digest/reply cannot pass the worker's explicit scope check until the Google account is reconnected and grants Gmail read access. The OAuth source contains a Gmail read scope request, but an already stored credential does not gain a scope retroactively.
+At audit time, the database had one Google integration connected. Its granted scopes were openid, email, profile, Gmail send and Google Sheets. It did **not** have Gmail read scope. Consequently, Gmail search/get/digest/reply cannot pass the worker's explicit scope check until the Google account is reconnected and grants Gmail read access. The OAuth source requests Gmail read, Google Drive file and Google Calendar event scopes, but an already stored credential does not gain any scope retroactively. Reconnect Google and grant the requested permissions before using the newly enabled actions.
 
-No Telegram, Discord, Drive, Calendar, CRM or social integration was verified as connected and executable during this audit. WhatsApp credentials function exists, but a configured business account and Meta credentials/webhook verification are still required.
+Drive and Calendar actions are now implemented in the worker but require the user to reconnect Google and grant the new `drive.file` and `calendar.events` scopes. No Telegram, Discord, CRM or social integration was verified as connected and executable during this audit. WhatsApp credentials function exists, but a configured business account and Meta credentials/webhook verification are still required.
 
 ## 4. The user's n8n-style target categories
 
@@ -97,7 +97,7 @@ These are real authorization/provider requirements, not missing prompts that can
 ## 7. Render and preview deployment status\n\n- A Vercel preview build for `feature/autonomiq-render-worker-foundation` completed with Next.js compilation, type checking and generation of all 25 static pages. Existing lint and Supabase Edge Runtime warnings remain, and npm audit reported one high and one moderate advisory. Production was not promoted.\n- A Render Blueprint is present in the Render workspace, but its plan requires payment information for the private gateway and background worker services. No Render resources have been created.\n- The Render Redis queue is not yet connected to the live Supabase job-claim path; do not mark the Render worker operational until a durable producer/acknowledgement/retry bridge and end-to-end execution test are in place.\n\n## 8. Verification baseline
 
 At audit time:
-- Workflow runs: 9 succeeded, 3 failed.
+- Workflow runs: 9 succeeded, 3 failed (historical snapshot; the three failures are classified and were not replayed).
 - Workflow jobs: 9 completed, 3 dead-lettered.
 - Runtime error clusters in Vercel's inspected 24-hour window: none.
 - Supabase health advisor: no findings.
