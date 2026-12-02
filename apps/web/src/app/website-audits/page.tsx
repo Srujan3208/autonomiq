@@ -210,7 +210,7 @@ export default function WebsiteAuditsPage() {
                   </div>
                   <div className="audit-action-feed">
                     <div className="audit-feed-title"><Activity size={14}/> Browser activity timeline</div>
-                    {timeline.slice(-8).map((event,index)=><div className="audit-feed-item" key={event.at+index}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
+                    {timeline.slice(-8).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? index}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
                     {isRunning && <div className="audit-worker-wait">The server-side browser runner executes this job. Actions appear here as the worker reports progress.</div>}
                   </div>
                 </div>
