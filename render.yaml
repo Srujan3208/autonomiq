@@ -28,7 +28,7 @@ services:
   - type: worker
     name: autonomiq-document-worker
     runtime: docker
-    dockerfilePath: ./services/worker/Dockerfile
+    dockerfilePath: ./services/worker/Dockerfile.browser
     dockerContext: .
     dockerCommand: python -m app.worker
     region: singapore
