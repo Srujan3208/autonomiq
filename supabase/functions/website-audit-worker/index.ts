@@ -215,14 +215,6 @@ Deno.serve(async(req)=>{
     userId=data.user.id;
   }
   const body=await req.json().catch(()=>({}));
-  if(body.action==="signedUrl"){
-    if(!isService)return json({error:{code:"SERVICE_ONLY"}},403);
-    const path=typeof body.path==="string"?body.path:"";
-    if(!path.startsWith("2f7cad5e-14ec-425e-8454-e75cb7998f57/audits/"))return json({error:{code:"INVALID_PATH"}},400);
-    const {data,error}=await admin.storage.from("autonomiq-artifacts").createSignedUrl(path,300,{download:"autonomiq-website-audit.pdf"});
-    if(error||!data?.signedUrl)return json({error:{code:"SIGNED_URL_FAILED"}},500);
-    return json({signedUrl:data.signedUrl});
-  }
   const jobId=typeof body.jobId==="string"?body.jobId:undefined;
   if(jobId&&!isService&&!userId)return json({error:{code:"UNAUTHORIZED"}},401);
   if(!jobId&&!isService)return json({error:{code:"SERVICE_ONLY"}},403);
