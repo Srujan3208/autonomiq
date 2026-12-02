@@ -47,7 +47,14 @@ export async function POST(request: Request) {
   if (!targetUrl) return jsonError("Enter a public website URL using HTTPS or HTTP and a standard port.", 400);
   const rawPages = Number(body?.options?.maxPages ?? 8);
   const maxPages = Number.isFinite(rawPages) ? Math.max(1, Math.min(12, Math.floor(rawPages))) : 8;
-  const options = { maxPages, mobile: body?.options?.mobile !== false };
+  const rawViewport = body?.options?.viewport;
+  const width = Number(rawViewport?.width);
+  const height = Number(rawViewport?.height);
+  const validViewport = Number.isInteger(width) && Number.isInteger(height) && width >= 320 && width <= 1920 && height >= 568 && height <= 1200;
+  const allowedDevices = new Set(["iPhone 15", "Pixel 8", "Galaxy S24", "iPad", "Laptop", "Desktop"]);
+  const device = typeof body?.options?.device === "string" && allowedDevices.has(body.options.device) ? body.options.device : "iPhone 15";
+  const viewport = validViewport ? { width, height } : { width: 393, height: 852 };
+  const options = { maxPages, mobile: body?.options?.mobile !== false, viewport, device };
   const { data, error } = await supabase.from("website_audit_jobs").insert({
     workspace_id: workspaceId,
     user_id: user.id,
