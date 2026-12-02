@@ -69,5 +69,20 @@ export async function POST(request: Request) {
     console.error("website audit insert failed", error?.code);
     return jsonError("Could not queue the website audit. Check workspace access and try again.", 500);
   }
+  // Dispatch into Supabase Edge Functions. The durable database queue remains the
+  // source of truth; a missed dispatch is recovered by the Supabase cron poller.
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  const apiKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (accessToken && apiKey && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    const dispatch = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\\/$/, "")}/functions/v1/website-audit-worker`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}`, apikey: apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ jobId: data.id }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    if (!dispatch?.ok) console.warn("website audit immediate dispatch deferred; Supabase queue will retry", dispatch?.status);
+  }
   return Response.json({ accepted: true, job: data }, { status: 202, headers: { "Cache-Control": "no-store" } });
 }
