@@ -14,7 +14,6 @@ services:
     region: singapore
     plan: starter
     autoDeploy: false
-    healthCheckPath: /health
     envVars:
       - key: WORKER_BRIDGE_TOKEN
         generateValue: true
