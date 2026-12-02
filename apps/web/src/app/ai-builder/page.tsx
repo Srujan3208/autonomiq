@@ -80,7 +80,7 @@ function dynamicClarificationForMessage(messages: Message[], message: Message): 
   const requirementText = reqs.map(item => [item.message, item.reason, item.field, item.action].filter(Boolean).join(" ")).join("\n");
   const context = (prior + "\n" + message.text + "\n" + requirementText).toLowerCase();
   const channel = /whatsapp/.test(context) ? "WhatsApp" : /\b(?:sms|text message|text me)\b/.test(context) ? "SMS" : /\bslack\b/.test(context) ? "Slack" : /\btelegram\b/.test(context) ? "Telegram" : /\b(?:github|pull request|issue)\b/.test(context) ? "GitHub" : /\b(?:email|gmail)\b/.test(context) ? "Email" : "Automation";
-  const missing = (pattern: RegExp) => pattern.test(requirementText.toLowerCase()) || reqs.some(item => pattern.test(String(item.field || "").toLowerCase()));
+  const missing = (pattern: RegExp) => pattern.test((requirementText + "\n" + message.text).toLowerCase()) || reqs.some(item => pattern.test(String(item.field || "").toLowerCase()));
   const fields: DynamicClarificationField[] = [];
   const add = (key: string, label: string, type: DynamicClarificationField["type"], placeholder: string, pattern: RegExp) => {
     if (missing(pattern) && !fields.some(field => field.key === key)) fields.push({ key, label, type, placeholder, required: true });
@@ -103,9 +103,14 @@ function dynamicClarificationForMessage(messages: Message[], message: Message): 
     add("repository", "GitHub repository", "text", "owner/repository", /repository|repo/);
     add("title", "Title", "text", "Issue or pull request title", /title/);
     add("body", "Description", "textarea", "Add details…", /body|description|comment/);
+  } else {
+    add("recipient_email", "Recipient email address", "email", "name@example.com", /email|recipient/);
+    add("recipient_phone", "Recipient phone number", "tel", "+91 98765 43210", /phone|mobile|number/);
+    add("message", "Message or content", "textarea", "Enter the content to send…", /message|body|content|text/);
+    add("url", "Website or resource URL", "url", "https://example.com", /url|website|link/);
   }
   const scheduled = /\b(schedule|scheduled|at \d|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b/i.test(context) || /date|time|timezone|recurrence|schedule/.test(requirementText.toLowerCase());
-  if (fields.length === 0 && reqs.length > 0) {
+  if (fields.length === 0) {
     const first = reqs.find(item => item.message || item.reason);
     fields.push({ key: "details", label: first?.label || "Required details", type: "textarea", placeholder: first?.message || first?.reason || "Enter the missing details…", required: true });
   }
