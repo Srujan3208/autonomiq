@@ -196,7 +196,7 @@ Deno.serve(async(req:Request)=>{
  const task=["chat","reasoning","coding","json","vision","embedding"].includes(body.task??"")?body.task!:"chat";
  const mode=body.mode??"auto";
  const [pr,mr]=await Promise.all([
-  admin.from("model_providers").select("id,workspace_id,provider,display_name,base_url,credential_secret_id,default_model,configuration").eq("workspace_id",workspaceId).eq("enabled",true),
+  admin.from("model_providers").select("id,workspace_id,provider,display_name,base_url,credential_secret_id,default_model,configuration,owner_user_id,sharing_scope").eq("workspace_id",workspaceId).eq("enabled",true).or(`owner_user_id.eq.${user.id},sharing_scope.eq.workspace`),
   admin.from("provider_models").select("*").eq("workspace_id",workspaceId).eq("is_active",true).eq("is_available",true)
  ]);
  if(pr.error||mr.error) return json({error:{code:"REGISTRY_LOOKUP_FAILED"}},500);
