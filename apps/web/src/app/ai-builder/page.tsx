@@ -46,7 +46,8 @@ const examples = [
   { icon: "☀", title: "Daily WhatsApp greeting", prompt: "Every day at 8 AM, send the message Good morning to my WhatsApp number." , tag: "Scheduled" },
   { icon: "▤", title: "Capture new leads", prompt: "When someone submits my website form, add them to Google Sheets, send a WhatsApp welcome message and notify my sales team.", tag: "Lead management" },
   { icon: "✉", title: "Daily support digest", prompt: "Every weekday at 9 AM, collect new support tickets, classify them with AI and email me a priority summary.", tag: "AI workflow" },
-  { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" }
+  { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" },
+  { icon: "◎", title: "Complete website health audit", prompt: "Test my website completely. Ask me for the URL if it is missing, inspect functionality, errors, loading speed, mobile layout and security indicators, then generate a detailed PDF report.", tag: "Website testing" }
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"] {
@@ -345,6 +346,8 @@ export default function AIBuilderPage() {
     e?.preventDefault();
     const text = prompt.trim();
     if (!text || busy || submitLockRef.current) return;
+    const websiteAuditIntent = /\\b(?:test|audit|check|scan|inspect)\\b[\\s\\S]{0,80}\\b(?:website|web site|site|web app|web application)\\b/i.test(text) || /\\b(?:website|web site|site|web app|web application)\\b[\\s\\S]{0,80}\\b(?:test|audit|check|scan|inspect)\\b/i.test(text);
+    if (websiteAuditIntent) { setPrompt(""); router.push("/website-audits?prompt=" + encodeURIComponent(text)); return; }
     submitLockRef.current = true;
     setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
     setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
