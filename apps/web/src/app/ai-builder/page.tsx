@@ -601,6 +601,62 @@ export default function AIBuilderPage() {
 
 @media(max-width:560px){.builder-thread{padding:18px 12px}.builder-message-bubble{font-size:13px}.builder-composer textarea{font-size:14px}.builder-gmail-schedule{grid-template-columns:1fr 1fr}.builder-message-body{max-width:92%}}
 .builder-message-bubble{font-size:13px;line-height:1.65}.builder-message-meta{font-size:10px}.builder-gmail-approval-note{display:block;margin-top:10px;color:var(--b-muted);font-size:10px;line-height:1.5}.builder-gmail-timezone{flex-wrap:wrap;line-height:1.5}@media(max-width:560px){.builder-workspace{display:none!important}.builder-chat{flex:1;width:100%;min-width:0}.builder-message-bubble{font-size:13px;line-height:1.65}.builder-chat-head h1{font-size:14px}.builder-chat-head p{font-size:10px}.builder-history-item{font-size:11px}.builder-composer textarea{font-size:14px;min-height:64px}.builder-thread{padding:18px 14px}}
+
+        /* AI Builder desktop workspace: calm, three-zone layout with readable live graph. */
+        .builder-content{grid-template-columns:minmax(390px,1.08fr) minmax(370px,.92fr)!important;gap:0!important}
+        .builder-sidebar{background:#0d1325!important;border-right:1px solid rgba(153,170,212,.13)!important;color:#e8edff}
+        .builder-sidebar::-webkit-scrollbar,.builder-history::-webkit-scrollbar,.builder-thread::-webkit-scrollbar,.builder-workspace-body::-webkit-scrollbar{width:7px;height:7px}
+        .builder-sidebar::-webkit-scrollbar-thumb,.builder-history::-webkit-scrollbar-thumb,.builder-thread::-webkit-scrollbar-thumb,.builder-workspace-body::-webkit-scrollbar-thumb{background:rgba(150,167,207,.25);border-radius:20px}
+        .builder-sidebar::-webkit-scrollbar-track,.builder-history::-webkit-scrollbar-track,.builder-thread::-webkit-scrollbar-track,.builder-workspace-body::-webkit-scrollbar-track{background:transparent}
+        .builder-chat{background:#0b1020!important;border-right:1px solid rgba(153,170,212,.13)!important}
+        .builder-chat-head{padding:0 24px!important}
+        .builder-chat-head h1{font-size:17px!important;letter-spacing:-.35px}
+        .builder-chat-head p{font-size:11px!important}
+        .builder-thread{padding:24px clamp(18px,3vw,38px) 20px!important}
+        .builder-messages{max-width:790px!important;gap:19px!important}
+        .builder-message-body{max-width:min(95%,700px)!important}
+        .builder-message-bubble{font-size:13px!important;line-height:1.65!important;padding:12px 15px!important;border-radius:13px!important}
+        .builder-composer-wrap{padding:14px 22px 15px!important;background:#0b1020!important;border-top:1px solid rgba(153,170,212,.13)!important}
+        .builder-composer{max-width:790px!important;border:1px solid rgba(139,157,207,.26)!important;border-radius:15px!important;background:#121a30!important;box-shadow:0 12px 35px rgba(0,0,0,.22)!important}
+        .builder-composer:focus-within{border-color:#6579ff!important;box-shadow:0 0 0 3px rgba(101,121,255,.13)!important}
+        .builder-composer textarea{font-size:13px!important;min-height:74px!important;max-height:190px!important;padding:15px 16px 8px!important}
+        .builder-composer-actions{padding:6px 10px 10px 14px!important}
+        .builder-composer-hint,.builder-disclaimer{font-size:9px!important}
+        .builder-icon-btn{color:#a9b5d5!important}
+        .builder-icon-btn:hover{background:rgba(145,165,222,.1)!important;color:#fff!important}
+        .builder-send{width:36px!important;height:36px!important;border-radius:11px!important}
+        .builder-workspace{display:flex!important;background:#0e1528!important}
+        .builder-workspace-head{height:70px!important;flex-basis:70px!important;padding:0 20px!important;background:#111a30!important}
+        .builder-workspace-head h2{font-size:13px!important}
+        .builder-workspace-head p{font-size:10px!important}
+        .builder-tabs{gap:18px!important}
+        .builder-tabs button{font-size:11px!important}
+        .builder-workspace-body{padding:18px!important}
+        .builder-canvas{min-height:340px!important;justify-content:flex-start!important;align-items:stretch!important;padding:22px!important;border-radius:14px!important;background-color:#0a1122!important;background-image:radial-gradient(rgba(133,154,208,.2) .8px,transparent .8px)!important;background-size:20px 20px!important}
+        .builder-flow-nodes{max-width:100%!important;gap:6px!important}
+        .builder-flow-node{padding:13px 14px!important;min-height:62px!important;border:1px solid rgba(130,151,207,.25)!important;border-radius:12px!important;background:linear-gradient(130deg,#17223d,#121b31)!important;box-shadow:0 7px 18px rgba(0,0,0,.18)!important}
+        .builder-flow-node b{font-size:12px!important;color:#edf2ff!important}
+        .builder-flow-node small{font-size:10px!important;color:#9eaccb!important}
+        .builder-flow-node-icon{width:32px!important;height:32px!important;border-radius:9px!important;background:rgba(72,107,255,.17)!important;color:#9caeff!important}
+        .builder-flow-arrow{height:21px!important;color:#7186bb!important}
+        .builder-graph-footer{font-size:10px!important;margin-top:12px!important}
+        .builder-section-card{padding:16px!important;border-radius:12px!important;background:#121b30!important}
+        .builder-card-title b{font-size:12px!important}
+        .builder-card-title span,.builder-integration small,.builder-integration-status{font-size:10px!important}
+        .builder-integration{padding:12px 0!important}
+        .builder-integration b{font-size:11px!important}
+        .builder-privacy{font-size:10px!important;line-height:1.55!important}
+        .builder-canvas-empty b{font-size:13px!important}
+        .builder-canvas-empty p{font-size:11px!important}
+        .builder-model{font-size:10px!important;height:34px!important;padding:0 11px!important}
+        .builder-model-menu{z-index:100!important}
+        .builder-message-plan{font-size:11px!important;line-height:1.55!important}
+        .builder-gmail-compose{padding:16px!important;border-radius:13px!important;background:#121b30!important}
+        .builder-gmail-compose-head{font-size:13px!important}
+        .builder-gmail-edit-field,.builder-gmail-field{font-size:11px!important}
+        @media(max-width:1100px){.builder-content{grid-template-columns:minmax(350px,1fr) minmax(320px,.9fr)!important}.builder-sidebar{width:218px!important;flex-basis:218px!important}}
+        @media(max-width:820px){.builder-content{grid-template-columns:1fr!important}.builder-workspace{display:flex!important;min-height:420px!important;border-top:1px solid rgba(153,170,212,.13)}.builder-chat{min-height:590px!important}.builder-workspace-body{max-height:520px!important}.builder-sidebar{position:fixed!important;z-index:80!important;inset:0 auto 0 0!important;height:100dvh!important;width:min(82vw,290px)!important;max-width:290px!important;transform:translateX(-105%);transition:transform .22s ease!important}.builder-sidebar:not(.closed){transform:translateX(0)!important}.builder-sidebar.closed{width:min(82vw,290px)!important;max-width:290px!important;flex-basis:auto!important;transform:translateX(-105%)!important;overflow:hidden!important}}
+        @media(max-width:560px){.builder-chat{min-height:590px!important}.builder-chat-head{height:60px!important;flex-basis:60px!important;padding:0 13px!important}.builder-chat-head h1{font-size:14px!important}.builder-chat-head p{font-size:9px!important}.builder-thread{padding:15px 12px!important}.builder-composer-wrap{padding:9px 10px 12px!important}.builder-composer textarea{font-size:14px!important;min-height:66px!important}.builder-workspace-head{height:62px!important;flex-basis:62px!important;padding:0 13px!important}.builder-workspace-body{padding:12px!important}.builder-canvas{min-height:285px!important;padding:14px!important}.builder-flow-node{min-height:57px!important;padding:10px!important}.builder-flow-node b{font-size:11px!important}.builder-flow-node small{font-size:9px!important}.builder-gmail-schedule{grid-template-columns:1fr!important}}
       `}</style>
 
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
