@@ -121,14 +121,22 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
  const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
  if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"],whatsapp:["whatsapp.send"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"],whatsapp:["whatsapp.send"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(ce||!cred)throw new Error("Active integration credential not found");
  const scopes=Array.isArray(cred.scopes)?cred.scopes.map(String):[];
  const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
+ const driveFile="https://www.googleapis.com/auth/drive.file",calendarEvents="https://www.googleapis.com/auth/calendar.events";
  if(["gmail.search","gmail.get","gmail.digest","gmail.reply"].includes(action)&&!scopes.includes(gmailRead))throw new Error("Reconnect Google Workspace and grant Gmail read access before using this action.");
  if(["gmail.send","gmail.reply"].includes(action)&&!scopes.includes(gmailSend))throw new Error("Reconnect Google Workspace and grant Gmail send access before using this action.");
+ if(["drive.search","drive.upload"].includes(action)&&!scopes.includes(driveFile))throw new Error("Reconnect Google Workspace and grant Google Drive file access before using this action.");
+ if(["calendar.list","calendar.create"].includes(action)&&!scopes.includes(calendarEvents))throw new Error("Reconnect Google Workspace and grant Google Calendar events access before using this action.");
+ if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list"].includes(action)){
+  if(!requestPlanId)throw new Error("External write action requires an approved request plan");
+  const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",workspaceId).maybeSingle();
+  if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))throw new Error("External write action is blocked until the exact request plan is approved");
+ }
  const {data:raw,error:re}=await admin.rpc("read_vault_secret",{p_secret_id:cred.vault_secret_id});if(re||typeof raw!=="string")throw new Error("Integration credential could not be read");
  let token:any;try{token=JSON.parse(raw);}catch{token={access_token:raw};}
  if(token.expires_at&&new Date(token.expires_at).getTime()<Date.now()+60000){
@@ -169,11 +177,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  const getHeader=(headers:any[],name:string)=>String((headers||[]).find((h:any)=>String(h.name||"").toLowerCase()===name.toLowerCase())?.value||"");
  const extractText=(part:any):string=>{if(!part)return "";if(part.mimeType==="text/plain"&&part.body?.data)return decodeBase64Url(part.body.data);for(const child of (part.parts||[])){const found=extractText(child);if(found)return found;}if(part.mimeType==="text/html"&&part.body?.data)return decodeBase64Url(part.body.data).replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ").trim();return "";};
  const parseMessage=(m:any)=>{const h=m.payload?.headers||[];const from=getHeader(h,"From");const fromEmail=(from.match(/<([^>]+)>/)?.[1]||from).trim();return {messageId:m.id,threadId:m.threadId,from,fromEmail,to:getHeader(h,"To"),subject:getHeader(h,"Subject"),date:getHeader(h,"Date"),snippet:m.snippet||"",rfc822MessageId:getHeader(h,"Message-ID"),references:getHeader(h,"References"),body:extractText(m.payload).slice(0,12000)};};
- if(action==="gmail.send"){
-  if(!requestPlanId)throw new Error("Gmail send requires an approved request plan");
-  const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",workspaceId).maybeSingle();
-  if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))throw new Error("Gmail send is blocked until the exact request plan is approved");
- }
+
  if(action==="gmail.search"){
   const query=String(payload.query||"").slice(0,500),maxResults=Math.max(1,Math.min(50,Number(payload.maxResults||20)));
   const params=new URLSearchParams({maxResults:String(maxResults)});if(query)params.set("q",query);if(payload.pageToken)params.set("pageToken",String(payload.pageToken));
@@ -184,6 +188,18 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const messageId=String(payload.messageId||source?.messageId||source?.id||source?.messages?.[0]?.id||"");
   if(!messageId)throw new Error("Gmail get requires a message ID. Search for the email first.");
   endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(messageId)+"?format=full";method="GET";requestBody={};
+ }
+ if(action==="drive.search"){
+  const q=String(payload.query||"trashed = false").slice(0,500),maxResults=Math.max(1,Math.min(100,Number(payload.maxResults||25)));
+  const params=new URLSearchParams({q,pageSize:String(maxResults),orderBy:"modifiedTime desc",fields:"files(id,name,mimeType,webViewLink,modifiedTime,size),nextPageToken"});
+  if(payload.pageToken)params.set("pageToken",String(payload.pageToken));
+  endpoint="https://www.googleapis.com/drive/v3/files?"+params.toString();method="GET";requestBody={};
+ }
+ if(action==="calendar.list"){
+  const calendarId=String(payload.calendarId||"primary");
+  const params=new URLSearchParams({singleEvents:"true",orderBy:"startTime",maxResults:String(Math.max(1,Math.min(100,Number(payload.maxResults||25)))),fields:"items(id,summary,description,start,end,status,htmlLink),nextPageToken"});
+  if(payload.timeMin)params.set("timeMin",String(payload.timeMin));if(payload.timeMax)params.set("timeMax",String(payload.timeMax));if(payload.pageToken)params.set("pageToken",String(payload.pageToken));
+  endpoint="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(calendarId)+"/events?"+params.toString();method="GET";requestBody={};
  }
  if(action==="gmail.digest"){
   const query=String(payload.query||"newer_than:7d").slice(0,500),maxResults=Math.max(1,Math.min(200,Number(payload.maxResults||200)));
@@ -261,13 +277,39 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw};method="POST";
 }
+  if(action==="drive.upload"){
+   const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   if(!artifact)throw new Error("Google Drive upload requires a generated AUTONOMIQ artifact");
+   const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
+   if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Drive upload artifact is not owned by this workspace");
+   const downloaded=await admin.storage.from(bucket).download(path);if(downloaded.error||!downloaded.data)throw new Error("Could not read the generated artifact for Drive upload");
+   const bytes=new Uint8Array(await downloaded.data.arrayBuffer());if(bytes.length>20*1024*1024)throw new Error("Drive upload is limited to 20 MB per file");
+   const boundary="autonomiq_"+crypto.randomUUID().replaceAll("-","");
+   const metadata={name:String(payload.name||artifact.fileName||"AUTONOMIQ artifact").slice(0,180),mimeType:String(artifact.mimeType||"application/octet-stream"),...(payload.folderId?{parents:[String(payload.folderId)]}:{})};
+   const prefix=new TextEncoder().encode("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(metadata)+"\r\n--"+boundary+"\r\nContent-Type: "+metadata.mimeType+"\r\n\r\n");
+   const suffix=new TextEncoder().encode("\r\n--"+boundary+"--");
+   const body=new Uint8Array(prefix.length+bytes.length+suffix.length);body.set(prefix,0);body.set(bytes,prefix.length);body.set(suffix,prefix.length+bytes.length);
+   endpoint="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,size";method="POST";
+   requestBody={__rawBody:body,__contentType:"multipart/related; boundary="+boundary};
+  }
+  if(action==="calendar.create"){
+   const event=payload.event&&typeof payload.event==="object"?payload.event:payload;
+   const summary=String(event.summary||"").trim(),start=event.start,end=event.end;
+   if(!summary||!start||!end)throw new Error("Calendar event requires summary, start and end");
+   const toDate=(v:any)=>new Date(typeof v==="string"?v:String(v.dateTime||v.date||""));
+   const startDate=toDate(start),endDate=toDate(end);
+   if(!Number.isFinite(startDate.getTime())||!Number.isFinite(endDate.getTime())||endDate<=startDate)throw new Error("Calendar event start/end times are invalid");
+   const calendarId=String(payload.calendarId||"primary");
+   endpoint="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(calendarId)+"/events";method="POST";
+   requestBody={summary,description:String(event.description||"").slice(0,8000),location:String(event.location||"").slice(0,1000),start,end,...(Array.isArray(event.attendees)?{attendees:event.attendees.slice(0,50).map((a:any)=>({email:String(a.email||"")})).filter((a:any)=>a.email.includes("@"))}:{})};
+  }
   if(action==="sheets.append"){const spreadsheetId=String(payload.spreadsheetId||"");const range=String(payload.range||"");const values=payload.values;if(!/^[A-Za-z0-9_-]{10,200}$/.test(spreadsheetId))throw new Error("Google Sheets append requires a valid spreadsheetId");if(!range.trim()||range.length>200)throw new Error("Google Sheets append requires a valid A1 range");if(!Array.isArray(values)||values.length<1||values.length>500||values.some((row:any)=>!Array.isArray(row)||row.length<1||row.length>100||row.some((cell:any)=>!(cell===null||["string","number","boolean"].includes(typeof cell)))))throw new Error("Google Sheets values must contain 1–500 rows of up to 100 simple cells");endpoint="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(spreadsheetId)+"/values/"+encodeURIComponent(range)+":append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS";requestBody={values,majorDimension:"ROWS"};}
  if(action==="chat.postMessage"){if(!payload.channel||!payload.text)throw new Error("Slack post requires channel and text");endpoint="https://slack.com/api/chat.postMessage";}
  if(action==="issues.create"){if(!payload.owner||!payload.repo||!payload.title)throw new Error("GitHub issue requires owner, repo and title");if(!/^[A-Za-z0-9_.-]+$/.test(payload.owner)||!/^[A-Za-z0-9_.-]+$/.test(payload.repo))throw new Error("Invalid GitHub repository");endpoint="https://api.github.com/repos/"+encodeURIComponent(payload.owner)+"/"+encodeURIComponent(payload.repo)+"/issues";}
  if(action==="mail.send"){if(!payload.message)throw new Error("Microsoft mail send requires message");endpoint="https://graph.microsoft.com/v1.0/me/sendMail";requestBody={message:payload.message,saveToSentItems:true};}
  if(action==="whatsapp.send"){const phoneId=String(token.phone_number_id||"");const to=String(payload.to||"");const text=String(payload.text||"");if(!/^\d{5,20}$/.test(phoneId))throw new Error("WhatsApp Phone Number ID is missing or invalid");if(!/^\+[1-9]\d{7,14}$/.test(to))throw new Error("WhatsApp recipient must be in E.164 format, including country code");if(!text.trim()||text.length>4096)throw new Error("WhatsApp text message must contain 1–4096 characters");endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";requestBody={messaging_product:"whatsapp",to,type:"text",text:{body:text}};}
  const nodeId=String(node.id),started=new Date().toISOString();
- const readOnlyAction=["gmail.search","gmail.get","gmail.digest"].includes(action);
+ const readOnlyAction=["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list"].includes(action);
  const summarize=(value:any)=>({
   ok:true,provider:integration.provider,action,
   providerMessageId:value?.messages?.[0]?.id??value?.id??value?.message_id??value?.ts??null,updatedRange:value?.updates?.updatedRange??null,updatedRows:value?.updates?.updatedRows??null,
@@ -285,7 +327,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  let response:Response,result:any={};
  try{
   if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
-  else {const init:any={method,headers:{Authorization:"Bearer "+token.access_token,"Content-Type":"application/json","Accept":"application/json","User-Agent":"AUTONOMIQ"},signal:AbortSignal.timeout(20000)};if(method!=="GET")init.body=JSON.stringify(requestBody);response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
+  else {const init:any={method,headers:{Authorization:"Bearer "+token.access_token,"Content-Type":requestBody?.__contentType||"application/json","Accept":"application/json","User-Agent":"AUTONOMIQ"},signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||JSON.stringify(requestBody);response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
   if(action==="gmail.search"){
    const messages=Array.isArray(result.messages)?result.messages:[];
    if(payload.includeBody!==false){const enriched=[];for(const item of messages.slice(0,10)){const full=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(item.id)+"?format=full",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});const m=await full.json().catch(()=>({}));if(full.ok)enriched.push({id:m.id,threadId:m.threadId,from:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="from")?.value||"",subject:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="subject")?.value||"",snippet:m.snippet||"",body:extractText(m.payload).slice(0,8000)});}
@@ -293,6 +335,10 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    }else workflowOutput={messages:messages.map((m:any)=>({id:m.id,threadId:m.threadId})),nextPageToken:result.nextPageToken||null,resultSizeEstimate:result.resultSizeEstimate||messages.length};
   }
   if(action==="gmail.get")workflowOutput=parseMessage(result);
+  if(action==="drive.search")workflowOutput={files:Array.isArray(result.files)?result.files:[],nextPageToken:result.nextPageToken??null};
+  if(action==="calendar.list")workflowOutput={events:Array.isArray(result.items)?result.items:[],nextPageToken:result.nextPageToken??null};
+  if(action==="drive.upload")workflowOutput={fileId:result.id??null,name:result.name??null,mimeType:result.mimeType??null,webViewLink:result.webViewLink??null,size:result.size??null};
+  if(action==="calendar.create")workflowOutput={eventId:result.id??null,summary:result.summary??null,htmlLink:result.htmlLink??null,start:result.start??null,end:result.end??null};
  }catch(error){
   if(execution)await admin.from("integration_execution_logs").update({status:"failed",error_code:"DELIVERY_STATUS_UNKNOWN",response_metadata:{provider:integration.provider,action,deliveryStatus:"unknown"},finished_at:new Date().toISOString()}).eq("id",execution.id);
   throw new Error(readOnlyAction?"Gmail read request failed: "+String(error instanceof Error?error.message:error).slice(0,180):"Provider request ended without a confirmed response. Delivery status is unknown; AUTONOMIQ will not resend automatically.");
