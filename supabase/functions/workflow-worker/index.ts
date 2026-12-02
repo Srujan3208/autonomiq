@@ -119,16 +119,29 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
     usageRecorded: result.usageRecorded, usageFinalized: result.usageFinalized, fallbackCount: result.fallbackCount } };
 }
 async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:string,requestedBy?:string|null,requestPlanId?:string|null){
- const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
- const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status,connected_by").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
- if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
+ const cfg=node.data?.config||{};let integrationId=String(cfg.integrationId||"");const action=String(cfg.action||"");
+ let {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
+ if((ie||!integration||integration.status!=="connected")&&requestedBy){
+  const provider=action.startsWith("gmail.")||action.startsWith("sheets.")||action.startsWith("drive.")||action.startsWith("calendar.")?"google":action.startsWith("outlook.")||action.startsWith("onedrive.")||action==="mail.send"?"microsoft":action.startsWith("whatsapp.")?"whatsapp":action.startsWith("telegram.")?"telegram":action.startsWith("discord.")?"discord":action.startsWith("twilio.")?"twilio":action==="chat.postMessage"?"slack":action==="issues.create"?"github":null;
+  if(provider){const replacement=await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("workspace_id",workspaceId).eq("provider",provider).eq("status","connected").eq("connected_by",requestedBy).order("created_at",{ascending:false}).limit(1).maybeSingle();if(!replacement.error&&replacement.data){integration=replacement.data;ie=null;integrationId=String(replacement.data.id);}}
+ }
+ if(ie||!integration||integration.status!=="connected")throw new Error("No active "+(action.startsWith("gmail.")?"Gmail":action.split(".")[0])+" connection is available for the user who started this workflow. Reconnect the integration in this account.");
  const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
- const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes,owner_user_id,sharing_scope").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).or(requestedBy?`owner_user_id.eq.${requestedBy},sharing_scope.eq.workspace`:"sharing_scope.eq.workspace").order("created_at",{ascending:false}).limit(1).maybeSingle();
+ let cred:any=null;let ce:any=null;
+ if(requestedBy){
+  const owned=await admin.from("integration_credentials").select("id,vault_secret_id,scopes,owner_user_id,sharing_scope").eq("integration_id",integrationId).eq("workspace_id",workspaceId).eq("owner_user_id",requestedBy).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  if(owned.error)ce=owned.error;else cred=owned.data;
+ }
+ if(!cred&&!ce){
+  const shared=await admin.from("integration_credentials").select("id,vault_secret_id,scopes,owner_user_id,sharing_scope").eq("integration_id",integrationId).eq("workspace_id",workspaceId).eq("sharing_scope","workspace").is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  ce=shared.error;cred=shared.data;
+ }
  if(ce||!cred)throw new Error("Active integration credential not found");
+ if(cred.sharing_scope==="private"&&cred.owner_user_id!==requestedBy)throw new Error("This private integration credential belongs to a different user");
  if(cred.sharing_scope!=="workspace"&&(!requestedBy||cred.owner_user_id!==requestedBy))throw new Error("This integration credential is private to another user");
  if(cred.owner_user_id&&integration.connected_by&&cred.owner_user_id!==integration.connected_by)throw new Error("Integration credential owner mismatch");
- const scopes=Array.isArray(cred.scopes)?cred.scopes.map(String):[];
+ const scopes=[...new Set([...(Array.isArray(cred.scopes)?cred.scopes.map(String):[]),...(Array.isArray(integration.scopes)?integration.scopes.map(String):[])])];
  const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
  const driveFile="https://www.googleapis.com/auth/drive.file",driveMetadata="https://www.googleapis.com/auth/drive.metadata.readonly",calendarEvents="https://www.googleapis.com/auth/calendar.events";
  const msMailRead="Mail.Read",msMailSend="Mail.Send",msMailWrite="Mail.ReadWrite",msCalendar="Calendars.ReadWrite",msFiles="Files.ReadWrite";
@@ -280,21 +293,48 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    messages.push(...batch.filter((item:any)=>item!==null));
   }
   const messageBatches:any[][]=[];for(let offset=0;offset<messages.length;offset+=50)messageBatches.push(messages.slice(offset,offset+50));
+  const extractiveSummary=(items:any[])=>{
+   const senders=new Map<string,number>(),subjects=new Map<string,number>(),attention:string[]=[];
+   for(const item of items){
+    const sender=String(item.from||"Unknown sender").trim().slice(0,140),subject=String(item.subject||"(no subject)").trim().slice(0,180);
+    senders.set(sender,(senders.get(sender)||0)+1);subjects.set(subject,(subjects.get(subject)||0)+1);
+    const evidence=(subject+" "+String(item.snippet||"")+" "+String(item.body||"")).replace(/\s+/g," ").trim();
+    if(/\b(urgent|action required|deadline|overdue|please reply|follow up|approval needed|payment due|invoice due|meeting request)\b/i.test(evidence))attention.push("- "+subject+" — "+sender+" ("+String(item.date||"date unavailable")+")");
+   }
+   const top=(map:Map<string,number>)=>[...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([label,count])=>"- "+label+" ("+count+")");
+   return ["Email activity summary (extractive fallback; AI model unavailable)","Search: "+query,"Messages reviewed: "+items.length,"More matching messages available: "+(hasMore?"yes":"no"),"","Top senders:",...(top(senders).length?top(senders):["- No sender data available"]),"","Most frequent subjects:",...(top(subjects).length?top(subjects):["- No subject data available"]),"","Messages containing possible action/urgency keywords:",...(attention.slice(0,20).length?attention.slice(0,20):["- No keyword matches detected"]),"","This is an evidence-based extractive summary of the retrieved messages. It does not infer intent beyond the listed subjects and keyword matches."].join("\n");
+  };
   const batchSummaries=await Promise.all(messageBatches.map(async(batch:any[],index:number)=>{
    const emailBatchText=batch.map((m:any,i:number)=>"EMAIL "+(index*50+i+1)+"\nFrom: "+m.from+"\nSubject: "+m.subject+"\nDate: "+m.date+"\nSnippet: "+m.snippet+"\nBody:\n"+m.body).join("\n\n---\n\n").slice(0,65000);
-   const response=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({workspaceId,...(requestedBy?{userId:requestedBy}:{}),...(requestPlanId?{requestPlanId}:{}),task:"chat",mode:"auto",temperature:0.2,maxTokens:1400,messages:[{role:"system",content:"You are AUTONOMIQ's email analyst. Summarize only the supplied Gmail messages in this batch. Do not invent facts. Extract important topics, decisions, deadlines, pending actions with sender and subject, unanswered messages and risks. Keep sender/subject/date references. State when evidence is missing."},{role:"user",content:"Summarize batch "+(index+1)+" of "+messageBatches.length+" for "+query+". Emails in this batch: "+batch.length+".\n\n"+emailBatchText}]}),signal:AbortSignal.timeout(55000)});
-   const data=await response.json().catch(()=>({}));if(!response.ok||!data.ok)throw new Error("Email summary model failed for batch "+(index+1)+": "+String(data.error?.message||response.status).slice(0,160));
-   return {content:String(data.content||""),provider:data.provider,model:data.model};
+   try{
+    const response=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({workspaceId,...(requestedBy?{userId:requestedBy}:{}),...(requestPlanId?{requestPlanId}:{}),task:"chat",mode:"auto",temperature:0.2,maxTokens:1400,messages:[{role:"system",content:"You are AUTONOMIQ's email analyst. Summarize only the supplied Gmail messages in this batch. Do not invent facts. Extract important topics, decisions, deadlines, pending actions with sender and subject, unanswered messages and risks. Keep sender/subject/date references. State when evidence is missing."},{role:"user",content:"Summarize batch "+(index+1)+" of "+messageBatches.length+" for "+query+". Emails in this batch: "+batch.length+".\n\n"+emailBatchText}]}),signal:AbortSignal.timeout(55000)});
+    const data=await response.json().catch(()=>({}));if(!response.ok||!data.ok)throw new Error(String(data.error?.message||response.status));
+    return {content:String(data.content||""),provider:data.provider,model:data.model,fallback:false};
+   }catch(error){
+    console.warn("Email summary model unavailable for batch",index+1,String(error).slice(0,160));
+    return {content:extractiveSummary(batch),provider:"extractive",model:"extractive-fallback",fallback:true};
+   }
   }));
-  let summary="No emails matched the requested Gmail search window.",provider:string|null=null,model:string|null=null;
-  if(batchSummaries.length===1){summary=batchSummaries[0].content;provider=batchSummaries[0].provider??null;model=batchSummaries[0].model??null;}
-  else if(batchSummaries.length>1){
-   const combined=batchSummaries.map((item:any,index:number)=>"BATCH SUMMARY "+(index+1)+":\n"+item.content).join("\n\n---\n\n").slice(0,50000);
-   const finalResponse=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({workspaceId,...(requestedBy?{userId:requestedBy}:{}),...(requestPlanId?{requestPlanId}:{}),task:"chat",mode:"auto",temperature:0.1,maxTokens:3500,messages:[{role:"system",content:"You are AUTONOMIQ's chief email analyst. Combine the supplied batch summaries into one accurate weekly report. Deduplicate repeated topics and actions. Include an executive summary, topics, important messages, decisions, deadlines, pending action items with owners/senders, unanswered messages and risks. Do not invent facts; note that the report covers the supplied messages only."},{role:"user",content:"Create one consolidated report for "+messages.length+" emails matching "+query+". More matching messages remain beyond the retrieval cap: "+hasMore+".\n\n"+combined}]}),signal:AbortSignal.timeout(65000)});
-   const finalData=await finalResponse.json().catch(()=>({}));if(!finalResponse.ok||!finalData.ok)throw new Error("Final email report merge failed: "+String(finalData.error?.message||finalResponse.status).slice(0,160));
-   summary=String(finalData.content||"");provider=finalData.provider??null;model=finalData.model??null;
+  let summary="No emails matched the requested Gmail search window.",provider:string|null=null,model:string|null=null,summaryMode="no_messages";
+  if(messages.length){
+   summaryMode="ai";
+   if(batchSummaries.some((item:any)=>item.fallback)){
+    summary=extractiveSummary(messages);provider="extractive";model="extractive-fallback";summaryMode="extractive_fallback";
+   }else if(batchSummaries.length===1){
+    summary=batchSummaries[0].content;provider=batchSummaries[0].provider??null;model=batchSummaries[0].model??null;
+   }else if(batchSummaries.length>1){
+    try{
+     const combined=batchSummaries.map((item:any,index:number)=>"BATCH SUMMARY "+(index+1)+":\n"+item.content).join("\n\n---\n\n").slice(0,50000);
+     const finalResponse=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({workspaceId,...(requestedBy?{userId:requestedBy}:{}),...(requestPlanId?{requestPlanId}:{}),task:"chat",mode:"auto",temperature:0.1,maxTokens:3500,messages:[{role:"system",content:"You are AUTONOMIQ's chief email analyst. Combine the supplied batch summaries into one accurate weekly report. Deduplicate repeated topics and actions. Include an executive summary, topics, important messages, decisions, deadlines, pending action items with owners/senders, unanswered messages and risks. Do not invent facts; note that the report covers the supplied messages only."},{role:"user",content:"Create one consolidated report for "+messages.length+" emails matching "+query+". More matching messages remain beyond the retrieval cap: "+hasMore+".\n\n"+combined}]}),signal:AbortSignal.timeout(65000)});
+     const finalData=await finalResponse.json().catch(()=>({}));if(!finalResponse.ok||!finalData.ok)throw new Error(String(finalData.error?.message||finalResponse.status));
+     summary=String(finalData.content||"");provider=finalData.provider??null;model=finalData.model??null;
+    }catch(error){
+     console.warn("Email summary merge unavailable; using extractive fallback",String(error).slice(0,160));
+     summary=extractiveSummary(messages);provider="extractive";model="extractive-fallback";summaryMode="extractive_fallback";
+    }
+   }
   }
-  workflowOutput={summary,messageCount:messages.length,query,hasMore,maxResults,generatedAt:new Date().toISOString(),model,provider};endpoint="gmail.digest";requestBody={};
+  workflowOutput={summary,messageCount:messages.length,query,hasMore,maxResults,generatedAt:new Date().toISOString(),model,provider,summaryMode};endpoint="gmail.digest";requestBody={};
  }
  if(action==="gmail.reply"){
   const source=incoming?.context&&typeof incoming.context==="object"?incoming.context:(incoming?.result&&typeof incoming.result==="object"?incoming.result:{});
@@ -312,7 +352,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  let raw=String(payload.raw??"");
  if(!raw){
   const to=String(payload.to??"").trim(),subject=String(payload.subject??"Message from AUTONOMIQ").trim(),body=String(payload.body??payload.summary??incoming?.result?.summary??"").trim();
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to))throw new Error("Gmail send requires a valid recipient email address");
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw new Error("Gmail send requires a valid recipient email address");
   if(!body||body.length>100000)throw new Error("Gmail send requires an email body of 1–100,000 characters");
   const base64Bytes=(bytes:Uint8Array)=>{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
   const base64Text=(value:string)=>base64Bytes(new TextEncoder().encode(value));
@@ -459,15 +499,16 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
  const resolvePath=(value:any,path:string)=>path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],value);
  const configuredContent=typeof cfg.content==="string"?cfg.content:"";
  const workflowOutputs=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
- const resolvedTemplate=configuredContent.replace(/\\{\\{\\s*([A-Za-z0-9_-]+)\\.([A-Za-z0-9_.-]+)\\s*\\}\\}/g,(_match:string,nodeId:string,path:string)=>{
+ const resolvedTemplate=configuredContent.replace(/\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_.-]+)\s*\}\}/g,(_match:string,nodeId:string,path:string)=>{
   const output=workflowOutputs[nodeId];if(output===undefined||output===null)return _match;
   if(path==="output"||path==="text")return typeof output==="string"?output:(typeof output.text==="string"?output.text:(typeof output.summary==="string"?output.summary:(typeof output.result?.summary==="string"?output.result.summary:JSON.stringify(output))));
   const selected=resolvePath(output,path);return selected===undefined||selected===null?_match:(typeof selected==="string"?selected:JSON.stringify(selected));
  });
- if(/\\{\\{\\s*[A-Za-z0-9_-]+\\.[A-Za-z0-9_.-]+\\s*\\}\\}/.test(resolvedTemplate))throw new Error("Document content contains an unresolved workflow output.");
- const mappedContent=resolvedTemplate.match(/^\\s*\\$\\.([A-Za-z0-9_.-]+)\\s*$/);
- const selectedContent=mappedContent?resolvePath(source,mappedContent[1]):undefined;
+ if(/\{\{\s*[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+\s*\}\}/.test(resolvedTemplate))throw new Error("Document content contains an unresolved workflow output.");
+ const mappedContent=resolvedTemplate.match(/^\s*\$\.([A-Za-z0-9_.-]+)\s*$/);
+ const selectedContent=mappedContent?(mappedContent[1]==="output"?(source?.output??source?.text??source?.summary??source?.result?.summary??source?.content??source):resolvePath(source,mappedContent[1])):undefined;
  const contentValue=selectedContent??(configuredContent.includes("{{")?resolvedTemplate:(cfg.content??source?.summary??source?.text??source?.content??source?.output??input?.summary??input?.text??input?.content??input?.output??source??input));
+ 
  if(typeof contentValue==="string"&&/\\{\\{\\s*[A-Za-z0-9_-]+\\.[A-Za-z0-9_.-]+\\s*\\}\\}/.test(contentValue))throw new Error("Document content template could not be resolved from a completed upstream node.");
  const content=typeof contentValue==="string"?contentValue:JSON.stringify(contentValue??"").slice(0,100000);
  if(!content.trim())throw new Error("Document generator received no content");

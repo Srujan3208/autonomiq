@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink } from "lucide-react";
 import "./website-audits.css";
@@ -12,6 +12,31 @@ type AuditResult = {
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null> }[];
   findings: Finding[]; coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number };
 };
+type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
+const devicePresets: DevicePreset[] = [
+  { id:"iphone-16-pro",label:"iPhone 16 Pro",maker:"Apple",group:"Phones",width:402,height:874 },
+  { id:"iphone-16-pro-max",label:"iPhone 16 Pro Max",maker:"Apple",group:"Phones",width:440,height:956 },
+  { id:"iphone-se",label:"iPhone SE",maker:"Apple",group:"Phones",width:375,height:667 },
+  { id:"galaxy-s25-ultra",label:"Galaxy S25 Ultra",maker:"Samsung",group:"Phones",width:412,height:915 },
+  { id:"galaxy-a55",label:"Galaxy A55",maker:"Samsung",group:"Phones",width:390,height:844 },
+  { id:"galaxy-z-fold-inner",label:"Galaxy Z Fold (inner)",maker:"Samsung",group:"Phones",width:884,height:1104 },
+  { id:"pixel-9-pro",label:"Pixel 9 Pro",maker:"Google",group:"Phones",width:412,height:915 },
+  { id:"oneplus-13",label:"OnePlus 13",maker:"OnePlus",group:"Phones",width:412,height:919 },
+  { id:"xiaomi-15",label:"Xiaomi 15",maker:"Xiaomi",group:"Phones",width:393,height:873 },
+  { id:"vivo-x200",label:"Vivo X200",maker:"Vivo",group:"Phones",width:393,height:873 },
+  { id:"oppo-find-x8",label:"OPPO Find X8",maker:"OPPO",group:"Phones",width:393,height:873 },
+  { id:"motorola-edge-50",label:"Motorola Edge 50",maker:"Motorola",group:"Phones",width:393,height:852 },
+  { id:"ipad-pro-11",label:"iPad Pro 11-inch",maker:"Apple",group:"Tablets",width:834,height:1194 },
+  { id:"ipad-air-11",label:"iPad Air 11-inch",maker:"Apple",group:"Tablets",width:820,height:1180 },
+  { id:"galaxy-tab-s10",label:"Galaxy Tab S10",maker:"Samsung",group:"Tablets",width:800,height:1280 },
+  { id:"lenovo-tab-p12",label:"Lenovo Tab P12",maker:"Lenovo",group:"Tablets",width:800,height:1280 },
+  { id:"surface-pro-11",label:"Surface Pro 11",maker:"Microsoft",group:"Tablets",width:912,height:1368 },
+  { id:"laptop-1366",label:"Laptop HD",maker:"Generic",group:"Laptops & desktops",width:1366,height:768 },
+  { id:"laptop-1440",label:"Laptop QHD",maker:"Generic",group:"Laptops & desktops",width:1440,height:900 },
+  { id:"desktop-1920",label:"Desktop Full HD",maker:"Generic",group:"Laptops & desktops",width:1920,height:1080 },
+  { id:"desktop-2560",label:"Desktop QHD / wide",maker:"Generic",group:"Laptops & desktops",width:2560,height:1440 },
+];
+
 type AuditJob = {
   id: string; target_url: string; status: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress: number; stage: string; result?: AuditResult; error?: { message?: string }; report_path?: string;
@@ -47,7 +72,26 @@ export default function WebsiteAuditsPage() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [selectedDevice, setSelectedDevice] = useState("iphone-16-pro");
+  const [previewScale, setPreviewScale] = useState(1);
+  const previewStageRef = useRef<HTMLDivElement>(null);
+  const currentDevice = devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const active = jobs.find(job => job.id === activeId) || null;
+  useEffect(() => {
+    const stage = previewStageRef.current;
+    if (!stage) return;
+    const device = devicePresets.find(item => item.id === selectedDevice) || devicePresets[0];
+    const updateScale = () => {
+      const availableWidth = Math.max(240, stage.clientWidth - 28);
+      setPreviewScale(Math.min(1, availableWidth / device.width, 620 / device.height));
+    };
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [selectedDevice]);
+
   const result = active?.result;
 
   const refresh = useCallback(async () => {
@@ -68,7 +112,7 @@ export default function WebsiteAuditsPage() {
       if (alive) {
         const items = Array.isArray(data.jobs) ? data.jobs : [];
         setJobs(items);
-        if (items[0]) setActiveId(items[0].id);
+        if (items[0]) { setActiveId(items[0].id); setPreviewUrl(items[0].target_url); }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
       .finally(() => { if (alive) setLoading(false); });
@@ -104,6 +148,7 @@ export default function WebsiteAuditsPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.job?.id) throw new Error(data.error || "Could not start the website audit.");
+      setPreviewUrl(targetUrl.trim());
       setJobs(old => [data.job, ...old]);
       setActiveId(data.job.id);
       setTargetUrl("");
@@ -161,9 +206,53 @@ export default function WebsiteAuditsPage() {
           <div>
             <div className="audit-kicker">Automated quality assurance</div>
             <h1>Know what breaks<br/>before your users do.</h1>
-            <p>Give AUTONOMIQ a public website URL. Supabase checks public pages, HTTP responses, page metadata, accessibility signals and security headers, then creates a downloadable PDF. Browser rendering, JavaScript execution and device emulation are not included in this release.</p>
+            <p>Give AUTONOMIQ a public website URL to inspect public pages, HTTP responses, metadata, accessibility signals and security headers. Use the live preview below to manually interact with different screen sizes; automated browser clicks and JavaScript testing require a separate browser runner.</p>
           </div>
           <div className="audit-hero-stat"><strong>12 pages</strong><span>Maximum crawl depth per audit · read-only checks</span></div>
+        </section>
+
+        <section className="audit-preview-card">
+          <div className="audit-preview-heading">
+            <div>
+              <div className="audit-kicker">Manual live preview</div>
+              <h2>See your website on real device-sized screens.</h2>
+              <p>Choose a phone brand, tablet or desktop size, then interact with the page directly in the preview.</p>
+            </div>
+            <div className="audit-preview-controls">
+              <label htmlFor="audit-device">Device profile</label>
+              <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
+                {(["Phones","Tablets","Laptops & desktops"] as const).map(group => (
+                  <optgroup key={group} label={group}>
+                    {devicePresets.filter(device => device.group === group).map(device => (
+                      <option key={device.id} value={device.id}>{device.maker} · {device.label} ({device.width} × {device.height})</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
+            </div>
+          </div>
+          {previewUrl ? (
+            <>
+              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(currentDevice.height * previewScale) + 52}}>
+                <div className="audit-device-frame" style={{width: currentDevice.width, height: currentDevice.height + 42, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
+                  <div className="audit-device-frame-bar"><span/><span/><span/><strong>{shortUrl(previewUrl)}</strong></div>
+                  <iframe title={"Manual preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups"/>
+                </div>
+              </div>
+              <div className="audit-preview-foot">
+                <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
+                <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
+              </div>
+              <p className="audit-preview-note">This is a real, manually interactive iframe preview. Some websites block embedding and must be opened in a new tab. The automated Supabase audit below still performs HTTP/HTML checks only; it does not automatically click buttons, submit forms or execute browser tests.</p>
+            </>
+          ) : (
+            <div className="audit-preview-empty">
+              <Globe2 size={24}/>
+              <strong>Start an audit to load your website preview</strong>
+              <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
+            </div>
+          )}
         </section>
 
         <div className="audit-layout">
