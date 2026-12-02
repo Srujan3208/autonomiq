@@ -24,6 +24,10 @@ services:
           property: connectionString
       - key: WORKER_QUEUE
         value: autonomiq:document-jobs
+      - key: AUDIT_QUEUE
+        value: autonomiq:website-audit-jobs
+      - key: AUDIT_QUEUE
+        value: autonomiq:website-audit-jobs
 
   - type: worker
     name: autonomiq-document-worker
