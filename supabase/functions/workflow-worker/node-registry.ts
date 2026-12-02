@@ -111,6 +111,14 @@ export function validateNodes(nodes: RegistryNode[]): void {
         (typeof cfg.mapping !== "object" || cfg.mapping === null || Array.isArray(cfg.mapping))) {
       issues.push(`Node "${id}" (${r.kind}) mapping must be an object`);
     }
+    if(r.kind==="database"&&cfg.operation!==undefined){
+      const operation=String(cfg.operation).toLowerCase();
+      if(!["select","insert","update","delete"].includes(operation))issues.push(`Node "${id}" database operation must be select, insert, update or delete`);
+      if(!/^[a-z][a-z0-9_-]{0,62}$/.test(String(cfg.collection||"")))issues.push(`Node "${id}" database requires a valid collection name`);
+      if(cfg.filters!==undefined&&(typeof cfg.filters!=="object"||cfg.filters===null||Array.isArray(cfg.filters)))issues.push(`Node "${id}" database filters must be an object`);
+      if(["insert","update"].includes(operation)&&!(cfg.data&&typeof cfg.data==="object"&&!Array.isArray(cfg.data))&&!(Array.isArray(cfg.records)))issues.push(`Node "${id}" database ${operation} requires data or records`);
+      if(["update","delete"].includes(operation)&&!cfg.id&&!(cfg.filters&&Object.keys(cfg.filters).length))issues.push(`Node "${id}" database ${operation} requires an id or filters`);
+    }
   }
   if (issues.length) throw new NodeValidationError(issues);
 }
