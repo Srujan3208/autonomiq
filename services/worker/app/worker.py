@@ -79,6 +79,25 @@ def _mark_failed(client: Client, job: dict[str, Any], exc: Exception) -> None:
     }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
 
 
+def _claim_atomic(broker: redis.Redis, raw: bytes) -> str:
+    job = json.loads(raw.decode("utf-8"))
+    job_id = str(job.get("job_id", ""))
+    if not job_id:
+        raise ValueError("Queue job has no id")
+    # The producer must never publish credentials or tenant secrets in a queue payload.
+    return job_id
+
+
+def _process(client: Client, broker: redis.Redis, job: dict[str, Any]) -> dict[str, Any]:
+    kind = job.get("kind")
+    if kind != "document.generate":
+        raise ValueError("Unsupported job kind")
+    result = _run_document(client, job)
+    run_id = str(job.get("run_id", ""))
+    if run_id:
+        broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status": "succeeded", "result": result}))
+    return result
+
 def main() -> None:
     client = create_client(_required("SUPABASE_URL"), _required("SUPABASE_SERVICE_ROLE_KEY"))
     broker = redis.Redis.from_url(_required("RENDER_REDIS_URL"), decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
