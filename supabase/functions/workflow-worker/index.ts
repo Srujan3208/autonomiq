@@ -1,137 +1,640 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-const url=Deno.env.get("SUPABASE_URL")!, anonKey=Deno.env.get("SUPABASE_ANON_KEY")!, serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
-const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
-function orderNodes(nodes:any[],edges:any[]){
- const byId=new Map(nodes.map((node:any)=>[String(node.id),node]));
- const indegree=new Map(nodes.map((node:any)=>[String(node.id),0]));
- const outgoing=new Map(nodes.map((node:any)=>[String(node.id),[] as string[]]));
- for(const edge of edges){
-  const source=String(edge.source??""),target=String(edge.target??"");
-  if(!byId.has(source)||!byId.has(target)) throw new Error("Workflow contains an edge connected to a missing node");
-  outgoing.get(source)!.push(target);
-  indegree.set(target,(indegree.get(target)||0)+1);
+import { PDFDocument, StandardFonts } from "npm:pdf-lib@1.17.1";
+import { Document, Paragraph, TextRun, HeadingLevel, Packer } from "npm:docx@9.5.1";
+import { resolveNode, validateNodes, evalCondition, applyMapping } from "./node-registry.ts";
+
+const url = Deno.env.get("SUPABASE_URL")!;
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const dispatchSecretId = "ab51afaf-2692-4e47-ac85-60de2e9dad45";
+const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const MAX_PARALLEL_NODES = 5;
+
+class WorkflowLeaseLostError extends Error {
+  constructor() {
+    super("Workflow worker lease lost");
+    this.name = "WorkflowLeaseLostError";
+  }
+}
+function safeWorkflowError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "Unknown workflow error");
+  return raw
+    .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
+    .replace(/(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)\s*[:=]\s*["']?[^&\s"']+/gi, "$1=[REDACTED]")
+    .slice(0, 240);
+}
+function isWorkflowLeaseLost(error: unknown): boolean {
+  return error instanceof WorkflowLeaseLostError ||
+    (typeof error === "object" && error !== null &&
+      (error as { name?: unknown }).name === "WorkflowLeaseLostError");
+}
+
+type GraphNode = { id: string | number; type?: string; data?: Record<string, any>; position?: { x?: number; y?: number } };
+type GraphEdge = { source: string | number; target: string | number; sourceHandle?: string | null };
+type StepState = { status: string; output: any; error?: any };
+
+function validateGraph(nodes: GraphNode[], edges: GraphEdge[]) {
+  const ids = new Set(nodes.map(n => String(n.id)));
+  if (ids.size !== nodes.length) throw new Error("Workflow contains duplicate node IDs");
+  const incoming = new Map([...ids].map(id => [id, [] as GraphEdge[]]));
+  const outgoing = new Map([...ids].map(id => [id, [] as string[]]));
+  for (const edge of edges) {
+    const source=String(edge.source), target=String(edge.target);
+    if (!ids.has(source)||!ids.has(target)||source===target) throw new Error("Workflow contains an invalid connection");
+    if (outgoing.get(source)!.includes(target)) throw new Error("Workflow contains duplicate connections");
+    outgoing.get(source)!.push(target);
+    incoming.get(target)!.push(edge);
+  }
+  const indegree=new Map([...ids].map(id=>[id,incoming.get(id)!.length]));
+  const ready=nodes.filter(n=>indegree.get(String(n.id))===0);
+  let visited=0;
+  while(ready.length){
+    ready.sort((a,b)=>Number(a.position?.y??0)-Number(b.position?.y??0)||Number(a.position?.x??0)-Number(b.position?.x??0));
+    const node=ready.shift()!;visited++;
+    for(const next of outgoing.get(String(node.id))!){
+      const d=indegree.get(next)!-1;indegree.set(next,d);
+      if(d===0) ready.push(nodes.find(n=>String(n.id)===next)!);
+    }
+  }
+  if(visited!==nodes.length) throw new Error("Workflow graph contains a cycle");
+  return {incoming,outgoing};
+}
+function conditionValue(output:any):boolean|undefined {
+  return typeof output?.condition==="boolean"?output.condition:undefined;
+}
+function edgeAllowed(edge:GraphEdge,source:StepState):boolean {
+  if(source.status==="skipped") return false;
+  const branch=conditionValue(source.output);
+  const handle=String(edge.sourceHandle??"").toLowerCase();
+  if(branch===undefined||!handle) return true;
+  if(["true","yes","passed","success"].includes(handle)) return branch;
+  if(["false","no","failed","failure"].includes(handle)) return !branch;
+  return true;
+}
+
+async function runAgent(node: GraphNode, input: any, workspaceId: string, requestedBy?: string | null, requestPlanId?: string | null) {
+  const cfg = node.data?.config || {};
+  const agentId = node.data?.agentId || cfg.agentId;
+  let systemPrompt = String(cfg.systemPrompt || "").trim();
+  let provider: string | undefined;
+  let model: string | undefined;
+  let temperature = Number(cfg.temperature ?? 0.2);
+  let maxTokens = Number(cfg.maxTokens ?? 1800);
+  if (agentId && agentId !== "autonomiq-default") {
+    const { data: agent, error: agentError } = await admin.from("agents").select("*").eq("id", agentId).eq("workspace_id", workspaceId).eq("is_active", true).single();
+    if (agentError || !agent) throw new Error("Configured agent is unavailable");
+    systemPrompt = agent.system_prompt || systemPrompt || "You are an automation agent. Return concise, accurate results.";
+    provider = agent.model_provider;
+    model = agent.model_name || undefined;
+    temperature = Number(agent.configuration?.temperature ?? temperature);
+    maxTokens = Number(agent.configuration?.maxTokens ?? maxTokens);
+  }
+  if (!systemPrompt) throw new Error("AI Agent node requires an active agent or a built-in systemPrompt");
+  temperature = Math.max(0, Math.min(1, Number.isFinite(temperature) ? temperature : 0.2));
+  maxTokens = Math.max(64, Math.min(4000, Number.isFinite(maxTokens) ? maxTokens : 1800));
+  const response = await fetch(url + "/functions/v1/model-gateway", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + serviceKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ workspaceId, ...(requestedBy ? { userId: requestedBy } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}),
+      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: JSON.stringify(input) }],
+      task: "chat", mode: "auto", temperature, maxTokens, ...(requestPlanId ? { requestPlanId } : {}) }),
+    signal: AbortSignal.timeout(65000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result?.ok) {
+    const code = String(result?.error?.code ?? "MODEL_GATEWAY_FAILED").slice(0, 80);
+    const message = String(result?.error?.message ?? code).slice(0, 180);
+    throw new Error("Model Gateway " + response.status + ": " + code + ": " + message);
+  }
+  const source = input?.result && typeof input.result === "object" ? input.result : input;
+  return { text: result.content ?? "", context: {
+    messageId: source?.messageId ?? source?.id ?? null, threadId: source?.threadId ?? null,
+    from: source?.from ?? null, fromEmail: source?.fromEmail ?? null, subject: source?.subject ?? null,
+    rfc822MessageId: source?.rfc822MessageId ?? null, references: source?.references ?? null
+  }, usage: { provider: result.provider, model: result.model, requestId: result.requestId,
+    usageRecorded: result.usageRecorded, usageFinalized: result.usageFinalized, fallbackCount: result.fallbackCount } };
+}
+async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:string,requestedBy?:string|null,requestPlanId?:string|null){
+ const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
+ const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
+ if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"],whatsapp:["whatsapp.send"]};
+ if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
+ const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
+ if(ce||!cred)throw new Error("Active integration credential not found");
+ const scopes=Array.isArray(cred.scopes)?cred.scopes.map(String):[];
+ const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
+ if(["gmail.search","gmail.get","gmail.digest","gmail.reply"].includes(action)&&!scopes.includes(gmailRead))throw new Error("Reconnect Google Workspace and grant Gmail read access before using this action.");
+ if(["gmail.send","gmail.reply"].includes(action)&&!scopes.includes(gmailSend))throw new Error("Reconnect Google Workspace and grant Gmail send access before using this action.");
+ const {data:raw,error:re}=await admin.rpc("read_vault_secret",{p_secret_id:cred.vault_secret_id});if(re||typeof raw!=="string")throw new Error("Integration credential could not be read");
+ let token:any;try{token=JSON.parse(raw);}catch{token={access_token:raw};}
+ if(token.expires_at&&new Date(token.expires_at).getTime()<Date.now()+60000){
+  if(!token.refresh_token)throw new Error("Integration token expired; reconnect required");
+  const {data:pc}=await admin.from("integration_provider_configs").select("client_id,client_secret_vault_id").eq("workspace_id",workspaceId).eq("provider",integration.provider).eq("enabled",true).maybeSingle();
+  if(!pc)throw new Error("OAuth provider configuration is missing");
+  const {data:secret,error:se}=await admin.rpc("read_vault_secret",{p_secret_id:pc.client_secret_vault_id});if(se||typeof secret!=="string")throw new Error("OAuth client secret unavailable");
+  const urls:any={google:"https://oauth2.googleapis.com/token",slack:"https://slack.com/api/oauth.v2.access",github:"https://github.com/login/oauth/access_token",microsoft:"https://login.microsoftonline.com/common/oauth2/v2.0/token"};
+  const form=new URLSearchParams({client_id:pc.client_id,client_secret:secret,refresh_token:token.refresh_token,grant_type:"refresh_token"});
+  const rr=await fetch(urls[integration.provider],{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},body:form,signal:AbortSignal.timeout(15000)});const td=await rr.json().catch(()=>({}));
+  if(!rr.ok||td.error||!td.access_token)throw new Error("OAuth refresh failed; reconnect integration");
+  token={access_token:td.access_token,refresh_token:td.refresh_token??token.refresh_token,token_type:td.token_type??"Bearer",expires_at:new Date(Date.now()+Math.max(60,Number(td.expires_in??3600))*1000).toISOString()};
+  const saved=await admin.rpc("store_oauth_access_credential",{p_integration_id:integrationId,p_access_token:token.access_token,p_refresh_token:token.refresh_token,p_token_type:token.token_type,p_expires_at:token.expires_at,p_scopes:cred.scopes,p_actor:requestedBy??null});if(saved.error)throw new Error("Could not persist refreshed integration token");
  }
- const position=(node:any)=>({y:Number(node.position?.y??0),x:Number(node.position?.x??0)});
- const ready=nodes.filter((node:any)=>(indegree.get(String(node.id))||0)===0);
- const sortReady=()=>ready.sort((a:any,b:any)=>position(a).y-position(b).y||position(a).x-position(b).x||String(a.id).localeCompare(String(b.id)));
- const ordered:any[]=[];
- while(ready.length){
-  sortReady();
-  const node=ready.shift()!;
-  ordered.push(node);
-  for(const next of outgoing.get(String(node.id))||[]){
-   const degree=(indegree.get(next)||0)-1;indegree.set(next,degree);
-   if(degree===0) ready.push(byId.get(next));
+ const incoming=input&&typeof input==="object"?input:{};
+  const workflowOutputs=incoming.__workflowOutputs&&typeof incoming.__workflowOutputs==="object"?incoming.__workflowOutputs:{};
+  const unresolvedTemplates:string[]=[];
+  const resolveTemplates=(value:any):any=>{
+   if(typeof value==="string")return value.replace(/\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_.-]+)\s*\}\}/g,(_match:string,nodeId:string,path:string)=>{
+    const output=workflowOutputs[nodeId];
+    if(output===undefined||output===null){unresolvedTemplates.push(nodeId);return _match;}
+    if(path==="output"||path==="text")return typeof output==="string"?output:(typeof output.text==="string"?output.text:(typeof output.summary==="string"?output.summary:(typeof output.result?.summary==="string"?output.result.summary:JSON.stringify(output))));
+    const selected=path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],output);
+    if(selected===undefined||selected===null){unresolvedTemplates.push(nodeId+"."+path);return _match;}
+    return typeof selected==="string"?selected:JSON.stringify(selected);
+   });
+   if(Array.isArray(value))return value.map(resolveTemplates);
+   if(value&&typeof value==="object"){const out:any={};for(const [key,item] of Object.entries(value)){if(key!=="__workflowOutputs")out[key]=resolveTemplates(item);}return out;}
+   return value;
+  };
+  const mergedPayload={...incoming,...(cfg.payload&&typeof cfg.payload==="object"?cfg.payload:{})};
+  delete mergedPayload.__workflowOutputs;
+  // Resolve all config-supplied values against the latest upstream workflow outputs.
+  const payload=resolveTemplates(mergedPayload);
+  if(unresolvedTemplates.length)throw new Error("Workflow template output is unavailable for: "+[...new Set(unresolvedTemplates)].join(", "));
+  let endpoint="",method="POST",requestBody:any=payload,workflowOutput:any=null;
+ const decodeBase64Url=(value:string)=>{const normalized=String(value||"").replaceAll("-","+").replaceAll("_","/");const padded=normalized+"=".repeat((4-normalized.length%4)%4);const binary=atob(padded);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new TextDecoder().decode(bytes);};
+ const getHeader=(headers:any[],name:string)=>String((headers||[]).find((h:any)=>String(h.name||"").toLowerCase()===name.toLowerCase())?.value||"");
+ const extractText=(part:any):string=>{if(!part)return "";if(part.mimeType==="text/plain"&&part.body?.data)return decodeBase64Url(part.body.data);for(const child of (part.parts||[])){const found=extractText(child);if(found)return found;}if(part.mimeType==="text/html"&&part.body?.data)return decodeBase64Url(part.body.data).replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ").trim();return "";};
+ const parseMessage=(m:any)=>{const h=m.payload?.headers||[];const from=getHeader(h,"From");const fromEmail=(from.match(/<([^>]+)>/)?.[1]||from).trim();return {messageId:m.id,threadId:m.threadId,from,fromEmail,to:getHeader(h,"To"),subject:getHeader(h,"Subject"),date:getHeader(h,"Date"),snippet:m.snippet||"",rfc822MessageId:getHeader(h,"Message-ID"),references:getHeader(h,"References"),body:extractText(m.payload).slice(0,12000)};};
+ if(action==="gmail.send"){
+  if(!requestPlanId)throw new Error("Gmail send requires an approved request plan");
+  const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",workspaceId).maybeSingle();
+  if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))throw new Error("Gmail send is blocked until the exact request plan is approved");
+ }
+ if(action==="gmail.search"){
+  const query=String(payload.query||"").slice(0,500),maxResults=Math.max(1,Math.min(50,Number(payload.maxResults||20)));
+  const params=new URLSearchParams({maxResults:String(maxResults)});if(query)params.set("q",query);if(payload.pageToken)params.set("pageToken",String(payload.pageToken));
+  endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages?"+params.toString();method="GET";requestBody={};
+ }
+ if(action==="gmail.get"){
+  const source=incoming?.result&&typeof incoming.result==="object"?incoming.result:incoming;
+  const messageId=String(payload.messageId||source?.messageId||source?.id||source?.messages?.[0]?.id||"");
+  if(!messageId)throw new Error("Gmail get requires a message ID. Search for the email first.");
+  endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(messageId)+"?format=full";method="GET";requestBody={};
+ }
+ if(action==="gmail.digest"){
+  const query=String(payload.query||"newer_than:7d").slice(0,500),maxResults=Math.max(1,Math.min(200,Number(payload.maxResults||200)));
+  const ids:any[]=[];let pageToken="",hasMore=false;
+  do{
+   const pageSize=Math.min(100,maxResults-ids.length),params=new URLSearchParams({maxResults:String(pageSize),q:query});
+   if(pageToken)params.set("pageToken",pageToken);
+   const listed=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?"+params.toString(),{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});
+   const listData=await listed.json().catch(()=>({}));if(!listed.ok)throw new Error("Gmail search failed with HTTP "+listed.status);
+   ids.push(...(Array.isArray(listData.messages)?listData.messages:[]).slice(0,pageSize));
+   pageToken=String(listData.nextPageToken||"");hasMore=Boolean(pageToken);
+  }while(pageToken&&ids.length<maxResults);
+  const messages:any[]=[];
+  for(let offset=0;offset<ids.length;offset+=10){
+   const batch=await Promise.all(ids.slice(offset,offset+10).map(async(item:any)=>{try{const response=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(String(item.id))+"?format=full",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});const msg=await response.json().catch(()=>({}));if(!response.ok)return null;const parsed=parseMessage(msg);return {...parsed,body:parsed.body.slice(0,1800)};}catch{return null;}}));
+   messages.push(...batch.filter((item:any)=>item!==null));
+  }
+  const messageBatches:any[][]=[];for(let offset=0;offset<messages.length;offset+=50)messageBatches.push(messages.slice(offset,offset+50));
+  const batchSummaries=await Promise.all(messageBatches.map(async(batch:any[],index:number)=>{
+   const emailBatchText=batch.map((m:any,i:number)=>"EMAIL "+(index*50+i+1)+"\nFrom: "+m.from+"\nSubject: "+m.subject+"\nDate: "+m.date+"\nSnippet: "+m.snippet+"\nBody:\n"+m.body).join("\n\n---\n\n").slice(0,65000);
+   const response=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({workspaceId,...(requestedBy?{userId:requestedBy}:{}),...(requestPlanId?{requestPlanId}:{}),task:"chat",mode:"auto",temperature:0.2,maxTokens:1400,messages:[{role:"system",content:"You are AUTONOMIQ's email analyst. Summarize only the supplied Gmail messages in this batch. Do not invent facts. Extract important topics, decisions, deadlines, pending actions with sender and subject, unanswered messages and risks. Keep sender/subject/date references. State when evidence is missing."},{role:"user",content:"Summarize batch "+(index+1)+" of "+messageBatches.length+" for "+query+". Emails in this batch: "+batch.length+".\n\n"+emailBatchText}]}),signal:AbortSignal.timeout(55000)});
+   const data=await response.json().catch(()=>({}));if(!response.ok||!data.ok)throw new Error("Email summary model failed for batch "+(index+1)+": "+String(data.error?.message||response.status).slice(0,160));
+   return {content:String(data.content||""),provider:data.provider,model:data.model};
+  }));
+  let summary="No emails matched the requested Gmail search window.",provider:string|null=null,model:string|null=null;
+  if(batchSummaries.length===1){summary=batchSummaries[0].content;provider=batchSummaries[0].provider??null;model=batchSummaries[0].model??null;}
+  else if(batchSummaries.length>1){
+   const combined=batchSummaries.map((item:any,index:number)=>"BATCH SUMMARY "+(index+1)+":\n"+item.content).join("\n\n---\n\n").slice(0,50000);
+   const finalResponse=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({workspaceId,...(requestedBy?{userId:requestedBy}:{}),...(requestPlanId?{requestPlanId}:{}),task:"chat",mode:"auto",temperature:0.1,maxTokens:3500,messages:[{role:"system",content:"You are AUTONOMIQ's chief email analyst. Combine the supplied batch summaries into one accurate weekly report. Deduplicate repeated topics and actions. Include an executive summary, topics, important messages, decisions, deadlines, pending action items with owners/senders, unanswered messages and risks. Do not invent facts; note that the report covers the supplied messages only."},{role:"user",content:"Create one consolidated report for "+messages.length+" emails matching "+query+". More matching messages remain beyond the retrieval cap: "+hasMore+".\n\n"+combined}]}),signal:AbortSignal.timeout(65000)});
+   const finalData=await finalResponse.json().catch(()=>({}));if(!finalResponse.ok||!finalData.ok)throw new Error("Final email report merge failed: "+String(finalData.error?.message||finalResponse.status).slice(0,160));
+   summary=String(finalData.content||"");provider=finalData.provider??null;model=finalData.model??null;
+  }
+  workflowOutput={summary,messageCount:messages.length,query,hasMore,maxResults,generatedAt:new Date().toISOString(),model,provider};endpoint="gmail.digest";requestBody={};
+ }
+ if(action==="gmail.reply"){
+  const source=incoming?.context&&typeof incoming.context==="object"?incoming.context:(incoming?.result&&typeof incoming.result==="object"?incoming.result:{});
+  const messageId=String(payload.messageId||source.messageId||""),to=String(payload.to||source.fromEmail||"").trim(),subject=String(payload.subject||source.subject||"Message from AUTONOMIQ").trim(),body=String(payload.body||incoming?.text||"").trim();
+  if(!messageId||!to.includes("@")||!body)throw new Error("Gmail reply requires the original email, recipient and reply body");
+  const originalResponse=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(messageId)+"?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});
+  const original=await originalResponse.json().catch(()=>({}));if(!originalResponse.ok)throw new Error("Could not read the original email thread");
+  const headers=original.payload?.headers||[],messageHeader=getHeader(headers,"Message-ID")||source.rfc822MessageId||"",references=getHeader(headers,"References")||source.references||"";
+  const replySubject=/^re:/i.test(subject)?subject:"Re: "+subject,crlf=String.fromCharCode(13,10);
+  const b64=(value:string)=>{const bytes=new TextEncoder().encode(value);let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
+  const mime=["To: "+to,"Subject: =?UTF-8?B?"+b64(replySubject)+"?=",...(messageHeader?["In-Reply-To: "+messageHeader]:[]),...(references||messageHeader?["References: "+[references,messageHeader].filter(Boolean).join(" ")]:[]),"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",b64(body)].join(crlf);
+  const raw=b64(mime).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw,threadId:String(payload.threadId||source.threadId||original.threadId||"")};
+ }
+  if(action==="gmail.send"){
+ let raw=String(payload.raw??"");
+ if(!raw){
+  const to=String(payload.to??"").trim(),subject=String(payload.subject??"Message from AUTONOMIQ").trim(),body=String(payload.body??payload.summary??incoming?.result?.summary??"").trim();
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to))throw new Error("Gmail send requires a valid recipient email address");
+  if(!body||body.length>100000)throw new Error("Gmail send requires an email body of 1–100,000 characters");
+  const base64Bytes=(bytes:Uint8Array)=>{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
+  const base64Text=(value:string)=>base64Bytes(new TextEncoder().encode(value));
+  const crlf=String.fromCharCode(13,10),encodedSubject="=?UTF-8?B?"+base64Text(subject)+"?=";
+  const collectedArtifacts=Object.values(workflowOutputs).flatMap((value:any)=>value?.artifact?[value.artifact]:(Array.isArray(value?.artifacts)?value.artifacts:[]));const explicitAttachments=Array.isArray(payload.attachments)?payload.attachments:(payload.artifact?[payload.artifact]:(incoming?.artifact?[incoming.artifact]:[]));const attachments:any[]=(explicitAttachments.length?explicitAttachments:collectedArtifacts).filter((item:any,index:number,all:any[])=>item?.bucket&&item?.path&&all.findIndex((other:any)=>other?.bucket===item.bucket&&other?.path===item.path)===index);
+  if(attachments.length>5)throw new Error("Gmail supports at most five workflow attachments");
+  if(attachments.length){
+   const boundary="AUTONOMIQ_"+crypto.randomUUID().replaceAll("-",""),parts=["To: "+to,"Subject: "+encodedSubject,"MIME-Version: 1.0",'Content-Type: multipart/mixed; boundary="'+boundary+'"',"","--"+boundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf)];
+   let total=0;
+   for(const attachment of attachments){
+    const bucket=String(attachment?.bucket||"autonomiq-artifacts"),path=String(attachment?.path||"");
+    if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Attachment is not a private artifact owned by this workspace");
+    const downloaded=await admin.storage.from(bucket).download(path);if(downloaded.error||!downloaded.data)throw new Error("Could not read the generated document attachment");
+    const bytes=new Uint8Array(await downloaded.data.arrayBuffer());total+=bytes.length;
+    if(bytes.length>10*1024*1024||total>20*1024*1024)throw new Error("Email attachments exceed the 20 MB workflow limit");
+    const filename=String(attachment.fileName||"AUTONOMIQ-report").replace(/["\r\n]/g,"_").slice(0,120),mime=String(attachment.mimeType||"application/octet-stream").replace(/[\r\n]/g,"").slice(0,100);
+    parts.push("--"+boundary,"Content-Type: "+mime+'; name="'+filename+'"',"Content-Transfer-Encoding: base64",'Content-Disposition: attachment; filename="'+filename+'"',"",base64Bytes(bytes).replace(/.{1,76}/g,(line:string)=>line+crlf));
+   }
+   parts.push("--"+boundary+"--","");raw=base64Text(parts.join(crlf)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  }else{
+   const mime=["To: "+to,"Subject: "+encodedSubject,"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf)].join(crlf);
+   raw=base64Text(mime).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   }
  }
- if(ordered.length!==nodes.length) throw new Error("Workflow graph contains a cycle; connect nodes in a directed acyclic graph");
- return ordered;
+ endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw};method="POST";
 }
-async function agentNode(node:any,input:any,workspaceId:string,runId:string){
- const agentId=node.data?.agentId||node.data?.config?.agentId;
- if(!agentId) throw new Error("AI Agent node requires a configured agent");
- const {data:agent}=await admin.from("agents").select("*").eq("id",agentId).eq("workspace_id",workspaceId).eq("is_active",true).single();
- if(!agent) throw new Error("Configured agent is unavailable");
- const {data:provider}=await admin.from("model_providers").select("*").eq("workspace_id",workspaceId).eq("provider",agent.model_provider).eq("enabled",true).single();
- if(!provider?.credential_secret_id) throw new Error("Configure an API key for this model provider first");
- const {data:key,error:keyError}=await admin.rpc("read_vault_secret",{p_secret_id:provider.credential_secret_id});
- if(keyError||!key) throw new Error("Provider credential could not be read from Vault");
- const base=(provider.base_url||"https://api.openai.com/v1").replace(/\/$/,"");
- const response=await fetch(base+"/chat/completions",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model:agent.model_name||provider.default_model,messages:[{role:"system",content:agent.system_prompt||"You are an automation agent. Return concise results."},{role:"user",content:JSON.stringify(input)}],temperature:Number(agent.configuration?.temperature??0.2),max_tokens:Math.min(4000,Number(agent.configuration?.maxTokens??1200))}),signal:AbortSignal.timeout(45000)});
- const result=await response.json().catch(()=>({}));
- if(!response.ok) throw new Error(`Provider HTTP ${response.status}: ${JSON.stringify(result).slice(0,350)}`);
- const usage=result.usage||{};
- await admin.from("usage_events").insert({workspace_id:workspaceId,run_id:runId,agent_id:agent.id,provider:provider.provider,model:agent.model_name||provider.default_model,event_type:"llm_completion",quantity:1,unit:"request",input_tokens:usage.prompt_tokens??null,output_tokens:usage.completion_tokens??null,metadata:{total_tokens:usage.total_tokens??null}});
- return {text:result.choices?.[0]?.message?.content??"",usage};
-}
-async function execute(node:any,input:any,workspaceId:string,runId:string){
- const type=String(node.data?.icon||node.data?.category||node.type||"").toLowerCase(),cfg=node.data?.config||{};
- if(type.includes("agent")||type.includes("ai")) return await agentNode(node,input,workspaceId,runId);
- if(type.includes("condition")){
-  const actual=String(cfg.path||"value").split(".").reduce((v:any,k:string)=>v?.[k],input),expected=cfg.value,op=cfg.operator||"equals";
-  const pass=op==="not_equals"?actual!==expected:op==="contains"?String(actual??"").includes(String(expected??"")):op==="greater_than"?Number(actual)>Number(expected):op==="less_than"?Number(actual)<Number(expected):actual===expected;
-  return {...(input&&typeof input==="object"?input:{value:input}),condition:pass};
+  if(action==="sheets.append"){const spreadsheetId=String(payload.spreadsheetId||"");const range=String(payload.range||"");const values=payload.values;if(!/^[A-Za-z0-9_-]{10,200}$/.test(spreadsheetId))throw new Error("Google Sheets append requires a valid spreadsheetId");if(!range.trim()||range.length>200)throw new Error("Google Sheets append requires a valid A1 range");if(!Array.isArray(values)||values.length<1||values.length>500||values.some((row:any)=>!Array.isArray(row)||row.length<1||row.length>100||row.some((cell:any)=>!(cell===null||["string","number","boolean"].includes(typeof cell)))))throw new Error("Google Sheets values must contain 1–500 rows of up to 100 simple cells");endpoint="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(spreadsheetId)+"/values/"+encodeURIComponent(range)+":append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS";requestBody={values,majorDimension:"ROWS"};}
+ if(action==="chat.postMessage"){if(!payload.channel||!payload.text)throw new Error("Slack post requires channel and text");endpoint="https://slack.com/api/chat.postMessage";}
+ if(action==="issues.create"){if(!payload.owner||!payload.repo||!payload.title)throw new Error("GitHub issue requires owner, repo and title");if(!/^[A-Za-z0-9_.-]+$/.test(payload.owner)||!/^[A-Za-z0-9_.-]+$/.test(payload.repo))throw new Error("Invalid GitHub repository");endpoint="https://api.github.com/repos/"+encodeURIComponent(payload.owner)+"/"+encodeURIComponent(payload.repo)+"/issues";}
+ if(action==="mail.send"){if(!payload.message)throw new Error("Microsoft mail send requires message");endpoint="https://graph.microsoft.com/v1.0/me/sendMail";requestBody={message:payload.message,saveToSentItems:true};}
+ if(action==="whatsapp.send"){const phoneId=String(token.phone_number_id||"");const to=String(payload.to||"");const text=String(payload.text||"");if(!/^\d{5,20}$/.test(phoneId))throw new Error("WhatsApp Phone Number ID is missing or invalid");if(!/^\+[1-9]\d{7,14}$/.test(to))throw new Error("WhatsApp recipient must be in E.164 format, including country code");if(!text.trim()||text.length>4096)throw new Error("WhatsApp text message must contain 1–4096 characters");endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";requestBody={messaging_product:"whatsapp",to,type:"text",text:{body:text}};}
+ const nodeId=String(node.id),started=new Date().toISOString();
+ const readOnlyAction=["gmail.search","gmail.get","gmail.digest"].includes(action);
+ const summarize=(value:any)=>({
+  ok:true,provider:integration.provider,action,
+  providerMessageId:value?.messages?.[0]?.id??value?.id??value?.message_id??value?.ts??null,updatedRange:value?.updates?.updatedRange??null,updatedRows:value?.updates?.updatedRows??null,
+  threadId:value?.threadId??null,channel:value?.channel??null,html_url:value?.html_url??null
+ });
+ let execution:any=null;
+ if(!readOnlyAction){
+  const {data:prior,error:priorError}=await admin.from("integration_execution_logs").select("id,status,response_metadata,error_code").eq("workspace_id",workspaceId).eq("run_id",runId).eq("node_id",nodeId).maybeSingle();
+  if(priorError)throw new Error("Could not check integration action idempotency state");
+  if(prior){if(prior.status==="succeeded")return {ok:true,provider:integration.provider,action,result:prior.response_metadata?.result??prior.response_metadata,idempotentReplay:true};throw new Error("This integration action already has a "+prior.status+" execution record. AUTONOMIQ will not send it again automatically; verify delivery status before explicitly retrying.");}
+  const {data:reserved,error:executionError}=await admin.from("integration_execution_logs").insert({workspace_id:workspaceId,integration_id:integrationId,tool_key:action,run_id:runId,node_id:nodeId,status:"running",request_metadata:{action,nodeId},response_metadata:{},started_at:started}).select("id").single();
+  execution=reserved;
+  if(executionError||!execution){const {data:race}=await admin.from("integration_execution_logs").select("id,status,response_metadata").eq("workspace_id",workspaceId).eq("run_id",runId).eq("node_id",nodeId).maybeSingle();if(race?.status==="succeeded")return {ok:true,provider:integration.provider,action,result:race.response_metadata?.result??race.response_metadata,idempotentReplay:true};throw new Error("Could not safely reserve this integration action. No message was sent.");}
  }
- if(type.includes("transform")||type.includes("database")){
-  const mapping=cfg.mapping&&typeof cfg.mapping==="object"?cfg.mapping:{},out:Record<string,unknown>={};
-  for(const [k,v] of Object.entries(mapping)) out[k]=typeof v==="string"&&v.startsWith("$.")?v.slice(2).split(".").reduce((x:any,key:string)=>x?.[key],input):v;
-  return Object.keys(out).length?out:input;
+ let response:Response,result:any={};
+ try{
+  if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
+  else {const init:any={method,headers:{Authorization:"Bearer "+token.access_token,"Content-Type":"application/json","Accept":"application/json","User-Agent":"AUTONOMIQ"},signal:AbortSignal.timeout(20000)};if(method!=="GET")init.body=JSON.stringify(requestBody);response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
+  if(action==="gmail.search"){
+   const messages=Array.isArray(result.messages)?result.messages:[];
+   if(payload.includeBody!==false){const enriched=[];for(const item of messages.slice(0,10)){const full=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(item.id)+"?format=full",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});const m=await full.json().catch(()=>({}));if(full.ok)enriched.push({id:m.id,threadId:m.threadId,from:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="from")?.value||"",subject:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="subject")?.value||"",snippet:m.snippet||"",body:extractText(m.payload).slice(0,8000)});}
+    workflowOutput={messages:enriched,nextPageToken:result.nextPageToken||null,resultSizeEstimate:result.resultSizeEstimate||messages.length};
+   }else workflowOutput={messages:messages.map((m:any)=>({id:m.id,threadId:m.threadId})),nextPageToken:result.nextPageToken||null,resultSizeEstimate:result.resultSizeEstimate||messages.length};
+  }
+  if(action==="gmail.get")workflowOutput=parseMessage(result);
+ }catch(error){
+  if(execution)await admin.from("integration_execution_logs").update({status:"failed",error_code:"DELIVERY_STATUS_UNKNOWN",response_metadata:{provider:integration.provider,action,deliveryStatus:"unknown"},finished_at:new Date().toISOString()}).eq("id",execution.id);
+  throw new Error(readOnlyAction?"Gmail read request failed: "+String(error instanceof Error?error.message:error).slice(0,180):"Provider request ended without a confirmed response. Delivery status is unknown; AUTONOMIQ will not resend automatically.");
  }
- if(type.includes("http")||type.includes("integration")||type.includes("code")) throw new Error("HTTP and arbitrary code nodes are disabled until connector allowlists and sandboxing are configured");
- return input;
+ if(!response.ok||(integration.provider==="slack"&&result.ok===false)){
+  if(execution)await admin.from("integration_execution_logs").update({status:"failed",error_code:"PROVIDER_ACTION_FAILED",response_metadata:{provider:integration.provider,action,httpStatus:response.status,deliveryStatus:"not_confirmed"},finished_at:new Date().toISOString()}).eq("id",execution.id);
+  throw new Error("Third-party action failed with HTTP "+response.status);
+ }
+ const safeResult=action==="gmail.digest"?{ok:true,provider:integration.provider,action,messageCount:result?.messageCount??0,query:result?.query??null}:summarize(result);
+ if(execution){const {error:logUpdateError}=await admin.from("integration_execution_logs").update({status:"succeeded",response_metadata:{ok:true,provider:integration.provider,action,result:safeResult},finished_at:new Date().toISOString()}).eq("id",execution.id);if(logUpdateError)throw new Error("Provider accepted the action, but its execution receipt could not be persisted. AUTONOMIQ will not resend automatically.");}
+ return {ok:true,provider:integration.provider,action,result:workflowOutput??safeResult};
 }
-Deno.serve(async(req:Request)=>{
- if(req.method!=="POST") return json({error:"Method not allowed"},405);
- const bearer=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
- if(!bearer) return json({error:"Unauthorized"},401);
- const userClient=createClient(url,anonKey,{global:{headers:{Authorization:`Bearer ${bearer}`}},auth:{persistSession:false,autoRefreshToken:false}});
- const {data:{user},error:authError}=await userClient.auth.getUser();
- if(authError||!user) return json({error:"Unauthorized"},401);
- const body=await req.json().catch(()=>({})),limit=Math.max(1,Math.min(5,Number(body.limit||1)));
- const [ownedResult,memberResult]=await Promise.all([
-  admin.from("workspaces").select("id").eq("owner_id",user.id),
-  admin.from("workspace_members").select("workspace_id").eq("user_id",user.id).not("accepted_at","is",null)
- ]);
- if(ownedResult.error||memberResult.error) return json({error:"Could not resolve workspace access"},500);
- const workspaceIds=[...new Set([...(ownedResult.data||[]).map((x:any)=>x.id),...(memberResult.data||[]).map((x:any)=>x.workspace_id)])];
- if(!workspaceIds.length) return json({processed:0,results:[]});
- const {data:jobs,error:claimError}=await admin.rpc("claim_workflow_jobs_scoped",{p_worker_id:crypto.randomUUID(),p_limit:limit,p_workspace_ids:workspaceIds});
- if(claimError) return json({error:"Could not claim workspace jobs"},500);
- const results=[];
- for(const job of jobs||[]){
-  try{
-   const {data:run,error:runError}=await admin.from("workflow_runs").select("*").eq("id",job.run_id).single();
-   if(runError||!run) throw new Error("Execution record not found");
-   if(!workspaceIds.includes(run.workspace_id)) throw new Error("Workspace access denied for this execution");
-   const {data:version,error:versionError}=await admin.from("workflow_versions").select("definition").eq("workflow_id",run.workflow_id).eq("version",run.workflow_version).single();
-   if(versionError||!version) throw new Error("Pinned workflow version not found");
-   const def=version.definition||{},nodes=Array.isArray(def.nodes)?def.nodes:[],edges=Array.isArray(def.edges)?def.edges:[];
-   if(!nodes.length) throw new Error("Workflow has no nodes");
-   await admin.from("workflow_runs").update({status:"running",started_at:new Date().toISOString(),attempt:run.attempt+1}).eq("id",run.id);
-   let value=run.input||{},done=0;
-   const ordered=orderNodes(nodes,edges),outputs=new Map<string,any>(),conditionResults=new Map<string,boolean>(),executed=new Set<string>();
-   for(const node of ordered){
-    const nodeId=String(node.id),incoming=edges.filter((edge:any)=>String(edge.target)===nodeId);
-    const eligible=incoming.filter((edge:any)=>{
-     const source=String(edge.source),branch=conditionResults.get(source),handle=String(edge.sourceHandle??"").toLowerCase();
-     if(!executed.has(source)) return false;
-     if(branch===undefined||!handle) return true;
-     if(["true","yes","passed","success"].includes(handle)) return branch===true;
-     if(["false","no","failed","failure"].includes(handle)) return branch===false;
-     return true;
-    });
-    if(incoming.length>0&&eligible.length===0){
-     const {error:skipError}=await admin.from("workflow_run_steps").upsert({run_id:run.id,node_id:nodeId,node_type:String(node.data?.category||node.type||"node"),status:"skipped",input:null,output:null,error:null,attempt:Number(run.attempt||0)+1,finished_at:new Date().toISOString()},{onConflict:"run_id,node_id"});
-     if(skipError) throw skipError;
-     continue;
+
+async function generateDocument(node:GraphNode,input:any,workspaceId:string){
+ const cfg=node.data?.config||{};
+ const format=String(cfg.format||"pdf").toLowerCase();
+ if(format!=="pdf"&&format!=="docx")throw new Error("Document format must be PDF or DOCX");
+ const title=String(cfg.title||"AUTONOMIQ report").trim().slice(0,200);
+ const source=input?.result&&typeof input.result==="object"?input.result:input;
+ const resolvePath=(value:any,path:string)=>path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],value);
+ const configuredContent=typeof cfg.content==="string"?cfg.content:"";
+ const mappedContent=configuredContent.match(/^\\s*\\$\\.([A-Za-z0-9_.-]+)\\s*$/);
+ const selectedContent=mappedContent?resolvePath(source,mappedContent[1]):undefined;
+ const contentValue=selectedContent??cfg.content??source?.summary??source?.text??source?.content??source?.output??input?.summary??input?.text??input?.content??input?.output??source??input;
+ const content=typeof contentValue==="string"?contentValue:JSON.stringify(contentValue??"").slice(0,100000);
+ if(!content.trim())throw new Error("Document generator received no content");
+ const stamp=cfg.includeTimestamp===false?"":"\n\nGenerated by AUTONOMIQ · "+new Date().toISOString();
+ const full=content+stamp;
+ let bytes:Uint8Array,mimeType:string,extension:string;
+ if(format==="pdf"){
+  const pdf=await PDFDocument.create();const font=await pdf.embedFont(StandardFonts.Helvetica);
+  // PDF-lib's standard font is WinAnsi-only; normalize Unicode text before drawing
+  // so Indian-language text and common symbols cannot crash PDF generation.
+  const safe=(value:string)=>value.normalize("NFKD").replace(/[^\x20-\x7E\n\r\t]/g,"?");
+  const lines:string[]=[];
+  for(const paragraph of safe(full).split(/\r?\n/)){
+   let rest=paragraph;
+   while(rest.length>92){let cut=rest.lastIndexOf(" ",92);if(cut<30)cut=92;lines.push(rest.slice(0,cut));rest=rest.slice(cut).trimStart();}
+   lines.push(rest);
+  }
+  let page=pdf.addPage([595.28,841.89]),y=page.getHeight()-54;
+  page.drawText(safe(title).slice(0,140),{x:48,y,size:18,font});y-=32;
+  for(const line of lines){
+   if(y<48){page=pdf.addPage([595.28,841.89]);y=page.getHeight()-54;}
+   if(line)page.drawText(line.slice(0,140),{x:48,y,size:10,font});y-=15;
+  }
+  bytes=await pdf.save();mimeType="application/pdf";extension="pdf";
+ }else{
+  const paragraphs=[new Paragraph({text:title,heading:HeadingLevel.TITLE}),...full.split(/\r?\n/).map(line=>new Paragraph({children:[new TextRun(line)]}))];
+  const doc=new Document({sections:[{children:paragraphs}]});
+  const blob=await Packer.toBlob(doc);bytes=new Uint8Array(await blob.arrayBuffer());mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document";extension="docx";
+ }
+ const requestedName=String(cfg.fileName||title).replace(/[^A-Za-z0-9._ -]/g,"").trim().replace(/\s+/g,"-").slice(0,90)||"autonomiq-report";
+ const fileName=requestedName.toLowerCase().endsWith("."+extension)?requestedName:requestedName+"."+extension;
+ const bucket="autonomiq-artifacts";const {data:buckets,error:listError}=await admin.storage.listBuckets();
+ if(listError)throw new Error("Could not inspect private artifact storage");
+ if(!buckets?.some((b:any)=>b.name===bucket)){const created=await admin.storage.createBucket(bucket,{public:false,fileSizeLimit:20*1024*1024});if(created.error&&!String(created.error.message||"").toLowerCase().includes("already exists"))throw new Error("Could not create private artifact storage");}
+ const path=workspaceId+"/artifacts/"+crypto.randomUUID()+"/"+fileName;
+ const uploaded=await admin.storage.from(bucket).upload(path,bytes,{contentType:mimeType,upsert:false});
+ if(uploaded.error)throw new Error("Could not store generated document securely");
+ const signed=await admin.storage.from(bucket).createSignedUrl(path,3600);
+ return {artifact:{bucket,path,fileName,mimeType,size:bytes.length,signedUrl:signed.data?.signedUrl??null},title,format,contentPreview:content.slice(0,1200)};
+}
+
+async function executeNode(node: GraphNode, input: any, workspaceId: string, runId: string, requestedBy?: string | null, requestPlanId?: string | null) {
+  // Strict registry: unknown/disabled types throw. Nothing silently passes through.
+  const resolved = resolveNode(node);
+  if (!resolved.ok) throw new Error(resolved.reason);
+  const cfg = node.data?.config || {};
+  switch (resolved.kind) {
+    case "agent": return await runAgent(node, input, workspaceId, requestedBy, requestPlanId);
+    case "integration": return await runIntegration(node,input,workspaceId,runId,requestedBy,requestPlanId);
+    case "document": return await generateDocument(node,input,workspaceId);
+    case "condition": {
+      const pass = evalCondition(cfg, input);
+      return { ...(input && typeof input === "object" ? input : { value: input }), condition: pass };
     }
-    const nodeInput=incoming.length===0?(run.input||{}):eligible.length===1?(outputs.get(String(eligible[0].source))??{}):Object.fromEntries(eligible.map((edge:any)=>[String(edge.source),outputs.get(String(edge.source))??null]));
-    const {data:step,error:stepError}=await admin.from("workflow_run_steps").upsert({run_id:run.id,node_id:nodeId,node_type:String(node.data?.category||node.type||"node"),status:"running",input:nodeInput,output:null,error:null,attempt:Number(run.attempt||0)+1,started_at:new Date().toISOString(),finished_at:null},{onConflict:"run_id,node_id"}).select("id").single();
-    if(stepError) throw stepError;
-    try{
-     const output=await execute(node,nodeInput,run.workspace_id,run.id);
-     const {error:stepUpdateError}=await admin.from("workflow_run_steps").update({status:"succeeded",output,finished_at:new Date().toISOString()}).eq("id",step.id);
-     if(stepUpdateError) throw stepUpdateError;
-     outputs.set(nodeId,output);executed.add(nodeId);value=output;done++;
-     if(String(node.data?.icon||node.data?.category||node.type||"").toLowerCase().includes("condition")) conditionResults.set(nodeId,Boolean(output?.condition));
-    }catch(e){
-     await admin.from("workflow_run_steps").update({status:"failed",error:{message:String(e)},finished_at:new Date().toISOString()}).eq("id",step.id);
-     throw e;
+    case "transform":
+    case "database": return applyMapping(cfg, input);
+    case "trigger": return input;
+  }
+}
+
+async function sha256(value:string){
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+ return Array.from(new Uint8Array(bytes)).map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function heartbeat(jobId:string,workerId:string){
+ const {data,error}=await admin.rpc("heartbeat_workflow_job",{p_job_id:jobId,p_worker_id:workerId,p_extend_seconds:120});
+ if(error||data!==true) throw new WorkflowLeaseLostError();
+}
+async function persistCheckpoint(runId:string,workspaceId:string,node:GraphNode,state:StepState,input:any,attempt:number,order:number){
+ const {error}=await admin.from("workflow_run_checkpoints").upsert({
+  run_id:runId,workspace_id:workspaceId,node_id:String(node.id),node_order:order,
+  state:state.status,input_hash:await sha256(JSON.stringify(input??null)),
+  input,output:state.output??null,error:state.error??null,attempt,
+  started_at:state.status==="running"?new Date().toISOString():undefined,
+  finished_at:["succeeded","failed","skipped"].includes(state.status)?new Date().toISOString():null,
+  updated_at:new Date().toISOString()
+ },{onConflict:"run_id,node_id"});
+ if(error) throw new Error("Checkpoint persistence failed: "+error.message);
+}
+async function persistSkipped(runId:string,workspaceId:string,node:GraphNode,input:any,attempt:number,order:number){
+ const state:StepState={status:"skipped",output:null};
+ await persistCheckpoint(runId,workspaceId,node,state,input,attempt,order);
+ const {error}=await admin.from("workflow_run_steps").upsert({
+  run_id:runId,node_id:String(node.id),node_type:String(node.data?.category||node.type||"node"),
+  status:"skipped",input,output:null,error:null,attempt,finished_at:new Date().toISOString()
+ },{onConflict:"run_id,node_id"});
+ if(error) throw error;
+ return state;
+}
+async function executeAndCheckpoint(job:any,workerId:string,run:any,node:GraphNode,input:any,attempt:number,order:number,requestPlanId:string|null){
+ await heartbeat(job.id,workerId);
+ const nodeId=String(node.id);
+ const {data:step,error:startError}=await admin.from("workflow_run_steps").upsert({
+  run_id:run.id,node_id:nodeId,node_type:String(node.data?.category||node.type||"node"),
+  status:"running",input,output:null,error:null,attempt,started_at:new Date().toISOString(),finished_at:null
+ },{onConflict:"run_id,node_id"}).select("id").single();
+ if(startError||!step) throw startError||new Error("Could not create execution checkpoint");
+ await persistCheckpoint(run.id,run.workspace_id,node,{status:"running",output:null},input,attempt,order);
+ try{
+  const output=await executeNode(node,input,run.workspace_id,run.id,run.requested_by,requestPlanId);
+  await heartbeat(job.id,workerId);
+  const {error}=await admin.from("workflow_run_steps").update({status:"succeeded",output,error:null,finished_at:new Date().toISOString()}).eq("id",step.id);
+  if(error) throw error;
+  const state:StepState={status:"succeeded",output};
+  await persistCheckpoint(run.id,run.workspace_id,node,state,input,attempt,order);
+  return state;
+ }catch(error){
+  if(isWorkflowLeaseLost(error)) throw error;
+  await heartbeat(job.id,workerId);
+  const state:StepState={status:"failed",output:null,error:{message:safeWorkflowError(error)}};
+  await admin.from("workflow_run_steps").update({status:"failed",error:state.error,finished_at:new Date().toISOString()}).eq("id",step.id);
+  await persistCheckpoint(run.id,run.workspace_id,node,state,input,attempt,order);
+  throw error;
+ }
+}
+
+async function syncRequestPlan(workflowId:string,workspaceId:string,state:"running"|"succeeded"|"failed"):Promise<string|null>{
+ const {data:plan,error}=await admin.from("ai_request_plans").select("id,approval_state").eq("workspace_id",workspaceId).eq("request_plan->>workflowId",workflowId).maybeSingle();
+ if(error)throw new Error("AI request-plan lookup failed; refusing workflow execution: "+error.message);
+ if(!plan)return null;
+ if(!["approved","not_required"].includes(String(plan.approval_state)))throw new Error("AI request plan is not approved; refusing workflow execution.");
+ const {error:updateError}=await admin.rpc("set_ai_request_plan_state",{p_plan_id:plan.id,p_state:state,p_approval_state:plan.approval_state});
+ if(updateError)throw new Error("AI request-plan state synchronization failed; execution state is not safe to advance: "+updateError.message);
+ return String(plan.id);
+}
+
+async function processRun(job:any,workerId:string,workspaceIds:string[]){
+ const {data:run,error:runError}=await admin.from("workflow_runs").select("*").eq("id",job.run_id).single();
+ if(runError||!run) throw new Error("Execution record not found");
+ if(!workspaceIds.includes(run.workspace_id)||run.workspace_id!==job.workspace_id) throw new Error("Workspace access denied");
+ if(job.locked_by!==workerId) throw new WorkflowLeaseLostError();
+ const requestPlanId=await syncRequestPlan(run.workflow_id,run.workspace_id,"running");
+ const {data:version,error:versionError}=await admin.from("workflow_versions").select("definition").eq("workflow_id",run.workflow_id).eq("version",run.workflow_version).single();
+ if(versionError||!version) throw new Error("Pinned workflow version not found");
+ const definition=version.definition||{};
+ const nodes:GraphNode[]=Array.isArray(definition.nodes)?definition.nodes:[];
+ const edges:GraphEdge[]=Array.isArray(definition.edges)?definition.edges:[];
+ if(!nodes.length) throw new Error("Workflow has no nodes");
+ const {incoming}=validateGraph(nodes,edges);
+ validateNodes(nodes); // fail the whole run up-front on unsupported/disabled/misconfigured nodes
+ const {data:priorSteps,error:stepError}=await admin.from("workflow_run_steps").select("node_id,status,input,output,error,attempt").eq("run_id",run.id);
+ if(stepError) throw stepError;
+ const {data:priorCheckpoints,error:checkpointError}=await admin.from("workflow_run_checkpoints").select("node_id,state,input,output,error,attempt").eq("run_id",run.id);
+ if(checkpointError) throw checkpointError;
+ const nodeMap=new Map(nodes.map(n=>[String(n.id),n]));
+ const states=new Map<string,StepState>();
+ const inputs=new Map<string,any>();
+ for(const step of priorSteps||[]){
+  if(["succeeded","skipped"].includes(step.status)){
+   states.set(String(step.node_id),{status:step.status,output:step.output,error:step.error});
+   inputs.set(String(step.node_id),step.input);
+  }
+ }
+ for(const cp of priorCheckpoints||[]){
+  if(["succeeded","skipped"].includes(cp.state)&&nodeMap.has(String(cp.node_id))){
+   states.set(String(cp.node_id),{status:cp.state,output:cp.output,error:cp.error});
+   inputs.set(String(cp.node_id),cp.input);
+  }
+ }
+ const attempt=Number(job.attempts||1);
+ await heartbeat(job.id,workerId);
+ const {error:runUpdateError}=await admin.from("workflow_runs").update({
+  status:"running",started_at:run.started_at||new Date().toISOString(),
+  attempt:Math.max(Number(run.attempt||0),attempt),error:null,finished_at:null
+ }).eq("id",run.id);
+ if(runUpdateError) throw runUpdateError;
+ const orderMap=new Map(nodes.map((n,i)=>[String(n.id),i]));
+ const pending=new Set(nodes.map(n=>String(n.id)).filter(id=>!states.has(id)));
+ while(pending.size){
+  await heartbeat(job.id,workerId);
+  const ready:string[]=[];
+  const skip:string[]=[];
+  for(const id of pending){
+   const edgesIn=incoming.get(id)||[];
+   if(edgesIn.some(e=>!states.has(String(e.source)))) continue;
+   const eligible=edgesIn.filter(e=>edgeAllowed(e,states.get(String(e.source))!));
+   if(edgesIn.length>0&&eligible.length===0) skip.push(id);
+   else ready.push(id);
+  }
+  for(const id of skip){
+   const node=nodeMap.get(id)!;
+   const edgesIn=incoming.get(id)||[];
+   const inps=edgesIn.map(e=>({source:String(e.source),output:states.get(String(e.source))?.output??null}));
+   const input=inps.length===1?inps[0].output:Object.fromEntries(inps.map(x=>[x.source,x.output]));
+   const state=await persistSkipped(run.id,run.workspace_id,node,input,attempt,orderMap.get(id)??0);
+   states.set(id,state);pending.delete(id);
+  }
+  if(!ready.length){
+   if(skip.length) continue;
+   throw new Error("Workflow graph stalled; dependencies remain unresolved: "+[...pending].join(", "));
+  }
+  for(let i=0;i<ready.length;i+=MAX_PARALLEL_NODES){
+   const batch=ready.slice(i,i+MAX_PARALLEL_NODES);
+   const results=await Promise.allSettled(batch.map(async id=>{
+    const node=nodeMap.get(id)!;
+    const edgesIn=(incoming.get(id)||[]).filter(e=>edgeAllowed(e,states.get(String(e.source))!));
+    const inputs=edgesIn.map(e=>({source:String(e.source),output:states.get(String(e.source))!.output}));
+    const directInput=edgesIn.length===0?(run.input||{}):inputs.length===1?(inputs[0].output??{}):Object.fromEntries(inputs.map(x=>[x.source,x.output]));
+     const input=String(node.data?.category??"")==="integration"?{...(directInput&&typeof directInput==="object"?directInput:{value:directInput}),__workflowOutputs:Object.fromEntries([...states.entries()].map(([nodeId,state])=>[nodeId,state.output]))}:directInput;
+    const state=await executeAndCheckpoint(job,workerId,run,node,input,attempt,orderMap.get(id)??0,requestPlanId);
+    return {id,state};
+   }));
+   let firstFailure:any=null;
+   for(let i=0;i<results.length;i++){
+    const r=results[i],id=batch[i];
+    if(r.status==="fulfilled"){
+     states.set(id,r.value.state);inputs.set(id,null);pending.delete(id);
+    }else{
+     firstFailure??=r.reason;
+     // The successful siblings in this batch are already checkpointed. Failed siblings stay pending for retry.
     }
    }
-   await admin.from("workflow_runs").update({status:"succeeded",output:value,finished_at:new Date().toISOString()}).eq("id",run.id);
-   await admin.from("usage_events").insert({workspace_id:run.workspace_id,user_id:run.requested_by,run_id:run.id,event_type:"workflow_execution",quantity:1,unit:"run",metadata:{completed_steps:done}});
-   await admin.rpc("complete_workflow_job",{p_job_id:job.id,p_success:true});
-   results.push({runId:run.id,status:"succeeded",completedSteps:done});
-  }catch(e){
-   const message=String(e);
-   const willRetry=Number(job.attempts)<Number(job.max_attempts);
-   await admin.from("workflow_runs").update({status:willRetry?"queued":"failed",error:{message,retryable:willRetry,attempt:job.attempts,maxAttempts:job.max_attempts},finished_at:willRetry?null:new Date().toISOString()}).eq("id",job.run_id);
-   await admin.rpc("complete_workflow_job",{p_job_id:job.id,p_success:false,p_error:{message},p_retry_seconds:Math.min(900,15*Math.max(1,job.attempts))});
-   results.push({runId:job.run_id,status:willRetry?"retry_queued":"failed",error:message});
+   if(firstFailure) throw firstFailure;
   }
  }
- return json({processed:results.length,results});
+ const incomplete=nodes.filter(n=>!states.has(String(n.id)));
+ if(incomplete.length) throw new Error("Unresolved workflow nodes: "+incomplete.map(n=>String(n.id)).join(", "));
+ const leaves=nodes.filter(n=>!(edges.some(e=>String(e.source)===String(n.id)))&&states.get(String(n.id))?.status==="succeeded");
+ const outputs=leaves.map(n=>({nodeId:String(n.id),output:states.get(String(n.id))!.output}));
+ const finalOutput=outputs.length===1?outputs[0].output:{outputs};
+ const completedSteps=[...states.values()].filter(x=>x.status==="succeeded").length;
+ const skippedSteps=[...states.values()].filter(x=>x.status==="skipped").length;
+ return {
+  runId:run.id,
+  workflowId:run.workflow_id,
+  output:finalOutput,
+  completedSteps,
+  skippedSteps,
+  usageMetadata:{completed_steps:completedSteps,skipped_steps:skippedSteps,attempt}
+ };
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const authorization = req.headers.get("Authorization") || "";
+  const bearer = authorization.replace(/^Bearer\s+/i, "");
+  if (!bearer) return json({ error: "Unauthorized" }, 401);
+  const body = await req.json().catch(() => ({}));
+  const limit = Math.max(1, Math.min(5, Number(body.limit || 1)));
+  let dispatchCall = false;
+  if (bearer !== serviceKey) {
+    const { data: dispatchSecret, error: dispatchSecretError } = await admin.rpc("read_vault_secret", { p_secret_id: dispatchSecretId });
+    dispatchCall = !dispatchSecretError && typeof dispatchSecret === "string" && dispatchSecret.length >= 32 && bearer === dispatchSecret;
+  }
+  const serviceCall = bearer === serviceKey || dispatchCall;
+  if (!serviceCall) return json({ error: "Internal worker authentication required" }, 401);
+
+  const requested = Array.isArray(body.workspaceIds) ? [...new Set(body.workspaceIds.map(String))] : [];
+  if (!requested.length) return json({ error: "workspaceIds required for service dispatch" }, 400);
+  const { data: validWorkspaces, error: workspaceError } = await admin.from("workspaces").select("id").in("id", requested);
+  if (workspaceError) return json({ error: "Could not validate service workspace scope" }, 500);
+  const workspaceIds = (validWorkspaces || []).map((x: any) => x.id);
+  if (workspaceIds.length !== requested.length) return json({ error: "Invalid workspace scope" }, 403);
+  if (!workspaceIds.length) return json({ processed: 0, results: [] });
+  const workerId = crypto.randomUUID();
+  const { data: jobs, error: claimError } = await admin.rpc("claim_workflow_jobs_scoped", { p_worker_id: workerId, p_limit: limit, p_workspace_ids: workspaceIds });
+  if (claimError) return json({ error: "Could not claim workspace jobs" }, 500);
+  const results: any[] = [];
+  for (const job of jobs || []) {
+    try {
+      const result = await processRun(job, workerId, workspaceIds);
+      const { data: completion, error } = await admin.rpc("complete_workflow_run_owned", {
+        p_job_id: job.id,
+        p_worker_id: workerId,
+        p_success: true,
+        p_output: result.output ?? null,
+        p_error: null,
+        p_retry_seconds: 30,
+        p_usage_metadata: result.usageMetadata
+      });
+      if (error) throw error;
+      if (completion === "lease_lost") {
+        results.push({ runId: job.run_id, status: "lease_lost" });
+        continue;
+      }
+      if (completion !== "completed") throw new Error("Workflow run finalization rejected: " + String(completion));
+      await syncRequestPlan(result.workflowId,job.workspace_id,"succeeded");
+      results.push({
+        runId: result.runId,
+        status: "succeeded",
+        completedSteps: result.completedSteps,
+        skippedSteps: result.skippedSteps
+      });
+    } catch (error) {
+      const message = String(error);
+      if (isWorkflowLeaseLost(error)) {
+        console.warn("Workflow worker lease lost; stale worker writes suppressed");
+        results.push({ runId: job.run_id, status: "lease_lost" });
+        continue;
+      }
+      const { data: completionStatus, error: completionError } = await admin.rpc("complete_workflow_run_owned", {
+        p_job_id: job.id,
+        p_worker_id: workerId,
+        p_success: false,
+        p_output: null,
+        p_error: { message },
+        p_retry_seconds: Math.min(900, 15 * Math.pow(2, Math.max(0, Number(job.attempts || 1)-1))),
+        p_usage_metadata: {}
+      });
+      if (completionError) {
+        console.error("Could not atomically finalize failed workflow run", completionError.message);
+        results.push({ runId: job.run_id, status: "finalization_error", error: message });
+        continue;
+      }
+      if (completionStatus === "lease_lost") {
+        console.warn("Workflow worker lease lost; stale worker result suppressed");
+        results.push({ runId: job.run_id, status: "lease_lost" });
+        continue;
+      }
+      if (["missing", "run_missing", "run_state_conflict"].includes(String(completionStatus))) {
+        console.error("Workflow run finalization rejected", String(completionStatus));
+        results.push({ runId: job.run_id, status: String(completionStatus), error: message });
+        continue;
+      }
+      if(completionStatus!=="queued"){const {data:failedRun}=await admin.from("workflow_runs").select("workflow_id").eq("id",job.run_id).maybeSingle();if(failedRun?.workflow_id)await syncRequestPlan(failedRun.workflow_id,job.workspace_id,"failed");}
+      results.push({
+        runId: job.run_id,
+        status: completionStatus === "queued" ? "retry_queued" : String(completionStatus),
+        error: message
+      });
+    }
+  }
+  return json({ processed: results.length, results });
 });
