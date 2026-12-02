@@ -282,6 +282,10 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     options = options if isinstance(options, dict) else {}
     max_pages = max(1, min(MAX_PAGES, int(options.get("maxPages", 8))))
     mobile_enabled = options.get("mobile", True) is not False
+    viewport_option = options.get("viewport") if isinstance(options.get("viewport"), dict) else {}
+    viewport_width = max(320, min(1920, int(viewport_option.get("width", 393))))
+    viewport_height = max(568, min(1200, int(viewport_option.get("height", 852))))
+    device_name = str(options.get("device") or "iPhone 15")[:40]
     target = validate_target_url(target_url)
     started = time.monotonic()
     findings: list[dict] = []
@@ -357,7 +361,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             else:
                 if on_progress:
                     on_progress(82, "checking_responsive")
-                page.set_viewport_size({"width": 390, "height": 844})
+                page.set_viewport_size({"width": viewport_width, "height": viewport_height})
                 page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                 page.wait_for_timeout(700)
                 mobile = _page_metrics(page)
@@ -411,14 +415,15 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     report = {
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
-        "mobile": mobile, "findings": findings,
+        "mobile": mobile, "device": {"name": device_name, "width": viewport_width, "height": viewport_height}, "findings": findings,
         "summaryCounts": {"passed": passed, "findings": len(findings), "critical": counts["critical"],
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
         "summary": f"Tested {len(pages)} public page(s). Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s). The score is a heuristic prioritization aid, not a security certification.",
         "coverage": {"pagesDiscovered": len(seen), "pagesTested": len(pages), "maxPages": max_pages,
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
-                     "failedRequests": len(failed_requests), "mobileViewport": "390x844"},
+                     "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name},
         "durationMs": round((time.monotonic() - started) * 1000),
+        "responseTimeMs": round(sum(int((p.get("metrics") or {}).get("ttfbMs") or 0) for p in pages) / max(1, len(pages))),
     }
     if on_progress:
         on_progress(92, "generating_report")
