@@ -20,7 +20,7 @@ type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
 type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string } } };
-type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; helpUrl?: string }; 
+type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; missing?: string[]; helpUrl?: string }; 
 function looksLikeSecret(value: string) {
   return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
     || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]\s*[^\s]{12,}/i.test(value);
@@ -80,7 +80,7 @@ function dynamicClarificationForMessage(messages: Message[], message: Message): 
   const requirementText = reqs.map(item => [item.message, item.reason, item.field, item.action].filter(Boolean).join(" ")).join("\n");
   const context = (prior + "\n" + message.text + "\n" + requirementText).toLowerCase();
   const channel = /whatsapp/.test(context) ? "WhatsApp" : /\b(?:sms|text message|text me)\b/.test(context) ? "SMS" : /\bslack\b/.test(context) ? "Slack" : /\btelegram\b/.test(context) ? "Telegram" : /\b(?:github|pull request|issue)\b/.test(context) ? "GitHub" : /\b(?:email|gmail)\b/.test(context) ? "Email" : "Automation";
-  const missing = (pattern: RegExp) => pattern.test((requirementText + "\n" + message.text).toLowerCase()) || reqs.some(item => pattern.test(String(item.field || "").toLowerCase()));
+  const missing = (pattern: RegExp) => pattern.test((requirementText + "\n" + message.text).toLowerCase()) || reqs.some(item => pattern.test(String(item.field || "").toLowerCase()) || (item.missing || []).some(value => pattern.test(String(value).toLowerCase())));
   const fields: DynamicClarificationField[] = [];
   const add = (key: string, label: string, type: DynamicClarificationField["type"], placeholder: string, pattern: RegExp) => {
     if (missing(pattern) && !fields.some(field => field.key === key)) fields.push({ key, label, type, placeholder, required: true });
@@ -94,7 +94,7 @@ function dynamicClarificationForMessage(messages: Message[], message: Message): 
     if (!fields.some(field => field.key === key)) fields.push({ key, label, type, placeholder: item.placeholder || label, required: item.required !== false });
   }
   if (channel === "WhatsApp" || channel === "SMS" || channel === "Telegram") {
-    add("recipient_phone", "Recipient phone number", "tel", "+91 98765 43210", /phone|mobile|number|recipient/);
+    add("recipient_phone", "Recipient phone number", "tel", "+91 98765 43210", /phone|mobile|number|recipient|\\bto\\b/);
     add("message", "Message", "textarea", "Write the message to send…", /message|body|text/);
   } else if (channel === "Slack") {
     add("channel", "Slack channel or recipient", "text", "#general or a member", /channel|recipient|user/);
