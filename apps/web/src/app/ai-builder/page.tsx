@@ -1,13 +1,13 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   Activity, ArrowDown, Bot, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Globe2, Layers3, LayoutDashboard, Loader2, Menu,
   Mail, MessageSquare, Moon, MoreHorizontal, PanelLeftClose, Plus, Search, Send,
-  ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2
+  ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2, Mic, MicOff, FileText, FileDown
 } from "lucide-react";
 
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
@@ -146,6 +146,48 @@ export default function AIBuilderPage() {
   const [emailRecipients, setEmailRecipients] = useState<Record<string,string>>({});
   const [emailSubjects, setEmailSubjects] = useState<Record<string,string>>({});
   const [resumingJobId, setResumingJobId] = useState<string|null>(null);
+  const [listening, setListening] = useState(false);
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const [artifactBusy, setArtifactBusy] = useState(false);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+  const speechRef = useRef<SpeechRecognition | null>(null);
+  const shouldAutoScrollRef = useRef(true);
+  const scrollToLatest = (behavior: ScrollBehavior = "smooth") => {
+    const thread = threadRef.current;
+    if (thread && shouldAutoScrollRef.current) thread.scrollTo({ top: thread.scrollHeight, behavior });
+  };
+  useEffect(() => { scrollToLatest("auto"); }, [messages, busy, phase]);
+  useEffect(() => () => { speechRef.current?.stop(); }, []);
+  function toggleVoiceInput() {
+    if (listening) { speechRef.current?.stop(); setListening(false); return; }
+    const speechWindow = window as Window & { SpeechRecognition?: new () => SpeechRecognition; webkitSpeechRecognition?: new () => SpeechRecognition };
+    const SpeechApi = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!SpeechApi) { setSpeechError("Voice input is not supported here. Try Chrome on Android or use the keyboard."); return; }
+    setSpeechError(null);
+    const recognition = new SpeechApi();
+    recognition.lang = "en-IN"; recognition.continuous = true; recognition.interimResults = true;
+    recognition.onresult = (event) => {
+      const additions: string[] = [];
+      for (let i = event.resultIndex; i < event.results.length; i++) additions.push(event.results[i][0]?.transcript || "");
+      const transcript = additions.join(" ").trim();
+      if (transcript) setPrompt(old => old.trim() ? old.trimEnd() + " " + transcript : transcript);
+    };
+    recognition.onerror = (event) => { setSpeechError(event.error === "not-allowed" ? "Allow microphone access to use voice input." : "Voice input stopped. Continue typing or try again."); setListening(false); };
+    recognition.onend = () => setListening(false);
+    speechRef.current = recognition; recognition.start(); setListening(true);
+  }
+  async function exportArtifact(format: "pdf" | "docx") {
+    const content = latestPlan ? [latestPlan.title || "AUTONOMIQ report", latestPlan.summary || "", ...(latestPlan.steps || []).map((step, i) => `${i + 1}. ${step.title || "Step"}\n${step.description || ""}`)].filter(Boolean).join("\n\n") : messages.map(message => `${message.role.toUpperCase()}: ${message.text}`).join("\n\n");
+    if (!content.trim()) { setSpeechError("Create a summary or report before exporting."); return; }
+    setArtifactBusy(true); setSpeechError(null);
+    try {
+      const response = await fetch("/api/ai/artifacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format, title: latestPlan?.title || "AUTONOMIQ report", content }) });
+      if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || "Document generation is unavailable."); }
+      const blob = await response.blob(), url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `autonomiq-report.${format}`; anchor.click(); URL.revokeObjectURL(url);
+    } catch (error) { setSpeechError(error instanceof Error ? error.message : "Could not generate document."); }
+    finally { setArtifactBusy(false); }
+  }
   useEffect(() => { let active = true; fetch("/api/ai/conversations", { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (active) setConversations(Array.isArray(d.conversations) ? d.conversations : []); }).catch(() => {}).finally(() => { if (active) setHistoryLoading(false); }); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; createClient().auth.getUser().then(({data}) => { if(active && data.user) setAccountLabel(data.user.email || data.user.user_metadata?.full_name || "Workspace member"); }).catch(() => {}); return () => { active = false; }; }, []);
 
@@ -479,7 +521,7 @@ export default function AIBuilderPage() {
               </div>
             </div>
 
-            <div className="builder-thread" id="builder-thread">
+            <div className="builder-thread" id="builder-thread" ref={threadRef} onScroll={(event) => { const el = event.currentTarget; shouldAutoScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; }}>
               {messages.length===0 ? <div className="builder-welcome">
                 <div className="builder-welcome-icon"><Sparkles size={23}/></div>
                 <h2>What can I help you automate?</h2>
@@ -581,10 +623,20 @@ export default function AIBuilderPage() {
 
             <div className="builder-composer-wrap">
               <form className="builder-composer" onSubmit={submit}>
-                <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={onComposerKey} placeholder="Tell AUTONOMIQ what you want to automate…" aria-label="Describe an automation" />
-                <div className="builder-composer-actions"><span className="builder-composer-hint">Enter to send · Shift + Enter for a new line</span><button className="builder-send" type="submit" disabled={!prompt.trim()||busy} aria-label="Send message">{busy?<Loader2 size={15} className="animate-spin"/>:<Send size={15}/>}</button></div>
+                <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={onComposerKey} placeholder="Describe any task or automation. You can also use your voice…" aria-label="Describe an automation" />
+                <div className="builder-composer-actions">
+                  <span className="builder-composer-hint">Enter to send · Shift + Enter for a new line</span>
+                  <div style={{display:"flex",gap:7,alignItems:"center"}}>
+                    <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("pdf")} disabled={artifactBusy||messages.length===0} title="Generate PDF" aria-label="Generate PDF"><FileDown size={16}/></button>
+                    <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("docx")} disabled={artifactBusy||messages.length===0} title="Generate Word document" aria-label="Generate DOCX"><FileText size={16}/></button>
+                    <button type="button" className="builder-icon-btn" onClick={toggleVoiceInput} title={listening?"Stop voice input":"Start voice input"} aria-label={listening?"Stop voice input":"Start voice input"} style={{color:listening?"#ff7777":"var(--b-mint)"}}>{listening?<MicOff size={16}/>:<Mic size={16}/>}</button>
+                    <button className="builder-send" type="submit" disabled={!prompt.trim()||busy} aria-label="Send message">{busy?<Loader2 size={15} className="animate-spin"/>:<Send size={15}/>}</button>
+                  </div>
+                </div>
               </form>
-              <div className="builder-disclaimer">AUTONOMIQ can make mistakes. Review generated workflows before activating them.</div>
+              {speechError && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"#e9a89a"}}>{speechError}</div>}
+              {listening && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Listening… speak your request, then tap the microphone to stop.</div>}
+              <div className="builder-disclaimer">AUTONOMIQ prepares tasks for review. External actions require explicit approval before execution.</div>
             </div>
           </section>
 
