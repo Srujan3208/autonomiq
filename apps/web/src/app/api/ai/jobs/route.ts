@@ -8,9 +8,9 @@ export async function GET(request: Request) {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
   if (sessionError || !accessToken) return jsonError("Your session expired. Sign in again.", 401);
-  const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/ai-workflow-job-status`, {
+  const response = await fetch(`${(process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "")}/functions/v1/ai-workflow-job-status`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "", "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${accessToken}`, apikey: (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""), "Content-Type": "application/json" },
     body: JSON.stringify({ jobId, workspaceId }),
     cache: "no-store",
     signal: AbortSignal.timeout(12000)
