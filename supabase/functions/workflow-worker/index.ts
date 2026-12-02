@@ -121,7 +121,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
  const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
  if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(ce||!cred)throw new Error("Active integration credential not found");
@@ -150,6 +150,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   let webhook:URL;try{webhook=new URL(String(token.webhook_url||""));}catch{throw new Error("Discord webhook credential is invalid");}
   if(webhook.protocol!=="https:"||!["discord.com","discordapp.com"].includes(webhook.hostname)||!/^\/api\/webhooks\/\d{16,22}\/[A-Za-z0-9._-]{40,}$/.test(webhook.pathname)||!scopes.includes("discord_webhook"))throw new Error("Discord webhook credential is invalid or not allowlisted");
  }
+ if(integration.provider==="twilio"&&(!token.account_sid||!token.auth_token||!/^\+[1-9]\d{7,14}$/.test(String(token.from_number||""))||!scopes.includes("sms_send")))throw new Error("Twilio credentials are invalid or missing the SMS send scope");
  if(token.expires_at&&new Date(token.expires_at).getTime()<Date.now()+60000){
   if(!token.refresh_token)throw new Error("Integration token expired; reconnect required");
   const {data:pc}=await admin.from("integration_provider_configs").select("client_id,client_secret_vault_id").eq("workspace_id",workspaceId).eq("provider",integration.provider).eq("enabled",true).maybeSingle();
@@ -349,7 +350,13 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    endpoint="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,size";method="POST";
    requestBody={__rawBody:body,__contentType:"multipart/related; boundary="+boundary};
   }
-  if(action==="discord.sendMessage"){
+  if(action==="twilio.sendSms"){
+  const to=String(payload.to??"").trim(),body=String(payload.body??payload.text??"");
+  if(!/^\+[1-9]\d{7,14}$/.test(to)||!body||body.length>1600)throw new Error("Twilio sendSms requires an E.164 destination and message text (maximum 1600 characters)");
+  endpoint="https://api.twilio.com/2010-04-01/Accounts/"+token.account_sid+"/Messages.json";method="POST";
+  requestBody=new URLSearchParams({To:to,From:String(token.from_number),Body:body});
+ }
+ if(action==="discord.sendMessage"){
   const content=String(payload.content??payload.text??"");
   const embeds=Array.isArray(payload.embeds)?payload.embeds:[];
   if(!content&&!embeds.length)throw new Error("Discord sendMessage requires content or embeds");
@@ -412,7 +419,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  let response:Response,result:any={};
  try{
   if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
-  else {const headers:any={"Accept":"application/json","User-Agent":"AUTONOMIQ"};if(action==="outlook.search"){headers.ConsistencyLevel="eventual";}if(!["telegram","discord"].includes(integration.provider))headers.Authorization="Bearer "+token.access_token;if(!(requestBody instanceof FormData))headers["Content-Type"]=requestBody?.__contentType||"application/json";const init:any={method,headers,signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||((requestBody instanceof FormData)?requestBody:JSON.stringify(requestBody));response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
+  else {const headers:any={"Accept":"application/json","User-Agent":"AUTONOMIQ"};if(action==="outlook.search"){headers.ConsistencyLevel="eventual";}if(integration.provider==="twilio")headers.Authorization="Basic "+btoa(token.account_sid+":"+token.auth_token);else if(!["telegram","discord"].includes(integration.provider))headers.Authorization="Bearer "+token.access_token;if(requestBody instanceof URLSearchParams)headers["Content-Type"]="application/x-www-form-urlencoded";else if(!(requestBody instanceof FormData))headers["Content-Type"]=requestBody?.__contentType||"application/json";const init:any={method,headers,signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||((requestBody instanceof FormData)?requestBody:(requestBody instanceof URLSearchParams)?requestBody.toString():JSON.stringify(requestBody));response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
   if(action==="gmail.search"){
    const messages=Array.isArray(result.messages)?result.messages:[];
    if(payload.includeBody!==false){const enriched=[];for(const item of messages.slice(0,10)){const full=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(item.id)+"?format=full",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});const m=await full.json().catch(()=>({}));if(full.ok)enriched.push({id:m.id,threadId:m.threadId,from:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="from")?.value||"",subject:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="subject")?.value||"",snippet:m.snippet||"",body:extractText(m.payload).slice(0,8000)});}
