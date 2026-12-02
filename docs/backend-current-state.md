@@ -9,8 +9,8 @@ This document separates deployed code from the larger n8n-like product target. A
 ## 1. Verified infrastructure
 
 - Supabase Project2 reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
-- 17 Edge Functions were listed as ACTIVE at audit time.
-- Core deployed functions include `workflow-worker` v59, `model-gateway` v28, `integration-oauth` v16, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
+- 18 Edge Functions are now deployed as ACTIVE after the Telegram credential function was added.
+- Core deployed functions include `workflow-worker` v60, `model-gateway` v28, `integration-oauth` v16, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
 - The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints. It now supports a workspace-isolated JSONB data store with bounded CRUD operations and RLS for direct authenticated access.
 - Tables exist for workspaces, workflows, workflow versions/runs/steps/jobs, triggers, credentials, integrations, agents, request plans, approvals, audit events and dead letters.
 - Supabase security advisor returned one warning: leaked-password protection disabled. Performance advisor reported 48 unused-index findings (informational; do not delete indexes without workload analysis). Health advisor returned no findings.
@@ -40,14 +40,14 @@ This document separates deployed code from the larger n8n-like product target. A
 | Google | `gmail.send`, `gmail.search`, `gmail.get`, `gmail.reply`, `gmail.digest`, `sheets.append`, `drive.search`, `drive.upload`, `calendar.list`, `calendar.create` |
 | Slack | `chat.postMessage` |
 | GitHub | `issues.create` |
-| Microsoft | `mail.send` |
+| Microsoft | `mail.send` |\n| Telegram Bot API | `telegram.sendMessage`, `telegram.sendPhoto`, `telegram.sendDocument` | Secure BotFather token setup is available through `telegram-credentials`; real sends require the workspace admin to connect a verified bot and provide a chat ID |
 | WhatsApp Business | `whatsapp.send` |
 
 Each action also requires a connected integration in the same workspace, a non-revoked Vault credential, sufficient OAuth scopes, provider-side app configuration, valid payloads and approval for every external write. The workflow worker and direct integration-action endpoint both enforce request-plan approval for external writes.
 
 At audit time, the database had one Google integration connected. Its granted scopes were openid, email, profile, Gmail send and Google Sheets. It did **not** have Gmail read scope. Consequently, Gmail search/get/digest/reply cannot pass the worker's explicit scope check until the Google account is reconnected and grants Gmail read access. The OAuth source requests Gmail read, Google Drive file and Google Calendar event scopes, but an already stored credential does not gain any scope retroactively. Reconnect Google and grant the requested permissions before using the newly enabled actions.
 
-Drive and Calendar actions are now implemented in the worker but require the user to reconnect Google and grant the new `drive.file` and `calendar.events` scopes. No Telegram, Discord, CRM or social integration was verified as connected and executable during this audit. Google Drive and Calendar executors are deployed but await renewed OAuth consent before real account tests. WhatsApp credentials function exists, but a configured business account and Meta credentials/webhook verification are still required.
+Drive and Calendar actions are now implemented in the worker but require the user to reconnect Google and grant the new `drive.file` and `calendar.events` scopes. Telegram send actions and a Vault-backed credential connection endpoint are deployed. A real Telegram send still requires an admin to connect a verified BotFather token and supply a valid chat ID. Discord, CRM and social integrations remain unimplemented/unverified. Google Drive and Calendar executors are deployed but await renewed OAuth consent before real account tests. WhatsApp credentials function exists, but a configured business account and Meta credentials/webhook verification are still required.
 
 ## 4. The user's n8n-style target categories
 
@@ -86,7 +86,7 @@ Drive and Calendar actions are now implemented in the worker but require the use
 ## 6. Immediate external setup blockers
 
 - Reconnect the Google account and grant Gmail read access for inbox-reading automations. Drive and Calendar scopes are separate and must be deliberately requested and consented to.
-- Connect a Telegram bot token through a server-side secret flow to enable Telegram actions.
+- Connect a Telegram bot token through `telegram-credentials` (workspace owner/admin only); the function verifies the token with Telegram and stores it in Supabase Vault. Then test a sendMessage action to a chat ID.
 - Configure Meta WhatsApp Business Cloud API app, phone-number ID, access token, webhook URL and verification secret. Do not use personal WhatsApp scraping.
 - Configure OAuth/API credentials and any required app review for each social, CRM, commerce, payment, Microsoft, Slack and developer provider.
 - Decide and provision a sandbox runtime before enabling arbitrary code nodes.
