@@ -50,10 +50,10 @@ const examples = [
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"] {
-  const send = nodes.find((node) => node.data?.category === "integration" && node.data?.config?.action === "gmail.send");
+  const send = nodes.find((node) => String(node.data?.category || node.type || "").toLowerCase() === "integration" && node.data?.config?.action === "gmail.send");
   if (!send) return undefined;
   const payload = send.data?.config?.payload || {};
-  const trigger = nodes.find((node) => node.data?.category === "trigger" && node.data?.config?.trigger === "schedule");
+  const trigger = nodes.find((node) => String(node.data?.category || node.type || "").toLowerCase() === "trigger" && node.data?.config?.trigger === "schedule");
   const cfg = trigger?.data?.config || {};
   const timezone = String(cfg.timezone || "Asia/Kolkata");
   const cron = String(cfg.cron || "").trim().split(/\s+/);
@@ -66,7 +66,7 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   }
   const schedule = !trigger ? "now" : cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
   const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const documentNodes = nodes.filter((node) => node.data?.category === "document"); const attachments = documentNodes.map((node) => { const config = node.data?.config || {}; const format = String(config.format || "pdf").toLowerCase(); const baseName = String(config.fileName || config.title || "AUTONOMIQ report"); return { fileName: baseName.toLowerCase().endsWith("."+format) ? baseName : baseName+"."+format, mimeType: format === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }; });
+  const documentNodes = nodes.filter((node) => String(node.data?.category || node.type || "").toLowerCase() === "document"); const attachments = documentNodes.map((node) => { const config = node.data?.config || {}; const format = String(config.format || "pdf").toLowerCase(); const baseName = String(config.fileName || config.title || "AUTONOMIQ report"); return { fileName: baseName.toLowerCase().endsWith("."+format) ? baseName : baseName+"."+format, mimeType: format === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }; });
   const rawBody = String(payload.body || "");
   const body = /\{\{\s*[A-Za-z0-9_-]+\.(?:output|text)\s*\}\}/.test(rawBody)
     ? "AUTONOMIQ will read the matching emails and generate this summary before preparing the final message for your approval."
@@ -82,7 +82,7 @@ function extractPlanIntegrations(nodes: WorkflowNodeConfig[]): NonNullable<PlanR
   };
   const found = new Map<string, NonNullable<PlanResult["integrations"]>[number]>();
   for (const node of nodes) {
-    if (node.data?.category !== "integration") continue;
+    if (String(node.data?.category || node.type || "").toLowerCase() !== "integration") continue;
     const cfg = node.data.config || {};
     const action = String(cfg.action || "");
     const id = String((cfg as Record<string, unknown>).integrationId || "");
