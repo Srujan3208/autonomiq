@@ -7,6 +7,7 @@ const ALLOWED_APP_ORIGINS=new Set([APP_ORIGIN,"https://autonomiq-nu.vercel.app",
 const cors={"Access-Control-Allow-Origin":APP_ORIGIN,"Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"GET,POST,OPTIONS","Vary":"Origin"};
 const json=(v:unknown,s=200)=>new Response(JSON.stringify(v),{status:s,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 const callbackResult=(code:string,provider?:string)=>{const target=new URL("/integrations",APP_ORIGIN);target.searchParams.set("oauth_error",code);if(provider)target.searchParams.set("provider",provider);return Response.redirect(target.toString(),302);};
+const oauthFailure=(code:string,provider:string,details?:unknown)=>{const safe=details&&typeof details==="object"?details as Record<string,unknown>:{};console.error("INTEGRATION_OAUTH_FAILURE",{code,provider,dbCode:String(safe.code??"").slice(0,24),dbMessage:String(safe.message??"").replace(/(token|secret|authorization|code)\s*[:=]\s*[^\s,;]+/ig,"$1=[redacted]").slice(0,240)});return callbackResult(code,provider);};
 const sha=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))).map(x=>x.toString(16).padStart(2,"0")).join("");
 const providers:any={google:{auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",userinfo:"https://www.googleapis.com/oauth2/v2/userinfo",scopes:["openid","email","profile","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive.metadata.readonly","https://www.googleapis.com/auth/calendar.events"]},slack:{auth:"https://slack.com/oauth/v2/authorize",token:"https://slack.com/api/oauth.v2.access",userinfo:"https://slack.com/api/auth.test",scopes:["chat:write","users:read","channels:read"]},github:{auth:"https://github.com/login/oauth/authorize",token:"https://github.com/login/oauth/access_token",userinfo:"https://api.github.com/user",scopes:["read:user","user:email","repo"]},microsoft:{auth:"https://login.microsoftonline.com/common/oauth2/v2.0/authorize",token:"https://login.microsoftonline.com/common/oauth2/v2.0/token",userinfo:"https://graph.microsoft.com/v1.0/me",scopes:["openid","profile","email","offline_access","User.Read","Mail.Send","Mail.Read","Mail.ReadWrite","Calendars.ReadWrite","Files.ReadWrite"]}};
 async function auth(req:Request){const t=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");if(!t)return null;const c=createClient(SUPABASE_URL,ANON,{global:{headers:{Authorization:"Bearer "+t}},auth:{persistSession:false,autoRefreshToken:false}});const {data:{user},error}=await c.auth.getUser(t);return error?null:{user,client:c};}
@@ -34,7 +35,9 @@ Deno.serve(async(req)=>{
   if(!integration){const ins=await admin.from("integrations").insert({workspace_id:st.workspace_id,provider:st.provider,display_name:String(identity.name??identity.login??identity.email??identity.user?.name??identity.team?.name??st.provider).slice(0,120),external_account_id:account,status:"connected",scopes:cfg.scopes,connected_by:st.created_by,connected_at:new Date().toISOString()}).select("id").single();integration=ins.data;if(ins.error||!integration)return callbackResult("integration_record_failed",st.provider);}
   const expires=new Date(Date.now()+Math.max(60,Number(td.expires_in??3600))*1000).toISOString();
   const grantedScopes=typeof td.scope==="string"?td.scope.split(/\s+/).filter(Boolean):[];
-  const saved=await admin.rpc("store_oauth_access_credential",{p_integration_id:integration.id,p_access_token:td.access_token,p_refresh_token:td.refresh_token??null,p_token_type:td.token_type??"Bearer",p_expires_at:expires,p_scopes:grantedScopes,p_actor:st.created_by});if(saved.error)return callbackResult("credential_storage_failed",st.provider);
+  const saved=await admin.rpc("store_oauth_access_credential",{p_integration_id:integration.id,p_access_token:td.access_token,p_refresh_token:td.refresh_token??null,p_token_type:td.token_type??"Bearer",p_expires_at:expires,p_scopes:grantedScopes,p_actor:st.created_by});
+  if(saved.error)return oauthFailure("credential_storage_failed",st.provider,saved.error);
+  if(!saved.data)return oauthFailure("credential_storage_empty",st.provider,{message:"Credential writer returned no credential reference"});
   const scopeUpdate=await admin.from("integrations").update({status:"connected",scopes:grantedScopes,connected_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",integration.id).eq("workspace_id",st.workspace_id);if(scopeUpdate.error)return callbackResult("integration_scope_update_failed",st.provider);
   await admin.from("audit_events").insert({workspace_id:st.workspace_id,actor_id:st.created_by,action:"integration.oauth.connected",resource_type:"integration",resource_id:integration.id,outcome:"success",metadata:{provider:st.provider,scopeCount:grantedScopes.length,requestedScopeCount:cfg.scopes.length}});
   const redirect=new URL(st.redirect_to);if(!ALLOWED_APP_ORIGINS.has(redirect.origin)||redirect.pathname!=="/integrations")return callbackResult("invalid_return_url",st.provider);redirect.searchParams.set("integration","connected");redirect.searchParams.set("provider",st.provider);return Response.redirect(redirect.toString(),302);
@@ -90,10 +93,51 @@ Deno.serve(async(req)=>{
   await admin.from("integrations").update({status:"disconnected",updated_at:new Date().toISOString()}).eq("id",id);
   await admin.from("audit_events").insert({workspace_id:wid,actor_id:user.id,action:"integration.disconnect",resource_type:"integration",resource_id:id,outcome:"success",metadata:{provider:row.provider,credentialCount:creds?.length??0,remoteRevocation}});return json({ok:true,disconnected:true,remoteRevocation});
  }
+ if(action==="delete"&&req.method==="POST"){
+  const id=String(body.integrationId??"");
+  const {data:row,error:rowError}=await admin.from("integrations").select("id,provider,connected_by").eq("id",id).eq("workspace_id",wid).maybeSingle();
+  if(rowError||!row)return json({error:"Integration not found"},404);
+  const isWorkspaceAdmin=await workspaceAccess(wid,user.id,true);
+  if(row.connected_by!==user.id&&!isWorkspaceAdmin)return json({error:"Only the connection owner or a workspace admin can delete this integration"},403);
+  const {data:credential,error:credentialError}=await admin.from("integration_credentials").select("id,vault_secret_id,revoked_at").eq("integration_id",id).eq("workspace_id",wid).maybeSingle();
+  if(credentialError)return json({error:"Could not inspect integration credential"},500);
+  let remoteRevocation=credential?.revoked_at?"already_revoked":"unsupported";
+  if(credential&&!credential.revoked_at){
+   const {data:stored,error:readError}=await admin.rpc("read_vault_secret",{p_secret_id:credential.vault_secret_id});
+   let tok:any={};
+   if(!readError&&typeof stored==="string"){try{tok=JSON.parse(stored);}catch{}}
+   else remoteRevocation="failed";
+   try{
+    const token=String(tok.refresh_token??tok.access_token??"");
+    if(token&&row.provider==="google"){
+     const rr=await fetch("https://oauth2.googleapis.com/revoke",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({token})});
+     remoteRevocation=rr.ok?"revoked":"failed";
+    }else if(token&&row.provider==="slack"){
+     const rr=await fetch("https://slack.com/api/auth.revoke",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/x-www-form-urlencoded"},body:""});
+     const rd=await rr.json().catch(()=>({}));
+     remoteRevocation=rr.ok&&rd.ok?"revoked":"failed";
+    }else if(token&&row.provider==="github"){
+     const cfg=await config(wid,"github");
+     if(cfg){
+      const basic=btoa(cfg.client_id+":"+cfg.client_secret);
+      const rr=await fetch("https://api.github.com/applications/"+encodeURIComponent(cfg.client_id)+"/token",{method:"DELETE",headers:{Authorization:"Basic "+basic,"Accept":"application/vnd.github+json","Content-Type":"application/json","X-GitHub-Api-Version":"2022-11-28"},body:JSON.stringify({access_token:token})});
+      remoteRevocation=rr.ok?"revoked":"failed";
+     }else remoteRevocation="unsupported";
+    }else if(token&&row.provider!=="microsoft")remoteRevocation="unsupported";
+    else if(row.provider==="microsoft")remoteRevocation="provider_managed";
+   }catch{remoteRevocation="failed";}
+   const {error:revokeError}=await admin.rpc("revoke_integration_credential",{p_credential_id:credential.id});
+   if(revokeError)return json({error:"Could not securely revoke the stored credential; the connection was not deleted"},500);
+  }
+  const {error:deleteError}=await admin.from("integrations").delete().eq("id",id).eq("workspace_id",wid);
+  if(deleteError)return json({error:"Provider revocation completed, but the connection record could not be deleted"},500);
+  await admin.from("audit_events").insert({workspace_id:wid,actor_id:user.id,action:"integration.delete",resource_type:"integration",resource_id:id,outcome:"success",metadata:{provider:row.provider,remoteRevocation,credentialRemoved:Boolean(credential)}});
+  return json({ok:true,deleted:true,remoteRevocation});
+ }
  if(action==="refresh-token"&&req.method==="POST"){
   const id=String(body.integrationId??"");
   const {data:integration}=await admin.from("integrations").select("id,provider").eq("id",id).eq("workspace_id",wid).maybeSingle();if(!integration)return json({error:"Integration not found"},404);
-  const {data:cred}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",id).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();if(!cred)return json({error:"No active OAuth credential"},404);
+  const {data:cred,error:credentialError}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",id).eq("workspace_id",wid).eq("owner_user_id",user.id).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();if(credentialError||!cred)return json({error:"No active OAuth credential owned by this user"},404);
   const {data:stored,error:readErr}=await admin.rpc("read_vault_secret",{p_secret_id:cred.vault_secret_id});if(readErr||typeof stored!=="string")return json({error:"Credential could not be read"},500);
   let token:any;try{token=JSON.parse(stored);}catch{return json({error:"Credential format invalid"},500);}
   if(!token.refresh_token)return json({error:"Provider did not issue a refresh token; reconnect with consent"},409);
