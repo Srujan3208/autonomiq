@@ -39,7 +39,25 @@ export class NodeValidationError extends Error {
 /** Same precedence the worker always used: icon, then category, then type. */
 export function rawNodeType(node: RegistryNode): string {
   const d = node.data || {};
-  return String(d.category || node.type || d.icon || "").trim().toLowerCase();
+  const category = String(d.category || "").trim().toLowerCase();
+  const icon = String(d.icon || "").trim().toLowerCase();
+  const aliases: Record<string, string> = {
+    "ai agent": "agent",
+    "ai-agent": "agent",
+    logic: "condition",
+    developers: "code",
+    data: "database",
+    trigger: "trigger",
+    integration: "integration",
+  };
+  if (category) {
+    const normalized = aliases[category] || category;
+    // Generic category names are disambiguated using the stable node icon.
+    if (category === "integration" && icon === "http") return "http";
+    if (category === "integration" && icon === "webhook") return "trigger";
+    return normalized;
+  }
+  return String(node.type || d.icon || "").trim().toLowerCase();
 }
 
 export type Resolution =
