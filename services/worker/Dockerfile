@@ -4,4 +4,4 @@ WORKDIR /app
 COPY services/worker/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY services/worker/app ./app
-CMD ["python", "-m", "app.worker"]
+CMD ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "10000"]
