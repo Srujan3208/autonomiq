@@ -1,0 +1,31 @@
+services:
+  - type: keyvalue
+    name: autonomiq-jobs
+    region: singapore
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: worker
+    name: autonomiq-document-worker
+    runtime: docker
+    dockerfilePath: ./services/worker/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: free
+    autoDeploy: false
+    startCommand: python -m app.worker
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: RENDER_REDIS_URL
+        fromService:
+          name: autonomiq-jobs
+          type: keyvalue
+          property: connectionString
+      - key: WORKER_QUEUE
+        value: autonomiq:document-jobs
+      - key: WORKER_CONCURRENCY
+        value: "2"
