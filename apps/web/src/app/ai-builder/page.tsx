@@ -97,6 +97,7 @@ function emailDraftForMessage(messages: Message[], message: Message): PlanResult
   if (message.role !== "assistant" || !message.jobId) return undefined;
   const requiresIntegrationPermission = (message.requirements || []).some(item => item.type === "integration_permission");
   if (requiresIntegrationPermission) return undefined;
+  if ((message.requirements || []).some(item => item.type === "integration_permission")) return undefined;
   if (message.plan?.emailDraft) {
     const priorText = messages.slice(0, Math.max(messages.findIndex(item => item.id === message.id), 0)).filter(item => item.role === "user").map(item => item.text).join("\\n");
     const scheduledIntent = /\\b(schedule|scheduled|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|at \\d|\\d{1,2}:\\d{2}|\\d{1,2}\\s?(?:am|pm))\\b/i.test(priorText);
@@ -120,6 +121,7 @@ function dynamicClarificationForMessage(messages: Message[], message: Message): 
   const index = messages.findIndex(item => item.id === message.id);
   const prior = messages.slice(0, Math.max(index, 0)).filter(item => item.role === "user").map(item => item.text).join("\n");
   const reqs = message.requirements || [];
+  if (reqs.some(item => item.type === "integration_permission")) return { fields: [], scheduled: false, channel: "Gmail permission" };
   const requirementText = reqs.map(item => [item.message, item.reason, item.field, item.action].filter(Boolean).join(" ")).join("\n");
   const context = (prior + "\n" + message.text + "\n" + requirementText).toLowerCase();
   const channel = /whatsapp/.test(context) ? "WhatsApp" : /\b(?:sms|text message|text me)\b/.test(context) ? "SMS" : /\bslack\b/.test(context) ? "Slack" : /\btelegram\b/.test(context) ? "Telegram" : /\b(?:github|pull request|issue)\b/.test(context) ? "GitHub" : /\b(?:email|gmail)\b/.test(context) ? "Email" : "Automation";
@@ -465,11 +467,11 @@ export default function AIBuilderPage() {
       setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not save workflow.",time:initialTime(),error:true}]);
     } finally { setAccepting(false); }
   }
-  async function resumeClarification(parentJobId:string, overrideAnswer?:string) {
+  async function resumeClarification(parentJobId:string) {
     const message=messages.find(m=>m.jobId===parentJobId);
-    const integrationReconnect=Boolean(overrideAnswer?.trim());
-    const pendingEmailDraft=message && !integrationReconnect ? emailDraftForMessage(messages,message) : undefined;
-    const rawAnswer=(overrideAnswer || clarificationAnswers[parentJobId]||pendingEmailDraft?.body||"").trim();
+    const requiresIntegrationPermission=Boolean(message?.requirements?.some(item=>item.type==="integration_permission"));
+    const pendingEmailDraft=message ? emailDraftForMessage(messages,message) : undefined;
+    const rawAnswer=(clarificationAnswers[parentJobId]||pendingEmailDraft?.body||"").trim();
     if(resumingJobId)return;
     const schedule=emailSchedules[parentJobId]||pendingEmailDraft?.schedule||"once";
     const recipient=(emailRecipients[parentJobId]||pendingEmailDraft?.to||"").trim();
@@ -480,8 +482,8 @@ export default function AIBuilderPage() {
     const parentMessage=message || messages.find(item=>item.jobId===parentJobId);
     const dynamicForm=parentMessage ? dynamicClarificationForMessage(messages,parentMessage) : undefined;
     const dynamicValues=dynamicClarificationAnswers[parentJobId]||{};
-    if(integrationReconnect){
-      if(!rawAnswer)return;
+    if(requiresIntegrationPermission){
+      // Reconnect the provider in Integrations, then resume without entering credentials.
     }else if(pendingEmailDraft){
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||!rawAnswer||(schedule!=="now"&&!selectedTime)||(schedule==="once"&&!selectedDate))return;
     }else if(dynamicForm){
@@ -489,7 +491,7 @@ export default function AIBuilderPage() {
       if(dynamicForm.scheduled&&schedule!=="now"&&(!selectedTime||(schedule==="once"&&!selectedDate)))return;
     }else if(!rawAnswer)return;
     const dynamicAnswer=dynamicForm ? dynamicForm.fields.map(field=>field.label+": "+String(dynamicValues[field.key]||"").trim()).join("\n") : "";
-    const answer=integrationReconnect ? rawAnswer : pendingEmailDraft
+    const answer=requiresIntegrationPermission ? "I reconnected Google and granted Gmail read access. Continue the original workflow." : pendingEmailDraft
       ? "To: "+recipient+"\nSubject: "+subject+"\nMessage: "+rawAnswer+"\nSchedule: "+schedule+(schedule!=="now" ? "\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone : "")
       : dynamicForm
         ? dynamicAnswer+(dynamicForm.scheduled ? "\nSchedule: "+schedule+(schedule!=="now" ? "\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone : "") : "")
@@ -502,7 +504,7 @@ export default function AIBuilderPage() {
       if(!response)throw new Error("The AI Builder connection was interrupted. Your original request remains saved; retry resuming when the connection is stable.");
       const queued=await response.json().catch(()=>({}));
       if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
-      const userConfirmation=integrationReconnect?rawAnswer:pendingEmailDraft?"Email details completed for "+recipient+" · "+schedule+(schedule!=="now"?" at "+selectedTime:""):dynamicForm?dynamicAnswer+(dynamicForm.scheduled?" · "+(schedule==="now"?"send now":schedule+" at "+selectedTime):""):rawAnswer;
+      const userConfirmation=requiresIntegrationPermission?"Google reconnected with Gmail read access":pendingEmailDraft?"Email details completed for "+recipient+" · "+schedule+(schedule!=="now"?" at "+selectedTime:""):dynamicForm?dynamicAnswer+(dynamicForm.scheduled?" · "+(schedule==="now"?"send now":schedule+" at "+selectedTime):""):rawAnswer;
       await saveMessage(activeConversationId,"user",userConfirmation);
       setMessages(old=>[...old,{id:Date.now(),role:"user",text:userConfirmation,time:initialTime()}]);
       setClarificationAnswers(old=>({...old,[parentJobId]:""}));setDynamicClarificationAnswers(old=>({...old,[parentJobId]:{}}));
@@ -727,13 +729,7 @@ export default function AIBuilderPage() {
                   <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
                   <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{emailDraftForMessage(messages,m) ? "Complete the email details below in one step." : m.text}</div>
                     {m.jobId && m.requirements && !messages.slice(messages.findIndex(x=>x.id===m.id)+1).some(x=>x.role==="user") && <div className="builder-message-plan">
-                      {(m.requirements || []).some(item => item.type === "integration_permission") ? <div className="builder-dynamic-form">
-                        <div className="builder-gmail-compose-head"><span><ShieldCheck size={15}/> Gmail permission required</span><small>Secure reconnect</small></div>
-                        {m.requirements.filter(item => item.type === "integration_permission").map((item,i)=><div key={i} className="builder-requirement"><p>{requirementDetail(item)}</p></div>)}
-                        <div className="builder-clarification-hint">Your existing Gmail connection can send messages, but it cannot read inbox contents. Reconnect Google and grant Gmail read access. No password or token should be entered here.</div>
-                        <a href="/integrations" target="_blank" rel="noreferrer" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Reconnect Google in Integrations</a>
-                        <button type="button" disabled={busy||resumingJobId===m.jobId} onClick={()=>void resumeClarification(m.jobId!,"I reconnected Google and granted Gmail read access. Continue the original workflow.")} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"I've reconnected Gmail · Continue"}</button>
-                      </div> : emailDraftForMessage(messages,m) ? <>
+                      {emailDraftForMessage(messages,m) ? <>
                         <div className="builder-gmail-compose">
                           <div className="builder-gmail-compose-head"><span><Mail size={15}/> Compose email</span><small>Gmail format</small></div>
                           <div className="builder-gmail-field"><span>From</span><b>{accountLabel}</b></div>
@@ -794,11 +790,11 @@ export default function AIBuilderPage() {
                                 </select>
                               </label>}
                             </>}
-                            <div className="builder-clarification-hint">Only enter task details. Keep passwords, API keys and access tokens in secure Integrations.</div>
+                            <div className="builder-clarification-hint">{(m.requirements || []).some(item => item.type === "integration_permission") ? "Reconnect Google in Integrations and grant Gmail read access, then select Continue. Never enter passwords or tokens here." : "Only enter task details. Keep passwords, API keys and access tokens in secure Integrations."}</div>
                           </div>;
                         })()}
                       </>}
-                      {!(m.requirements || []).some(item => item.type === "integration_permission") && <>
+                      {true && <>
                         <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
                         <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"now")!=="now" && !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"")) || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"now")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : (()=>{const form=dynamicClarificationForMessage(messages,m);const values=dynamicClarificationAnswers[m.jobId!]||{};return form ? form.fields.some(field=>field.required&&!String(values[field.key]||"").trim()) || (form.scheduled&&( (emailSchedules[m.jobId]||"once")!=="now" && (!(emailTimes[m.jobId]||"") || ((emailSchedules[m.jobId]||"once")==="once"&&!(emailDates[m.jobId]||""))))) : !(clarificationAnswers[m.jobId]||"").trim();})())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                       </>
