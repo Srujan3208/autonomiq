@@ -88,7 +88,7 @@ export function validateNodes(nodes: RegistryNode[]): void {
     const id = String(node.id);
     if (r.kind === "integration") {
       const action = String(cfg.action || "");
-      const allowed = ["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","chat.postMessage","issues.create","mail.send","whatsapp.send"];
+      const allowed = ["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","chat.postMessage","issues.create","mail.send","whatsapp.send"];
       if (!cfg.integrationId) issues.push(`Node "${id}" (integration) requires integrationId`);
       if (!allowed.includes(action)) issues.push(`Node "${id}" (integration) action is not allowlisted`);
     }
