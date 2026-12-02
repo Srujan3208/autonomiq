@@ -199,6 +199,7 @@ export default function AIBuilderPage() {
   const threadRef = useRef<HTMLDivElement | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
   const shouldAutoScrollRef = useRef(true);
+  const submitLockRef = useRef(false);
   const scrollToLatest = (behavior: ScrollBehavior = "smooth") => {
     const thread = threadRef.current;
     if (thread && shouldAutoScrollRef.current) thread.scrollTo({ top: thread.scrollHeight, behavior });
@@ -206,23 +207,57 @@ export default function AIBuilderPage() {
   useEffect(() => { scrollToLatest("auto"); }, [messages, busy, phase]);
   useEffect(() => { if (window.matchMedia("(max-width: 560px)").matches) setSidebarOpen(false); }, []);
   useEffect(() => () => { speechRef.current?.stop(); }, []);
-  function toggleVoiceInput() {
-    if (listening) { speechRef.current?.stop(); setListening(false); return; }
+    function toggleVoiceInput() {
+    if (listening) {
+      speechRef.current?.stop();
+      setListening(false);
+      return;
+    }
     const speechWindow = window as SpeechWindow;
     const SpeechApi = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
-    if (!SpeechApi) { setSpeechError("Voice input is not supported here. Try Chrome on Android or use the keyboard."); return; }
+    if (!SpeechApi) {
+      setSpeechError("Voice input is not supported here. Try Chrome or use the keyboard.");
+      return;
+    }
     setSpeechError(null);
     const recognition = new SpeechApi();
-    recognition.lang = "en-IN"; recognition.continuous = true; recognition.interimResults = true;
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    const basePrompt = prompt.trimEnd();
+    let finalTranscript = "";
     recognition.onresult = (event) => {
-      const additions: string[] = [];
-      for (let i = event.resultIndex; i < event.results.length; i++) additions.push(event.results[i][0]?.transcript || "");
-      const transcript = additions.join(" ").trim();
-      if (transcript) setPrompt(old => old.trim() ? old.trimEnd() + " " + transcript : transcript);
+      const chunks: string[] = [];
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const item = event.results[i];
+        const text = String(item[0]?.transcript || "").trim();
+        if (!text) continue;
+        if (item.isFinal) chunks.push(text);
+      }
+      if (chunks.length) {
+        finalTranscript = [finalTranscript, ...chunks].filter(Boolean).join(" ").trim();
+        setPrompt([basePrompt, finalTranscript].filter(Boolean).join(basePrompt ? " " : ""));
+      }
     };
-    recognition.onerror = (event) => { setSpeechError(event.error === "not-allowed" ? "Allow microphone access to use voice input." : "Voice input stopped. Continue typing or try again."); setListening(false); };
-    recognition.onend = () => setListening(false);
-    speechRef.current = recognition; recognition.start(); setListening(true);
+    recognition.onerror = (event) => {
+      setSpeechError(event.error === "not-allowed"
+        ? "Allow microphone access to use voice input."
+        : "Voice input stopped. Continue typing or try again.");
+      setListening(false);
+    };
+    recognition.onend = () => {
+      setListening(false);
+      speechRef.current = null;
+    };
+    speechRef.current = recognition;
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+      speechRef.current = null;
+      setSpeechError("The microphone could not start. Please try again.");
+    }
   }
   async function exportArtifact(format: "pdf" | "docx") {
     const content = latestPlan ? [latestPlan.title || "AUTONOMIQ report", latestPlan.summary || "", ...(latestPlan.steps || []).map((step, i) => `${i + 1}. ${step.title || "Step"}\n${step.description || ""}`)].filter(Boolean).join("\n\n") : messages.map(message => `${message.role.toUpperCase()}: ${message.text}`).join("\n\n");
@@ -297,7 +332,8 @@ export default function AIBuilderPage() {
   async function submit(e?: FormEvent) {
     e?.preventDefault();
     const text = prompt.trim();
-    if (!text || busy) return;
+    if (!text || busy || submitLockRef.current) return;
+    submitLockRef.current = true;
     setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
     setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
     setPhase("Queueing your automation request");
@@ -366,11 +402,12 @@ export default function AIBuilderPage() {
       setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: message, time: initialTime(), error: true }]);
       if (activeConversationId) await saveMessage(activeConversationId, "assistant", message).catch(() => {});
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   }
   function onComposerKey(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
   }
   async function copyPrompt(value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { setCopied(false); }
