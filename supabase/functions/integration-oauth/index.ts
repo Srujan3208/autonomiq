@@ -141,8 +141,8 @@ Deno.serve(async(req)=>{
    const granted=Array.isArray(credential?.scopes)?credential.scopes.map(String):Array.isArray(integration?.scopes)?integration.scopes.map(String):[];
    const missingScopes=(required[provider]??[]).filter((scope:string)=>!granted.includes(scope));
    const connected=!!integration&&integration.status==="connected"&&!!credential;
-   const configured=methods[provider]==="oauth"?!!cfg?.enabled:true;
-   return {provider,method:methods[provider],configured,connected,ready:connected&&missingScopes.length===0,missingScopes,reauthorizationRequired:connected&&missingScopes.length>0,credentialLinked:!!credential};
+   const configured=methods[provider]==="oauth"?!!cfg?.enabled:!!credential;
+   return {provider,method:methods[provider],configured,connected,ready:connected&&missingScopes.length===0,missingScopes,reauthorizationRequired:connected&&missingScopes.length>0,userActionRequired:!connected||missingScopes.length>0,credentialLinked:!!credential};
   });
   return json({providers:providersState,summary:{total:providersState.length,configured:providersState.filter(x=>x.configured).length,connected:providersState.filter(x=>x.connected).length,ready:providersState.filter(x=>x.ready).length}});
  }
