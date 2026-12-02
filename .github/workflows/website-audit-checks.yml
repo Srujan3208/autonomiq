@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install worker dependencies
-        run: pip install -r services/worker/requirements.txt
+        run: pip install -r services/worker/requirements.browser.txt
       - name: Compile worker modules
         run: python -m compileall -q services/worker/app
       - name: Run worker tests
