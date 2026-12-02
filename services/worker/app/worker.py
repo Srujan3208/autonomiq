@@ -68,11 +68,11 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         base = f"{workspace_id}/audits/{user_id}/{job_id}"
         storage = client.storage.from_("autonomiq-artifacts")
         report_path = f"{base}/website-audit-report.pdf"
-        storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "false"})
+        storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "true"})
         screenshot_paths = {}
         for name, content in screenshots.items():
             path = f"{base}/screenshots/{name}"
-            storage.upload(path, content, {"content-type": "image/png", "upsert": "false"})
+            storage.upload(path, content, {"content-type": "image/png", "upsert": "true"})
             screenshot_paths[name] = path
         report["screenshots"] = screenshot_paths
         finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
