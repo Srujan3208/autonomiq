@@ -10,8 +10,8 @@ This document separates deployed code from the larger n8n-like product target. A
 
 - Supabase Project2 reports `ACTIVE_HEALTHY`, PostgreSQL 17.12.
 - 17 Edge Functions were listed as ACTIVE at audit time.
-- Core deployed functions include `workflow-worker` v58, `model-gateway` v28, `integration-oauth` v16, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
-- The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints.
+- Core deployed functions include `workflow-worker` v59, `model-gateway` v28, `integration-oauth` v16, `ai-workflow-builder-worker` v44, `ai-workflow-builder` v15, `ai-workflow-accept` v7, `webhook-receiver` v3, `workflow-schedule-dispatcher` v4 and `whatsapp-credentials` v1.
+- The worker validates workflow graphs before execution, enforces known node kinds, persists step state/checkpoints, heartbeats job leases and resumes completed checkpoints. It now supports a workspace-isolated JSONB data store with bounded CRUD operations and RLS for direct authenticated access.
 - Tables exist for workspaces, workflows, workflow versions/runs/steps/jobs, triggers, credentials, integrations, agents, request plans, approvals, audit events and dead letters.
 - Supabase security advisor returned one warning: leaked-password protection disabled. Performance advisor reported 48 unused-index findings (informational; do not delete indexes without workload analysis). Health advisor returned no findings.
 - Vercel reported no runtime error clusters in the inspected 24-hour window at the previous audit. A new preview build of the AUTONOMIQ feature branch completed successfully on 2026-12-02; this did not promote production.
@@ -23,7 +23,7 @@ This document separates deployed code from the larger n8n-like product target. A
 | Trigger, manual, webhook, schedule | Implemented | Workflow trigger and scheduler infrastructure exists |
 | IF / condition | Implemented | equals, not_equals, contains, greater_than, less_than |
 | Set / transform | Implemented | JSON mapping from upstream input |
-| Database node | Limited | Legacy alias maps JSON; it is not a SQL/database connector |
+| Database node | Implemented for workspace data store | Safe JSONB CRUD (`select`, `insert`, `update`, `delete`) over workspace-scoped collections; no arbitrary SQL; legacy mapping remains available when no operation is configured |
 | AI agent | Implemented | Workspace agent or built-in prompt routed through Model Gateway |
 | Integration node | Limited allowlist | Provider-specific actions below |
 | PDF generation | Implemented, limited | Private artifact storage; Helvetica causes Unicode substitution |
@@ -47,7 +47,7 @@ Each action also requires a connected integration in the same workspace, a non-r
 
 At audit time, the database had one Google integration connected. Its granted scopes were openid, email, profile, Gmail send and Google Sheets. It did **not** have Gmail read scope. Consequently, Gmail search/get/digest/reply cannot pass the worker's explicit scope check until the Google account is reconnected and grants Gmail read access. The OAuth source requests Gmail read, Google Drive file and Google Calendar event scopes, but an already stored credential does not gain any scope retroactively. Reconnect Google and grant the requested permissions before using the newly enabled actions.
 
-Drive and Calendar actions are now implemented in the worker but require the user to reconnect Google and grant the new `drive.file` and `calendar.events` scopes. No Telegram, Discord, CRM or social integration was verified as connected and executable during this audit. WhatsApp credentials function exists, but a configured business account and Meta credentials/webhook verification are still required.
+Drive and Calendar actions are now implemented in the worker but require the user to reconnect Google and grant the new `drive.file` and `calendar.events` scopes. No Telegram, Discord, CRM or social integration was verified as connected and executable during this audit. Google Drive and Calendar executors are deployed but await renewed OAuth consent before real account tests. WhatsApp credentials function exists, but a configured business account and Meta credentials/webhook verification are still required.
 
 ## 4. The user's n8n-style target categories
 
