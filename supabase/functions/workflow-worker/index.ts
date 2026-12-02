@@ -127,7 +127,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(ce||!cred)throw new Error("Active integration credential not found");
  const scopes=Array.isArray(cred.scopes)?cred.scopes.map(String):[];
  const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
- const driveFile="https://www.googleapis.com/auth/drive.file",calendarEvents="https://www.googleapis.com/auth/calendar.events";
+ const driveFile="https://www.googleapis.com/auth/drive.file",driveMetadata="https://www.googleapis.com/auth/drive.metadata.readonly",calendarEvents="https://www.googleapis.com/auth/calendar.events";
  const msMailRead="Mail.Read",msMailSend="Mail.Send",msMailWrite="Mail.ReadWrite",msCalendar="Calendars.ReadWrite",msFiles="Files.ReadWrite";
  if(["outlook.search","outlook.get","outlook.reply"].includes(action)&&!scopes.includes(msMailRead)&&!scopes.includes(msMailWrite))throw new Error("Reconnect Microsoft 365 and grant Mail.Read access before using this action.");
  if(action==="mail.send"&&!scopes.includes(msMailSend))throw new Error("Reconnect Microsoft 365 and grant Mail.Send access before using this action.");
@@ -136,7 +136,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(["onedrive.search","onedrive.upload"].includes(action)&&!scopes.includes(msFiles))throw new Error("Reconnect Microsoft 365 and grant Files.ReadWrite access before using this action.");
  if(["gmail.search","gmail.get","gmail.digest","gmail.reply"].includes(action)&&!scopes.includes(gmailRead))throw new Error("Reconnect Google Workspace and grant Gmail read access before using this action.");
  if(["gmail.send","gmail.reply"].includes(action)&&!scopes.includes(gmailSend))throw new Error("Reconnect Google Workspace and grant Gmail send access before using this action.");
- if(["drive.search","drive.upload"].includes(action)&&!scopes.includes(driveFile))throw new Error("Reconnect Google Workspace and grant Google Drive file access before using this action.");
+ if(action==="drive.search"&&!scopes.includes(driveMetadata))throw new Error("Reconnect Google Workspace and grant Google Drive metadata read access before using this action.");
+ if(action==="drive.upload"&&!scopes.includes(driveFile))throw new Error("Reconnect Google Workspace and grant Google Drive file access before using this action.");
  if(["calendar.list","calendar.create"].includes(action)&&!scopes.includes(calendarEvents))throw new Error("Reconnect Google Workspace and grant Google Calendar events access before using this action.");
  if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action)){
   if(!requestPlanId)throw new Error("External write action requires an approved request plan");
