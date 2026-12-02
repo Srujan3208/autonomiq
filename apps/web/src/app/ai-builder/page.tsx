@@ -657,6 +657,13 @@ export default function AIBuilderPage() {
         @media(max-width:1100px){.builder-content{grid-template-columns:minmax(350px,1fr) minmax(320px,.9fr)!important}.builder-sidebar{width:218px!important;flex-basis:218px!important}}
         @media(max-width:820px){.builder-content{grid-template-columns:1fr!important}.builder-workspace{display:flex!important;min-height:420px!important;border-top:1px solid rgba(153,170,212,.13)}.builder-chat{min-height:590px!important}.builder-workspace-body{max-height:520px!important}.builder-sidebar{position:fixed!important;z-index:80!important;inset:0 auto 0 0!important;height:100dvh!important;width:min(82vw,290px)!important;max-width:290px!important;transform:translateX(-105%);transition:transform .22s ease!important}.builder-sidebar:not(.closed){transform:translateX(0)!important}.builder-sidebar.closed{width:min(82vw,290px)!important;max-width:290px!important;flex-basis:auto!important;transform:translateX(-105%)!important;overflow:hidden!important}}
         @media(max-width:560px){.builder-chat{min-height:590px!important}.builder-chat-head{height:60px!important;flex-basis:60px!important;padding:0 13px!important}.builder-chat-head h1{font-size:14px!important}.builder-chat-head p{font-size:9px!important}.builder-thread{padding:15px 12px!important}.builder-composer-wrap{padding:9px 10px 12px!important}.builder-composer textarea{font-size:14px!important;min-height:66px!important}.builder-workspace-head{height:62px!important;flex-basis:62px!important;padding:0 13px!important}.builder-workspace-body{padding:12px!important}.builder-canvas{min-height:285px!important;padding:14px!important}.builder-flow-node{min-height:57px!important;padding:10px!important}.builder-flow-node b{font-size:11px!important}.builder-flow-node small{font-size:9px!important}.builder-gmail-schedule{grid-template-columns:1fr!important}}
+
+        .builder-plan-status{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:13px;padding:10px 12px;border:1px solid rgba(133,153,205,.2);border-radius:9px;background:rgba(133,153,205,.06);font-size:10px;color:#dbe4ff}
+        .builder-plan-status span{color:#9eaccb}
+        .builder-plan-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+        .builder-plan-actions button{border:1px solid rgba(127,149,220,.3);border-radius:9px;padding:9px 12px;background:#202e57;color:#f3f5ff;font-size:10px;font-weight:650;cursor:pointer}
+        .builder-plan-actions button+button{background:linear-gradient(100deg,#3549da,#2639a8);border-color:rgba(106,128,255,.45)}
+        .builder-plan-actions button:disabled{opacity:.5;cursor:not-allowed}
       `}</style>
 
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
@@ -792,8 +799,15 @@ export default function AIBuilderPage() {
                         <div className="builder-gmail-preview-body">{m.plan!.emailDraft.body}</div>
                         <div className="builder-gmail-timezone"><Clock3 size={12}/> {m.plan!.emailDraft.schedule==="now"?"Send immediately after approval":`${m.plan!.emailDraft.schedule} · ${m.plan!.emailDraft.date||""} · ${m.plan!.emailDraft.time} · ${m.plan!.emailDraft.timezone}`}</div>{m.plan!.emailDraft.attachments?.length ? <div className="builder-gmail-timezone"><FileText size={12}/> {m.plan!.emailDraft.attachments.map(a=>a.fileName||"Attachment").join(", ")}</div> : null}<small className="builder-gmail-approval-note">Review this draft. AUTONOMIQ will not send it until you approve.</small>
                       </div>}
-                      <b>{m.plan!.steps?.length||0} workflow steps</b> · {m.plan!.integrations?.length||0} connections identified
-                      {m.plan!.draftId && <><button type="button" disabled={accepting||m.plan!.accepted} onClick={()=>void acceptDraft(false,false,m.plan!)} style={{display:"block",marginTop:9,border:0,borderRadius:7,padding:"8px 12px",background:"var(--b-accent)",color:"#fff",fontSize:9,fontWeight:700}}>{accepting?"Saving…":m.plan!.accepted?"Saved to workflows":"Save as workflow draft"}</button><button type="button" disabled={accepting||m.plan!.activated} onClick={()=>void acceptDraft(true,Boolean(m.plan!.emailDraft&&m.plan!.emailDraft.schedule==="now"),m.plan!)} style={{display:"block",marginTop:7,border:"1px solid var(--b-line)",borderRadius:7,padding:"8px 12px",background:"transparent",color:"var(--b-text)",fontSize:9,fontWeight:700}}>{accepting?"Publishing…":m.plan!.activated?(m.plan!.emailDraft?"Approved & scheduled":"Published & active"):m.plan!.emailDraft?(m.plan!.emailDraft.schedule==="now"?"Approve & send email":"Approve & schedule email"):"Publish & activate workflow"}</button></>}
+                      <div className="builder-plan-status">
+                        <b>{m.plan!.steps?.length||0} workflow steps</b>
+                        <span>{m.plan!.integrations?.length||0} connected services detected</span>
+                      </div>
+                      {m.plan!.draftId && <div className="builder-plan-actions">
+                        <button type="button" disabled={accepting||m.plan!.accepted} onClick={()=>void acceptDraft(false,false,m.plan!)}>{accepting?"Saving…":m.plan!.accepted?"Saved to Workflows":"Save workflow draft"}</button>
+                        <button type="button" disabled={accepting||m.plan!.activated} onClick={()=>void acceptDraft(true,Boolean(m.plan!.emailDraft&&m.plan!.emailDraft.schedule==="now"),m.plan!)}>{accepting?"Publishing…":m.plan!.activated?(m.plan!.emailDraft?"Approved & scheduled":"Published & active"):m.plan!.emailDraft?(m.plan!.emailDraft.schedule==="now"?"Approve & send email":"Approve & schedule email"):"Publish & activate workflow"}</button>
+                      </div>}
+
                     </div>}
                     {m.role==="user" && <button onClick={()=>void copyPrompt(m.text)} style={{marginTop:5,fontSize:8,color:"var(--b-muted)",background:"transparent",border:0}}>{copied?"Copied":"Copy prompt"}</button>}
                   </div>
