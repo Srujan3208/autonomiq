@@ -415,6 +415,51 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
  return {artifact:{bucket,path,fileName,mimeType,size:bytes.length,signedUrl:signed.data?.signedUrl??null},title,format,contentPreview:content.slice(0,1200)};
 }
 
+async function runDatabaseNode(node:GraphNode,input:any,workspaceId:string,requestedBy?:string|null){
+ const cfg=node.data?.config||{},operation=String(cfg.operation||"").toLowerCase();
+ const collection=String(cfg.collection||"").trim().toLowerCase();
+ if(!["select","insert","update","delete"].includes(operation))throw new Error("Database node operation must be select, insert, update or delete");
+ if(!/^[a-z][a-z0-9_-]{0,62}$/.test(collection))throw new Error("Database node collection must start with a letter and contain only lowercase letters, numbers, underscores or hyphens");
+ const filters=cfg.filters&&typeof cfg.filters==="object"&&!Array.isArray(cfg.filters)?cfg.filters:{};
+ if(JSON.stringify(filters).length>8000)throw new Error("Database filters exceed the 8 KB limit");
+ const limit=Math.max(1,Math.min(500,Number(cfg.limit||100)));
+ let query=admin.from("workflow_data_records").select("id,collection,data,created_at,updated_at").eq("workspace_id",workspaceId).eq("collection",collection);
+ if(cfg.id)query=query.eq("id",String(cfg.id));
+ if(Object.keys(filters).length)query=query.contains("data",filters);
+ if(operation==="select"){
+  const {data,error}=await query.order("created_at",{ascending:false}).limit(limit);
+  if(error)throw new Error("Database select failed: "+error.message);
+  return {records:data||[],count:(data||[]).length,collection};
+ }
+ if(operation==="insert"){
+  const rawRecords=Array.isArray(cfg.records)?cfg.records:(Array.isArray(input?.records)?input.records:null);
+  const source=rawRecords??[cfg.data??input?.data??input];
+  if(!source.length||source.length>100)throw new Error("Database insert requires 1–100 records");
+  const records=source.map((value:any)=>value&&typeof value==="object"&&!Array.isArray(value)?value:null);
+  if(records.some((value:any)=>!value))throw new Error("Database records must be JSON objects");
+  if(records.some((value:any)=>JSON.stringify(value).length>65536))throw new Error("Each database record is limited to 64 KB");
+  const rows=records.map((data:any)=>({workspace_id:workspaceId,collection,data,created_by:requestedBy??null}));
+  const {data,error}=await admin.from("workflow_data_records").insert(rows).select("id,collection,data,created_at,updated_at");
+  if(error)throw new Error("Database insert failed: "+error.message);
+  return {records:data||[],count:(data||[]).length,collection};
+ }
+ if(!cfg.id&&!Object.keys(filters).length)throw new Error("Database update/delete requires an id or at least one filter; unbounded writes are blocked");
+ const {data:targets,error:targetError}=await query.order("created_at",{ascending:false}).limit(limit);
+ if(targetError)throw new Error("Database write target lookup failed: "+targetError.message);
+ const ids=(targets||[]).map((row:any)=>row.id);
+ if(!ids.length)return {records:[],count:0,collection};
+ if(operation==="update"){
+  const value=cfg.data??input?.data;
+  if(!value||typeof value!=="object"||Array.isArray(value)||JSON.stringify(value).length>65536)throw new Error("Database update requires a JSON object in data (maximum 64 KB)");
+  const {data,error}=await admin.from("workflow_data_records").update({data:value,updated_at:new Date().toISOString()}).eq("workspace_id",workspaceId).eq("collection",collection).in("id",ids).select("id,collection,data,created_at,updated_at");
+  if(error)throw new Error("Database update failed: "+error.message);
+  return {records:data||[],count:(data||[]).length,collection};
+ }
+ const {data,error}=await admin.from("workflow_data_records").delete().eq("workspace_id",workspaceId).eq("collection",collection).in("id",ids).select("id,collection");
+ if(error)throw new Error("Database delete failed: "+error.message);
+ return {deleted:data||[],count:(data||[]).length,collection};
+}
+
 async function executeNode(node: GraphNode, input: any, workspaceId: string, runId: string, requestedBy?: string | null, requestPlanId?: string | null) {
   // Strict registry: unknown/disabled types throw. Nothing silently passes through.
   const resolved = resolveNode(node);
@@ -428,8 +473,8 @@ async function executeNode(node: GraphNode, input: any, workspaceId: string, run
       const pass = evalCondition(cfg, input);
       return { ...(input && typeof input === "object" ? input : { value: input }), condition: pass };
     }
-    case "transform":
-    case "database": return applyMapping(cfg, input);
+    case "transform": return applyMapping(cfg, input);
+    case "database": return cfg.operation ? await runDatabaseNode(node,input,workspaceId,requestedBy) : applyMapping(cfg,input);
     case "trigger": return input;
   }
 }
