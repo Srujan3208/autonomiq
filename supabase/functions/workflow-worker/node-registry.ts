@@ -52,7 +52,7 @@ export function rawNodeType(node: RegistryNode): string {
   };
   if (category) {
     const normalized = aliases[category] || category;
-    // Generic category names are disambiguated using the stable node icon.
+    // Resolve visual category labels to deterministic backend kinds.
     if (category === "integration" && icon === "http") return "http";
     if (category === "integration" && icon === "webhook") return "trigger";
     return normalized;
