@@ -2,7 +2,7 @@
 
 **AI-native workflow automation.** Build visual workflows, use AI agents, connect approved integrations, and execute multi-step tasks with durable workflow state.
 
-> **Backend status (verified 2026-12-02):** AUTONOMIQ is no longer a frontend-only prototype. The active Project2 Supabase environment has a deployed workflow engine, AI request-planning components, OAuth handling, a model gateway, webhook receiver, schedule dispatcher, artifact generation, and persisted execution history. The integration catalog is still limited; see [the backend capability audit](docs/backend-current-state.md) for exact supported actions and blockers. Do not assume every n8n category is already executable.
+> **Backend status (verified 2026-12-02):** AUTONOMIQ runs on the dedicated Supabase Project2 environment. The deployed workflow engine includes AI request planning, OAuth handling, a model gateway, webhook and schedule dispatch, execution history, and private artifacts. The live document node now accepts PDF, DOCX, XLSX and PPTX definitions. The integration catalog remains limited; see [the backend capability audit](docs/backend-current-state.md) for exact supported actions and blockers.
 
 ## Architecture
 
@@ -25,7 +25,7 @@
 - Region: `ap-south-1` (Mumbai)
 - Database: PostgreSQL 17
 - Vercel project: `autonomiq`
-- Active integration branch: `feature/autonomiq-ai-builder-frontend`
+- Development branch: `feature/autonomiq-render-worker-foundation`
 
 **Environment safety:** make AUTONOMIQ backend changes only in Project2. Never modify the unrelated Primary Supabase project or RAILNOVA resources. Never put service-role keys, OAuth tokens, bot tokens or provider secrets in frontend code, workflow definitions, logs or Git.
 
@@ -38,7 +38,7 @@
 - OAuth integration lifecycle and Vault-backed credential access.
 - Gmail actions currently allowlisted: search, get, digest, send and reply (read/reply require Gmail read scope; send/reply require send scope).
 - Google Sheets append, Slack message, GitHub issue creation, Microsoft mail send and WhatsApp Business send are registered actions; each still requires its provider connection and permissions.
-- PDF and DOCX generation into private artifact storage.
+- PDF, DOCX, XLSX and PPTX document generation in the active workflow worker; private artifacts remain in workspace-scoped Supabase Storage.
 - Webhook receiver and scheduled workflow dispatch.
 - Execution history, run steps, logs, checkpoints and dead-letter records.
 
@@ -46,13 +46,14 @@ These capabilities are not equivalent to a full connector marketplace. An action
 
 ## Important limitations
 
-- The current document node supports **PDF and DOCX only**. XLSX and PPTX generation are not yet implemented in the live workflow worker.
+- The active document worker accepts all four formats, but document output has not yet passed a real end-to-end file-open test for every format in a connected production workflow.
 - The PDF renderer currently uses the built-in Helvetica font and substitutes unsupported Unicode characters. It is not suitable for Kannada or other non-Latin scripts until an embedded Unicode font pipeline is added.
 - Google Drive and Google Calendar actions are not currently in the workflow integration allowlist.
 - Telegram, Discord, SMS, Outlook inbox read, CRM, social publishing, e-commerce, finance, education, healthcare, travel and government-specific connectors are not yet verified as executable.
 - Generic HTTP and arbitrary code nodes remain disabled. Do not enable them without SSRF-resistant egress controls and an isolated execution sandbox.
 - The legacy `database` node alias is a JSON mapper, not an arbitrary database connector.
 - Personal WhatsApp account automation is not supported. Use the official WhatsApp Business Platform only.
+- The Render Redis queue gateway and document worker are scaffolded in `render.yaml`, but no Render resources have been created yet. The current Supabase dispatcher continues to claim jobs directly from Project2; the Render queue is not connected to live workflow execution.
 
 ## Local development
 
@@ -61,6 +62,7 @@ These capabilities are not equivalent to a full connector marketplace. An action
 cd apps/web
 npm install
 npm run dev
+npm run typecheck
 ```
 
 ### API scaffold
