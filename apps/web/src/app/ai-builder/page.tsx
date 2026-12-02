@@ -95,12 +95,20 @@ function extractPlanIntegrations(nodes: WorkflowNodeConfig[]): NonNullable<PlanR
 
 function emailDraftForMessage(messages: Message[], message: Message): PlanResult["emailDraft"] {
   if (message.role !== "assistant" || !message.jobId) return undefined;
-  if (message.plan?.emailDraft) { const priorText = messages.slice(0, Math.max(messages.findIndex(item => item.id === message.id), 0)).filter(item => item.role === "user").map(item => item.text).join("\n"); const scheduledIntent = /\b(schedule|scheduled|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|at \d|\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b/i.test(priorText); return { ...message.plan.emailDraft, schedule: message.plan.emailDraft.schedule || (scheduledIntent ? "once" : "now") }; }
-  const index = messages.findIndex(item => item.id === message.id);
-  const earlierUserText = messages.slice(0, Math.max(index, 0)).filter(item => item.role === "user").map(item => item.text).join("\n");
-  const clarificationText = [message.text, ...(message.requirements || []).map(item => [item.message, item.reason, item.action].filter(Boolean).join(" "))].join("\n");
-  if (!new RegExp("\\b(?:email|gmail)\\b", "i").test(earlierUserText + "\n" + clarificationText)) return undefined;
-  const scheduledIntent = /\b(schedule|scheduled|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|at \d|\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b/i.test(earlierUserText); return { to: "", subject: "Message from AUTONOMIQ", body: "", schedule: scheduledIntent ? "once" : "now", date: "", time: "", timezone: "Asia/Kolkata" };
+  if (message.plan?.emailDraft) {
+    const priorText = messages.slice(0, Math.max(messages.findIndex(item => item.id === message.id), 0)).filter(item => item.role === "user").map(item => item.text).join("\\n");
+    const scheduledIntent = /\\b(schedule|scheduled|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|at \\d|\\d{1,2}:\\d{2}|\\d{1,2}\\s?(?:am|pm))\\b/i.test(priorText);
+    return { ...message.plan.emailDraft, schedule: message.plan.emailDraft.schedule || (scheduledIntent ? "once" : "now") };
+  }
+  // A mail composer is shown only when the backend returns an actual structured
+  // email draft or explicit email fields. Never infer mail from generic text.
+  const structuredEmailRequirement = (message.requirements || []).some(item =>
+    /^(to|recipient|recipient_email|email|subject|body|message)$/i.test(String(item.field || "").trim())
+    && /email|gmail|mail/i.test([item.integration,item.provider,item.action,item.type,item.message,item.reason].filter(Boolean).join(" "))
+  );
+  return structuredEmailRequirement
+    ? { to: "", subject: "Message from AUTONOMIQ", body: "", schedule: "now", date: "", time: "", timezone: "Asia/Kolkata" }
+    : undefined;
 }
 
 type DynamicClarificationField = { key: string; label: string; type: "text" | "email" | "tel" | "textarea" | "url" | "number" | "date" | "time"; placeholder: string; required: boolean; };
