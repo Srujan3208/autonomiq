@@ -83,7 +83,7 @@ function extractPlanIntegrations(nodes: WorkflowNodeConfig[]): NonNullable<PlanR
   const found = new Map<string, NonNullable<PlanResult["integrations"]>[number]>();
   for (const node of nodes) {
     if (String(node.data?.category || (node as WorkflowNodeConfig & { type?: string }).type || "").toLowerCase() !== "integration") continue;
-    const cfg = node.data.config || {};
+    const cfg = node.data?.config || {};
     const action = String(cfg.action || "");
     const id = String((cfg as Record<string, unknown>).integrationId || "");
     const name = labels[action] || action.split(".")[0] || "App integration";
