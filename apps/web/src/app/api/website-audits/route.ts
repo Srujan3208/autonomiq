@@ -74,8 +74,9 @@ export async function POST(request: Request) {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
   const apiKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (accessToken && apiKey && process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    const dispatch = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\\/$/, "")}/functions/v1/website-audit-worker`, {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  if (accessToken && apiKey && supabaseUrl) {
+    const dispatch = await fetch(`${supabaseUrl}/functions/v1/website-audit-worker`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, apikey: apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({ jobId: data.id }),
