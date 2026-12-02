@@ -309,14 +309,16 @@ export default function AIBuilderPage() {
       const response = await fetch("/api/ai/plan", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: text, conversationId: savedConversationId, model, mode: "workflow_plan", responseFormat: "workflow_spec" })
-      });
+      }).catch(() => null);
+      if (!response) throw new Error("The AI Builder connection was interrupted while queueing your request. Your chat is preserved; retry when the connection is stable.");
       const queued = await response.json().catch(() => ({}));
       if (!response.ok || !queued.jobId) throw new Error(queued.error?.message || "Could not queue your automation request.");
       setPhase("AI agent is building your workflow");
       let completed = false;
       for (let attempt = 0; attempt < 120; attempt++) {
         await new Promise(resolve => window.setTimeout(resolve, 1000));
-        const statusResponse = await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`, { cache: "no-store" });
+        const statusResponse = await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`, { cache: "no-store" }).catch(() => null);
+        if (!statusResponse) { if (attempt < 119) continue; throw new Error("The AI Builder job is still saved, but its status service could not be reached. Reopen this chat to check progress."); }
         const statusData = await statusResponse.json().catch(() => ({}));
         if (!statusResponse.ok) throw new Error(statusData.error?.message || "Could not retrieve AI Builder progress.");
         const job = statusData.job;
@@ -380,14 +382,16 @@ export default function AIBuilderPage() {
     if (!draftId || accepting || (activate ? plan.activated : plan.accepted)) return;
     setAccepting(true);
     try {
-      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate}) });
+      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate}) }).catch(() => null);
+      if (!response) throw new Error("The workflow service could not be reached. Your generated draft is still saved; check Workflows before retrying.");
       const data = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.error?.message || "Could not save this workflow.");
       const workflowId = data.workflow?.id || data.workflowId || plan.workflowId;
       let runId: string | undefined, runStatus = "queued", runError = "";
       if (sendNow) {
         if (!workflowId) throw new Error("Workflow was approved but no workflow ID was returned.");
-        const runResponse = await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId,input:{},triggerType:"manual"})});
+        const runResponse = await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId,input:{},triggerType:"manual"})}).catch(() => null);
+        if (!runResponse) throw new Error("The workflow was approved, but the execution queue could not be reached. Check Activity before retrying to avoid duplicate sends.");
         const runData = await runResponse.json().catch(()=>({}));
         if (!runResponse.ok) throw new Error(runData.error?.message || runData.error || "Email workflow could not be queued.");
         runId = String(runData.run?.id || runData.runId || "");
@@ -395,7 +399,8 @@ export default function AIBuilderPage() {
         if (runId && !["succeeded","failed"].includes(runStatus)) {
           for (let attempt=0; attempt<25; attempt++) {
             await new Promise(resolve=>window.setTimeout(resolve,1000));
-            const statusResponse = await fetch("/api/runs",{cache:"no-store"});
+            const statusResponse = await fetch("/api/runs",{cache:"no-store"}).catch(() => null);
+            if (!statusResponse) continue;
             const statusData = await statusResponse.json().catch(()=>({}));
             const runs = Array.isArray(statusData.runs) ? statusData.runs as { id?: string; status?: string; error?: { message?: string } | string }[] : [];
             const current = runs.find(item=>String(item.id)===runId);
@@ -443,7 +448,8 @@ export default function AIBuilderPage() {
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
     setResumingJobId(parentJobId);setBusy(true);setPhase("Resuming your workflow request");
     try{
-      const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})});
+      const response=await fetch("/api/ai/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:parentJobId,answer})}).catch(()=>null);
+      if(!response)throw new Error("The AI Builder connection was interrupted. Your original request remains saved; retry resuming when the connection is stable.");
       const queued=await response.json().catch(()=>({}));
       if(!response.ok||!queued.jobId)throw new Error(queued.error?.message||"Could not resume this request.");
       const userConfirmation=pendingEmailDraft?"Email details completed for "+recipient+" · "+schedule+(schedule!=="now"?" at "+selectedTime:""):dynamicForm?dynamicAnswer+(dynamicForm.scheduled?" · "+(schedule==="now"?"send now":schedule+" at "+selectedTime):""):rawAnswer;
@@ -453,7 +459,8 @@ export default function AIBuilderPage() {
       let completed=false;
       for(let attempt=0;attempt<120;attempt++){
         await new Promise(resolve=>window.setTimeout(resolve,1000));
-        const statusResponse=await fetch("/api/ai/jobs?jobId="+encodeURIComponent(queued.jobId),{cache:"no-store"});
+        const statusResponse=await fetch("/api/ai/jobs?jobId="+encodeURIComponent(queued.jobId),{cache:"no-store"}).catch(()=>null);
+        if(!statusResponse){if(attempt<119)continue;throw new Error("The resumed AI Builder job is still saved, but progress could not be reached. Reopen this chat to check it.");}
         const statusData=await statusResponse.json().catch(()=>({}));
         if(!statusResponse.ok)throw new Error(statusData.error?.message||"Could not retrieve resumed job status.");
         const job=statusData.job;
