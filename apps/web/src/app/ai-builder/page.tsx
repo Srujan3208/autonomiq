@@ -20,7 +20,7 @@ type ChatConversation = { id: string; title: string; updated_at: string };
 type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?: string; plan?: PlanResult }; created_at: string };
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
 type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string } } };
-type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; helpUrl?: string }; 
+type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; helpUrl?: string }; 
 function looksLikeSecret(value: string) {
   return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
     || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]\s*[^\s]{12,}/i.test(value);
@@ -70,6 +70,48 @@ function emailDraftForMessage(messages: Message[], message: Message): PlanResult
   return { to: "", subject: "Message from AUTONOMIQ", body: "", schedule: "once", date: "", time: "", timezone: "Asia/Kolkata" };
 }
 
+type DynamicClarificationField = { key: string; label: string; type: "text" | "email" | "tel" | "textarea" | "url" | "number"; placeholder: string; required: boolean; };
+type DynamicClarificationForm = { fields: DynamicClarificationField[]; scheduled: boolean; channel: string };
+function dynamicClarificationForMessage(messages: Message[], message: Message): DynamicClarificationForm | undefined {
+  if (message.role !== "assistant" || !message.jobId || emailDraftForMessage(messages, message)) return undefined;
+  const index = messages.findIndex(item => item.id === message.id);
+  const prior = messages.slice(0, Math.max(index, 0)).filter(item => item.role === "user").map(item => item.text).join("\n");
+  const reqs = message.requirements || [];
+  const requirementText = reqs.map(item => [item.message, item.reason, item.field, item.action].filter(Boolean).join(" ")).join("\n");
+  const context = (prior + "\n" + message.text + "\n" + requirementText).toLowerCase();
+  const channel = /whatsapp/.test(context) ? "WhatsApp" : /\b(?:sms|text message|text me)\b/.test(context) ? "SMS" : /\bslack\b/.test(context) ? "Slack" : /\btelegram\b/.test(context) ? "Telegram" : /\b(?:github|pull request|issue)\b/.test(context) ? "GitHub" : /\b(?:email|gmail)\b/.test(context) ? "Email" : "Automation";
+  const missing = (pattern: RegExp) => pattern.test(requirementText.toLowerCase()) || reqs.some(item => pattern.test(String(item.field || "").toLowerCase()));
+  const fields: DynamicClarificationField[] = [];
+  const add = (key: string, label: string, type: DynamicClarificationField["type"], placeholder: string, pattern: RegExp) => {
+    if (missing(pattern) && !fields.some(field => field.key === key)) fields.push({ key, label, type, placeholder, required: true });
+  };
+  for (const item of reqs) {
+    const key = String(item.field || "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    if (!key) continue;
+    const label = item.label || key.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+    const rawType = String(item.fieldType || item.type || "").toLowerCase();
+    const type: DynamicClarificationField["type"] = /email/.test(rawType) ? "email" : /phone|tel/.test(rawType) ? "tel" : /long|textarea|message|body/.test(rawType) ? "textarea" : /url|link/.test(rawType) ? "url" : /number|integer/.test(rawType) ? "number" : "text";
+    if (!fields.some(field => field.key === key)) fields.push({ key, label, type, placeholder: item.placeholder || label, required: item.required !== false });
+  }
+  if (channel === "WhatsApp" || channel === "SMS" || channel === "Telegram") {
+    add("recipient_phone", "Recipient phone number", "tel", "+91 98765 43210", /phone|mobile|number|recipient/);
+    add("message", "Message", "textarea", "Write the message to send…", /message|body|text/);
+  } else if (channel === "Slack") {
+    add("channel", "Slack channel or recipient", "text", "#general or a member", /channel|recipient|user/);
+    add("message", "Message", "textarea", "Write the Slack message…", /message|body|text/);
+  } else if (channel === "GitHub") {
+    add("repository", "GitHub repository", "text", "owner/repository", /repository|repo/);
+    add("title", "Title", "text", "Issue or pull request title", /title/);
+    add("body", "Description", "textarea", "Add details…", /body|description|comment/);
+  }
+  const scheduled = /\b(schedule|scheduled|at \d|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b/i.test(context) || /date|time|timezone|recurrence|schedule/.test(requirementText.toLowerCase());
+  if (fields.length === 0 && reqs.length > 0) {
+    const first = reqs.find(item => item.message || item.reason);
+    fields.push({ key: "details", label: first?.label || "Required details", type: "textarea", placeholder: first?.message || first?.reason || "Enter the missing details…", required: true });
+  }
+  return { fields, scheduled, channel };
+}
+
 export default function AIBuilderPage() {
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
@@ -91,6 +133,7 @@ export default function AIBuilderPage() {
   const [accountLabel, setAccountLabel] = useState("Workspace member");
   const [accepting, setAccepting] = useState(false);
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
+  const [dynamicClarificationAnswers, setDynamicClarificationAnswers] = useState<Record<string,Record<string,string>>>({});
   const [emailSchedules, setEmailSchedules] = useState<Record<string,string>>({});
   const [emailTimes, setEmailTimes] = useState<Record<string,string>>({});
   const [emailDates, setEmailDates] = useState<Record<string,string>>({});
@@ -262,12 +305,21 @@ export default function AIBuilderPage() {
     const selectedDate=emailDates[parentJobId]||pendingEmailDraft?.date||"";
     const selectedTime=emailTimes[parentJobId]||pendingEmailDraft?.time||"";
     const timezone=emailTimezones[parentJobId]||pendingEmailDraft?.timezone||"Asia/Kolkata";
+    const parentMessage=message || messages.find(item=>item.jobId===parentJobId);
+    const dynamicForm=parentMessage ? dynamicClarificationForMessage(messages,parentMessage) : undefined;
+    const dynamicValues=dynamicClarificationAnswers[parentJobId]||{};
     if(pendingEmailDraft){
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||!rawAnswer||!selectedTime||(schedule==="once"&&!selectedDate))return;
+    }else if(dynamicForm){
+      if(dynamicForm.fields.some(field=>field.required&&!String(dynamicValues[field.key]||"").trim()))return;
+      if(dynamicForm.scheduled&&(!selectedTime||(schedule==="once"&&!selectedDate)))return;
     }else if(!rawAnswer)return;
+    const dynamicAnswer=dynamicForm ? dynamicForm.fields.map(field=>field.label+": "+String(dynamicValues[field.key]||"").trim()).join("\n") : "";
     const answer=pendingEmailDraft
       ? "To: "+recipient+"\nSubject: "+subject+"\nMessage: "+rawAnswer+"\nSchedule: "+schedule+"\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone
-      : rawAnswer;
+      : dynamicForm
+        ? dynamicAnswer+(dynamicForm.scheduled ? "\nSchedule: "+schedule+"\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone : "")
+        : rawAnswer;
     const activeConversationId=conversationId;
     if(!activeConversationId){setMessages(old=>[...old,{id:Date.now(),role:"assistant",text:"Open the original conversation before resuming this request.",time:initialTime(),error:true}]);return;}
     setResumingJobId(parentJobId);setBusy(true);setPhase("Resuming your workflow request");
@@ -370,6 +422,12 @@ export default function AIBuilderPage() {
 .builder-gmail-timezone{display:flex;align-items:center;gap:6px;margin-top:10px;color:var(--b-muted);font-size:11px}
 .builder-gmail-preview-body{white-space:pre-wrap;line-height:1.65;padding:14px 0;font-size:13px;color:var(--b-soft)}
 .builder-requirements-list{margin-bottom:8px}
+.builder-dynamic-form{border:1px solid var(--b-line);border-radius:10px;padding:12px;background:var(--b-panel);margin-top:8px}
+.builder-dynamic-form .builder-requirement{padding:7px 0;border-bottom:1px solid var(--b-line)}
+.builder-dynamic-form .builder-requirement:last-of-type{border-bottom:0}
+.builder-dynamic-form .builder-gmail-edit-field input,.builder-dynamic-form .builder-gmail-edit-field textarea{width:100%;min-width:0;border:1px solid var(--b-line);border-radius:8px;background:var(--b-panel2);color:var(--b-text);padding:10px;font:inherit;font-size:13px}
+.builder-dynamic-form .builder-gmail-edit-field textarea{min-height:92px;resize:vertical}
+
 @media(max-width:560px){.builder-thread{padding:18px 12px}.builder-message-bubble{font-size:13px}.builder-composer textarea{font-size:14px}.builder-gmail-schedule{grid-template-columns:1fr 1fr}.builder-message-body{max-width:92%}}
       `}</style>
 
@@ -461,13 +519,41 @@ export default function AIBuilderPage() {
                           </label>
                         </div>
                       </> : <>
-                        <div className="builder-requirements-list">{m.requirements.map((item,i)=><div key={i} className="builder-requirement"><b>{requirementTitle(item)}</b><p>{requirementDetail(item)}</p>{item.helpUrl && <a href={item.helpUrl}>Open setup guide</a>}</div>)}</div>
-                        <label className="builder-clarification-label" htmlFor={`clarification-\${m.jobId}`}>Your answer</label>
-                        <textarea id={`clarification-\${m.jobId}`} aria-label="Answer clarification" value={clarificationAnswers[m.jobId]||""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Type the missing detail…" style={{display:"block",width:"100%",minHeight:66,marginTop:4,padding:10,border:"1px solid var(--b-line)",borderRadius:7,background:"var(--b-panel2)",color:"var(--b-text)",fontSize:13,lineHeight:1.5}}/>
-                        <div className="builder-clarification-hint">Never paste passwords, API keys or access tokens here.</div>
-                      </>}
+                        {(() => {
+                          const form = dynamicClarificationForMessage(messages,m);
+                          const values = dynamicClarificationAnswers[m.jobId!] || {};
+                          return <div className="builder-dynamic-form">
+                            <div className="builder-gmail-compose-head"><span><MessageSquare size={15}/> {form?.channel || "Complete details"}</span><small>One-step setup</small></div>
+                            {m.requirements.map((item,i)=><div key={i} className="builder-requirement"><p>{requirementDetail(item)}</p>{item.helpUrl && <a href={item.helpUrl}>Open setup guide</a>}</div>)}
+                            {(form?.fields || []).map(field=><label className="builder-gmail-edit-field" key={field.key}>{field.label}{field.required ? " *" : ""}
+                              {field.type === "textarea" ? <textarea required={field.required} value={values[field.key]||""} onChange={e=>setDynamicClarificationAnswers(old=>({...old,[m.jobId!]:{...(old[m.jobId!]||{}),[field.key]:e.target.value}}))} placeholder={field.placeholder}/> : <input type={field.type} required={field.required} value={values[field.key]||""} onChange={e=>setDynamicClarificationAnswers(old=>({...old,[m.jobId!]:{...(old[m.jobId!]||{}),[field.key]:e.target.value}}))} placeholder={field.placeholder}/> }
+                            </label>)}
+                            {form?.scheduled && <>
+                              <div className="builder-gmail-schedule">
+                                <label>Repeat
+                                  <select value={emailSchedules[m.jobId]||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
+                                    <option value="once">One time</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option>
+                                  </select>
+                                </label>
+                                <label>Time
+                                  <input type="time" required value={emailTimes[m.jobId]||""} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                                </label>
+                              </div>
+                              {(emailSchedules[m.jobId]||"once")==="once" && <label className="builder-gmail-edit-field">Date
+                                <input type="date" required min={new Date().toLocaleDateString("en-CA")} value={emailDates[m.jobId]||""} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
+                              </label>}
+                              <label className="builder-gmail-edit-field">Timezone
+                                <select value={emailTimezones[m.jobId]||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))}>
+                                  <option value="Asia/Kolkata">India Standard Time (IST)</option><option value="UTC">UTC</option><option value="Asia/Dubai">Gulf Standard Time</option><option value="Europe/London">United Kingdom</option><option value="America/New_York">Eastern Time (US)</option><option value="America/Los_Angeles">Pacific Time (US)</option>
+                                </select>
+                              </label>
+                            </>}
+                            <div className="builder-clarification-hint">Only enter task details. Keep passwords, API keys and access tokens in secure Integrations.</div>
+                          </div>;
+                        })()}
+                      </>
                       <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
-                      <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"") || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"once")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : !(clarificationAnswers[m.jobId]||"").trim())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
+                      <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"") || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"once")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : (()=>{const form=dynamicClarificationForMessage(messages,m);const values=dynamicClarificationAnswers[m.jobId!]||{};return form ? form.fields.some(field=>field.required&&!String(values[field.key]||"").trim()) || (form.scheduled&&(!(emailTimes[m.jobId]||"") || ((emailSchedules[m.jobId]||"once")==="once"&&!(emailDates[m.jobId]||"")))) : !(clarificationAnswers[m.jobId]||"").trim();})())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                     </div>}
                     {m.plan && <div className="builder-message-plan">
                       {m.plan.emailDraft && !m.jobId && <div className="builder-gmail-preview">
