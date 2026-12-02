@@ -65,6 +65,8 @@ function makeDocx(title: string, content: string) {
     {name:"word/styles.xml",content:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style></w:styles>'}
   ]);
 }
+function toArrayBuffer(value: Uint8Array): ArrayBuffer { const copy = new Uint8Array(value.byteLength); copy.set(value); return copy.buffer as ArrayBuffer; }
+
 export async function POST(request: Request) {
   const { user, workspaceId } = await getRequestContext();
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
@@ -74,6 +76,6 @@ export async function POST(request: Request) {
   if (!["pdf","docx"].includes(format)) return jsonError("Choose PDF or DOCX.",400);
   if (!content.trim()||content.length>100000) return jsonError("Document content must contain 1–100,000 characters.",400);
   const safe=title.replace(/[^a-zA-Z0-9-_]+/g,"-").replace(/^-+|-+$/g,"").slice(0,70)||"autonomiq-report";
-  if(format==="pdf") return new Response(makePdf(title,content),{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="${safe}.pdf"`,"Cache-Control":"no-store"}});
-  return new Response(makeDocx(title,content),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","Content-Disposition":`attachment; filename="${safe}.docx"`,"Cache-Control":"no-store"}});
+  if(format==="pdf") return new Response(toArrayBuffer(makePdf(title,content)),{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="${safe}.pdf"`,"Cache-Control":"no-store"}});
+  return new Response(toArrayBuffer(makeDocx(title,content)),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","Content-Disposition":`attachment; filename="${safe}.docx"`,"Cache-Control":"no-store"}});
 }
