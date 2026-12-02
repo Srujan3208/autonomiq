@@ -79,13 +79,14 @@ def _mark_failed(client: Client, job: dict[str, Any], exc: Exception) -> None:
     }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
 
 
-def _claim_atomic(broker: redis.Redis, raw: bytes) -> str:
+def _claim_atomic(broker: redis.Redis, raw: bytes) -> dict[str, Any]:
+    if len(raw) > 128 * 1024:
+        raise ValueError("Queue message too large")
     job = json.loads(raw.decode("utf-8"))
-    job_id = str(job.get("job_id", ""))
-    if not job_id:
-        raise ValueError("Queue job has no id")
+    if not isinstance(job, dict) or job.get("kind") != "document.generate":
+        raise ValueError("Unsupported queue job type")
     # The producer must never publish credentials or tenant secrets in a queue payload.
-    return job_id
+    return job
 
 
 def _process(client: Client, broker: redis.Redis, job: dict[str, Any]) -> dict[str, Any]:
