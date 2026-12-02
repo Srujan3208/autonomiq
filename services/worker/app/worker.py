@@ -116,14 +116,13 @@ def main() -> None:
                 job = json.loads(raw.decode("utf-8"))
                 if not isinstance(job, dict) or job.get("kind") != "document.generate":
                     raise ValueError("Unsupported queue job type")
-                result = _run_document(client, job)
-                run_id = str(job.get("run_id", ""))
-                if run_id:
-                    broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status": "succeeded", "result": result}))
+                result = _process(client, broker, job)
                 log.info("document_job_completed job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
             except Exception as exc:
                 log.exception("document_job_failed")
                 try:
+                    if not job and len(raw) <= 128 * 1024:
+                        job = json.loads(raw.decode("utf-8"))
                     _mark_failed(client, job, exc)
                 except Exception:
                     log.exception("failed_to_persist_job_failure")
