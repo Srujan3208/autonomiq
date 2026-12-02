@@ -7,18 +7,21 @@ export async function GET() {
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
 
   const started = Date.now();
+  const checks = {
+    authentication: "ok",
+    database: "unknown" as "ok" | "error"
+  };
   const { data, error } = await supabase.from("workspaces")
     .select("id").eq("id", workspaceId).maybeSingle();
-  if (error || !data) return Response.json({
-    status: "degraded",
-    checks: { authentication: "ok", database: "error" },
-    timestamp: new Date().toISOString()
-  }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  checks.database = !error && Boolean(data) ? "ok" : "error";
 
   return Response.json({
-    status: "ok",
-    checks: { authentication: "ok", database: "ok" },
+    status: checks.database === "ok" ? "ok" : "degraded",
+    checks,
     latencyMs: Date.now() - started,
     timestamp: new Date().toISOString()
-  }, { headers: { "Cache-Control": "no-store" } });
+  }, {
+    status: checks.database === "ok" ? 200 : 503,
+    headers: { "Cache-Control": "no-store" }
+  });
 }
