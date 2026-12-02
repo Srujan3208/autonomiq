@@ -56,7 +56,14 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
     workspace_id = str(uuid.UUID(str(row["workspace_id"])))
     job_id = str(uuid.UUID(str(row["id"])))
     try:
-        report, pdf, screenshots = run_website_audit(row["target_url"], row.get("options") or {})
+        def progress(value: int, stage: str) -> None:
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            client.table("website_audit_jobs").update({
+                "progress": value, "stage": stage,
+                "lease_expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 600)),
+                "updated_at": stamp
+            }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+        report, pdf, screenshots = run_website_audit(row["target_url"], row.get("options") or {}, on_progress=progress)
         user_id = str(uuid.UUID(str(row["user_id"])))
         base = f"{workspace_id}/audits/{user_id}/{job_id}"
         storage = client.storage.from_("autonomiq-artifacts")
