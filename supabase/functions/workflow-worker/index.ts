@@ -138,7 +138,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(["gmail.send","gmail.reply"].includes(action)&&!scopes.includes(gmailSend))throw new Error("Reconnect Google Workspace and grant Gmail send access before using this action.");
  if(["drive.search","drive.upload"].includes(action)&&!scopes.includes(driveFile))throw new Error("Reconnect Google Workspace and grant Google Drive file access before using this action.");
  if(["calendar.list","calendar.create"].includes(action)&&!scopes.includes(calendarEvents))throw new Error("Reconnect Google Workspace and grant Google Calendar events access before using this action.");
- if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list"].includes(action)){
+ if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action)){
   if(!requestPlanId)throw new Error("External write action requires an approved request plan");
   const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",workspaceId).maybeSingle();
   if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))throw new Error("External write action is blocked until the exact request plan is approved");
