@@ -67,9 +67,31 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   const schedule = !trigger ? "now" : cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
   const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const documentNode = nodes.find((node) => node.data?.category === "document"); const documentConfig = documentNode?.data?.config || {}; const format = String(documentConfig.format || "pdf").toLowerCase(); const attachments = documentNode ? [{ fileName: String(documentConfig.fileName || documentConfig.title || "AUTONOMIQ report") + (String(documentConfig.fileName || "").toLowerCase().endsWith("."+format) ? "" : "."+format), mimeType: format === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }] : undefined;
-  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, date, time, timezone, attachments };
+  const rawBody = String(payload.body || "");
+  const body = /\\{\\{\\s*[A-Za-z0-9_-]+\\.(?:output|text)\\s*\\}\\}/.test(rawBody)
+    ? "AUTONOMIQ will read the matching emails and generate this summary before preparing the final message for your approval."
+    : rawBody;
+  return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body, schedule, date, time, timezone, attachments };
 }
 
+
+function extractPlanIntegrations(nodes: WorkflowNodeConfig[]): NonNullable<PlanResult["integrations"]> {
+  const labels: Record<string, string> = {
+    "gmail.send": "Gmail", "gmail.search": "Gmail", "gmail.get": "Gmail", "gmail.reply": "Gmail", "gmail.digest": "Gmail",
+    "sheets.append": "Google Sheets", "chat.postMessage": "Slack", "issues.create": "GitHub", "mail.send": "Microsoft Outlook", "whatsapp.send": "WhatsApp"
+  };
+  const found = new Map<string, NonNullable<PlanResult["integrations"]>[number]>();
+  for (const node of nodes) {
+    if (node.data?.category !== "integration") continue;
+    const cfg = node.data.config || {};
+    const action = String(cfg.action || "");
+    const id = String((cfg as Record<string, unknown>).integrationId || "");
+    const name = labels[action] || action.split(".")[0] || "App integration";
+    const key = id || name;
+    if (!found.has(key)) found.set(key, { name, reason: "Required by this workflow", connected: Boolean(id) });
+  }
+  return [...found.values()];
+}
 
 function emailDraftForMessage(messages: Message[], message: Message): PlanResult["emailDraft"] {
   if (message.role !== "assistant" || !message.jobId) return undefined;
@@ -312,7 +334,7 @@ export default function AIBuilderPage() {
           const plan: PlanResult = {
             title: draft?.name || "AI generated workflow",
             summary: "I built and validated your workflow. Review the generated steps and required connections before activation.",
-            steps, workflow: { nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] }, emailDraft,
+            steps, workflow: { nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] }, integrations: extractPlanIntegrations(nodes), emailDraft,
             draftId: draft?.id, planId: job.result?.planId, status: "draft"
           };
           setResult(plan);
@@ -437,7 +459,7 @@ export default function AIBuilderPage() {
         const job=statusData.job;
         if(job.status==="succeeded"){
           const draft=job.result?.draft,graph=draft?.proposed_definition||{},nodes=Array.isArray(graph.nodes)?graph.nodes:[];
-          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??("Step "+(index+1))),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},emailDraft:extractEmailDraft(nodes)||job.result?.emailDraft,draftId:draft?.id,planId:job.result?.planId,status:"draft"};
+          const plan:PlanResult={title:draft?.name||"AI generated workflow",summary:"Your clarification was applied. The workflow is generated and validated; review it before publishing.",steps:nodes.map((node:WorkflowNodePreview,index:number)=>({id:String(node.id??index),title:String(node.data?.title??node.type??("Step "+(index+1))),description:String(node.data?.subtitle??node.data?.category??"Workflow action"),kind:String(node.data?.category??node.type??"action")})),workflow:{nodes,edges:Array.isArray(graph.edges)?graph.edges:[]},integrations:extractPlanIntegrations(nodes),emailDraft:extractEmailDraft(nodes)||job.result?.emailDraft,draftId:draft?.id,planId:job.result?.planId,status:"draft"};
           setResult(plan);setMessages(old=>[...old,{id:Date.now()+1,role:"assistant",text:plan.summary!,time:initialTime(),plan}]);await saveMessage(activeConversationId,"assistant",plan.summary!,plan);completed=true;break;
         }
         if(job.status==="needs_input"){
