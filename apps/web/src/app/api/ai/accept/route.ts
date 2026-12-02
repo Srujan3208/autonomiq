@@ -6,7 +6,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body.draftId !== "string" || !body.draftId.trim()) return jsonError("draftId is required");
   const { data, error } = await supabase.functions.invoke("ai-workflow-accept", {
-    body: { draftId: body.draftId, workspaceId, name: typeof body.name === "string" ? body.name.slice(0, 120) : undefined, activate: body.activate === true }
+    body: { draftId: body.draftId, workspaceId, planId: typeof body.planId === "string" ? body.planId : null, name: typeof body.name === "string" ? body.name.slice(0, 120) : undefined, activate: body.activate === true }
   });
   if (error) return jsonError(error.message || "Could not accept workflow draft", 502);
   if (!data || data.error) return jsonError(data?.error || "Could not accept workflow draft", 400);
