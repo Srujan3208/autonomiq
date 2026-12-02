@@ -31,10 +31,6 @@ type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
 type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string; format?: string; title?: string; fileName?: string } } };
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; missing?: string[]; helpUrl?: string }; 
-function looksLikeSecret(value: string) {
-  return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
-    || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]\s*[^\s]{12,}/i.test(value);
-}
 function requirementDetail(item: BuilderRequirement) {
   return item.message || item.reason || (item.field ? `Add the ${item.field} value in the secure connection settings.` : "Open Integrations to connect this service and grant the required permissions.");
 }
