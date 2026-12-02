@@ -37,6 +37,10 @@ Deno.serve(async(req)=>{
   const response=await fetch("https://api.twilio.com/2010-04-01/Accounts/"+accountSid+".json",{headers:{Authorization:"Basic "+basic,Accept:"application/json"},signal:AbortSignal.timeout(12000)});
   account=await response.json().catch(()=>({}));
   if(!response.ok||String(account?.sid??"")!==accountSid||account?.status!=="active")return json({error:{code:"TWILIO_VERIFICATION_FAILED",message:"Twilio did not verify an active account with these credentials."}},400);
+  const numberResponse=await fetch("https://api.twilio.com/2010-04-01/Accounts/"+accountSid+"/IncomingPhoneNumbers.json?PhoneNumber="+encodeURIComponent(fromNumber),{headers:{Authorization:"Basic "+basic,Accept:"application/json"},signal:AbortSignal.timeout(12000)});
+  const numberData=await numberResponse.json().catch(()=>({}));
+  const verifiedNumber=Array.isArray(numberData?.incoming_phone_numbers)&&numberData.incoming_phone_numbers.some((entry:any)=>String(entry.phone_number)===fromNumber);
+  if(!numberResponse.ok||!verifiedNumber)return json({error:{code:"TWILIO_SENDER_NOT_OWNED",message:"The sender number must be an active Twilio number on this account."}},400);
  }catch{return json({error:{code:"TWILIO_UNAVAILABLE",message:"Twilio verification could not be reached."}},502);}
  const secretPayload=JSON.stringify({account_sid:accountSid,auth_token:authToken,from_number:fromNumber});
  const secretName="autonomiq_twilio_"+workspaceId+"_"+crypto.randomUUID().slice(0,8);
