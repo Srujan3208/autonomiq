@@ -346,7 +346,7 @@ export default function AIBuilderPage() {
     e?.preventDefault();
     const text = prompt.trim();
     if (!text || busy || submitLockRef.current) return;
-    const websiteAuditIntent = /\\b(?:test|audit|check|scan|inspect)\\b[\\s\\S]{0,80}\\b(?:website|web site|site|web app|web application)\\b/i.test(text) || /\\b(?:website|web site|site|web app|web application)\\b[\\s\\S]{0,80}\\b(?:test|audit|check|scan|inspect)\\b/i.test(text);
+    const websiteAuditIntent = /\b(?:test|audit|check|scan|inspect)\b[\s\S]{0,80}\b(?:website|web site|site|web app|web application)\b/i.test(text) || /\b(?:website|web site|site|web app|web application)\b[\s\S]{0,80}\b(?:test|audit|check|scan|inspect)\b/i.test(text);
     if (websiteAuditIntent) { setPrompt(""); router.push("/website-audits?prompt=" + encodeURIComponent(text)); return; }
     submitLockRef.current = true;
     setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
