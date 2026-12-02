@@ -9,7 +9,7 @@ import IntegrationsPanel from "@/components/integrations-panel";
 import ExecutionsPanel from "@/components/executions-panel";
 import { Activity, ArrowDownToLine, ArrowRight, Home as HomeIcon, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle, LogOut } from "lucide-react";
 
-type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string };
+type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string; config?: Record<string, unknown> };
 type FlowNode = Node<FlowData>;
 type WorkflowRun = { id: string; status: string; workflow_version: number; created_at: string; workflows?: { name?: string | null } | null; name?: string; time?: string; duration?: string };
 type AgentRecord = { id: string; name: string; description?: string | null; model_name?: string | null; is_active?: boolean };
