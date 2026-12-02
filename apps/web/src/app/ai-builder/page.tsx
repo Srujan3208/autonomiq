@@ -35,9 +35,6 @@ function looksLikeSecret(value: string) {
   return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
     || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]\s*[^\s]{12,}/i.test(value);
 }
-function requirementTitle(item: BuilderRequirement) {
-  return item.integration || item.provider || item.type?.replaceAll("_", " ") || "Connection setup";
-}
 function requirementDetail(item: BuilderRequirement) {
   return item.message || item.reason || (item.field ? `Add the ${item.field} value in the secure connection settings.` : "Open Integrations to connect this service and grant the required permissions.");
 }
