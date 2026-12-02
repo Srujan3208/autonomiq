@@ -1,0 +1,65 @@
+import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
+
+export const dynamic = "force-dynamic";
+
+function validateUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  try {
+    const url = new URL(value.trim());
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return null;
+    if (url.username || url.password || (url.port && !["80", "443"].includes(url.port))) return null;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+        host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid") ||
+        host === "169.254.169.254" || host === "metadata.google.internal") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const url = new URL(request.url);
+  const id = url.searchParams.get("id");
+  if (id) {
+    const { data, error } = await supabase.from("website_audit_jobs")
+      .select("id,target_url,status,progress,stage,options,result,error,report_path,report_file_name,created_at,updated_at,started_at,finished_at")
+      .eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
+    if (error) return jsonError("Could not load this website audit.", 500);
+    if (!data) return jsonError("Website audit not found.", 404);
+    return Response.json({ job: data }, { headers: { "Cache-Control": "no-store" } });
+  }
+  const { data, error } = await supabase.from("website_audit_jobs")
+    .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,created_at,updated_at,finished_at")
+    .eq("workspace_id", workspaceId).eq("user_id", user.id)
+    .order("created_at", { ascending: false }).limit(25);
+  if (error) return jsonError("Could not load website audit history.", 500);
+  return Response.json({ jobs: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const body = await request.json().catch(() => null);
+  const targetUrl = validateUrl(body?.targetUrl);
+  if (!targetUrl) return jsonError("Enter a public website URL using HTTPS or HTTP and a standard port.", 400);
+  const rawPages = Number(body?.options?.maxPages ?? 8);
+  const maxPages = Number.isFinite(rawPages) ? Math.max(1, Math.min(12, Math.floor(rawPages))) : 8;
+  const options = { maxPages, mobile: body?.options?.mobile !== false };
+  const { data, error } = await supabase.from("website_audit_jobs").insert({
+    workspace_id: workspaceId,
+    user_id: user.id,
+    target_url: targetUrl,
+    status: "queued",
+    progress: 0,
+    stage: "queued",
+    options,
+  }).select("id,target_url,status,progress,stage,options,created_at").single();
+  if (error || !data) {
+    console.error("website audit insert failed", error?.code);
+    return jsonError("Could not queue the website audit. Check workspace access and try again.", 500);
+  }
+  return Response.json({ accepted: true, job: data }, { status: 202, headers: { "Cache-Control": "no-store" } });
+}
