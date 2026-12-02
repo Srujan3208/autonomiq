@@ -511,7 +511,8 @@ export default function AIBuilderPage() {
 .builder-dynamic-form .builder-gmail-edit-field textarea{min-height:92px;resize:vertical}
 
 @media(max-width:560px){.builder-thread{padding:18px 12px}.builder-message-bubble{font-size:13px}.builder-composer textarea{font-size:14px}.builder-gmail-schedule{grid-template-columns:1fr 1fr}.builder-message-body{max-width:92%}}
-      `}.builder-message-bubble{font-size:13px;line-height:1.65}.builder-message-meta{font-size:10px}.builder-gmail-approval-note{display:block;margin-top:10px;color:var(--b-muted);font-size:10px;line-height:1.5}.builder-gmail-timezone{flex-wrap:wrap;line-height:1.5}@media(max-width:560px){.builder-workspace{display:none!important}.builder-chat{flex:1;width:100%;min-width:0}.builder-message-bubble{font-size:13px;line-height:1.65}.builder-chat-head h1{font-size:14px}.builder-chat-head p{font-size:10px}.builder-history-item{font-size:11px}.builder-composer textarea{font-size:14px;min-height:64px}.builder-thread{padding:18px 14px}}</style>
+.builder-message-bubble{font-size:13px;line-height:1.65}.builder-message-meta{font-size:10px}.builder-gmail-approval-note{display:block;margin-top:10px;color:var(--b-muted);font-size:10px;line-height:1.5}.builder-gmail-timezone{flex-wrap:wrap;line-height:1.5}@media(max-width:560px){.builder-workspace{display:none!important}.builder-chat{flex:1;width:100%;min-width:0}.builder-message-bubble{font-size:13px;line-height:1.65}.builder-chat-head h1{font-size:14px}.builder-chat-head p{font-size:10px}.builder-history-item{font-size:11px}.builder-composer textarea{font-size:14px;min-height:64px}.builder-thread{padding:18px 14px}}
+      `}</style>
 
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
         <div className="builder-brand"><div className="builder-brand-mark"><Sparkles size={18}/></div><div><b>AUTONOMIQ</b><small>INTELLIGENCE</small></div></div>
