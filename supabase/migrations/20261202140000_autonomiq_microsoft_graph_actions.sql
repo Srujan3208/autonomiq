@@ -12,8 +12,16 @@ declare v_def text;
 begin
  v_def:=pg_get_functiondef('private.validate_workflow_definition_impl(jsonb)'::regprocedure);
  v_def:=replace(v_def,
- $old$'mail.send','outlook.search','outlook.get','outlook.reply','outlook.calendar.list','outlook.calendar.create','onedrive.search','onedrive.upload','whatsapp.send','telegram.sendMessage','telegram.sendPhoto','telegram.sendDocument'$old$,
- $new$'mail.send','outlook.search','outlook.get','outlook.reply','outlook.calendar.list','outlook.calendar.create','onedrive.search','onedrive.upload','whatsapp.send','telegram.sendMessage','telegram.sendPhoto','telegram.sendDocument'$new$);
+ $old);
+ execute v_def;
+end
+$patch$;
+mail.send','whatsapp.send','telegram.sendMessage','telegram.sendPhoto','telegram.sendDocument'$old$,
+ $new);
+ execute v_def;
+end
+$patch$;
+mail.send','outlook.search','outlook.get','outlook.reply','outlook.calendar.list','outlook.calendar.create','onedrive.search','onedrive.upload','whatsapp.send','telegram.sendMessage','telegram.sendPhoto','telegram.sendDocument'$new$);
  execute v_def;
 end
 $patch$;
