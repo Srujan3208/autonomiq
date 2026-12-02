@@ -231,7 +231,7 @@ export function applyMapping(cfg: Record<string, any>, input: any): any {
   if(operation==="template"){
     const template=String(cfg.template??"");
     if(template.length>50000)throw new Error("Template transform is limited to 50 KB");
-    return template.replace(/\\{\\{\\s*([A-Za-z0-9_.-]+)\\s*\\}\\}/g,(_match,path)=>{const value=getPath(input,path);return value==null?"":typeof value==="string"?value:JSON.stringify(value);});
+    return template.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g,(_match,path)=>{const value=getPath(input,path);return value==null?"":typeof value==="string"?value:JSON.stringify(value);});
   }
   if(operation==="parse_json"){
     const source=cfg.path?getPath(input,String(cfg.path)):input;
