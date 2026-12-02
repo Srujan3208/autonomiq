@@ -121,13 +121,19 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  const cfg=node.data?.config||{},integrationId=String(cfg.integrationId||""),action=String(cfg.action||"");
  const {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
  if(ie||!integration||integration.status!=="connected")throw new Error("Integration is not connected in this workspace");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  const {data:cred,error:ce}=await admin.from("integration_credentials").select("id,vault_secret_id,scopes").eq("integration_id",integrationId).eq("workspace_id",workspaceId).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(ce||!cred)throw new Error("Active integration credential not found");
  const scopes=Array.isArray(cred.scopes)?cred.scopes.map(String):[];
  const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
  const driveFile="https://www.googleapis.com/auth/drive.file",calendarEvents="https://www.googleapis.com/auth/calendar.events";
+ const msMailRead="Mail.Read",msMailSend="Mail.Send",msMailWrite="Mail.ReadWrite",msCalendar="Calendars.ReadWrite",msFiles="Files.ReadWrite";
+ if(["outlook.search","outlook.get","outlook.reply"].includes(action)&&!scopes.includes(msMailRead)&&!scopes.includes(msMailWrite))throw new Error("Reconnect Microsoft 365 and grant Mail.Read access before using this action.");
+ if(action==="mail.send"&&!scopes.includes(msMailSend))throw new Error("Reconnect Microsoft 365 and grant Mail.Send access before using this action.");
+ if(action==="outlook.reply"&&!scopes.includes(msMailWrite))throw new Error("Reconnect Microsoft 365 and grant Mail.ReadWrite access before using this action.");
+ if(["outlook.calendar.list","outlook.calendar.create"].includes(action)&&!scopes.includes(msCalendar))throw new Error("Reconnect Microsoft 365 and grant Calendars.ReadWrite access before using this action.");
+ if(["onedrive.search","onedrive.upload"].includes(action)&&!scopes.includes(msFiles))throw new Error("Reconnect Microsoft 365 and grant Files.ReadWrite access before using this action.");
  if(["gmail.search","gmail.get","gmail.digest","gmail.reply"].includes(action)&&!scopes.includes(gmailRead))throw new Error("Reconnect Google Workspace and grant Gmail read access before using this action.");
  if(["gmail.send","gmail.reply"].includes(action)&&!scopes.includes(gmailSend))throw new Error("Reconnect Google Workspace and grant Gmail send access before using this action.");
  if(["drive.search","drive.upload"].includes(action)&&!scopes.includes(driveFile))throw new Error("Reconnect Google Workspace and grant Google Drive file access before using this action.");
@@ -189,6 +195,52 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const messageId=String(payload.messageId||source?.messageId||source?.id||source?.messages?.[0]?.id||"");
   if(!messageId)throw new Error("Gmail get requires a message ID. Search for the email first.");
   endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(messageId)+"?format=full";method="GET";requestBody={};
+ }
+ if(action==="outlook.search"){
+  const search=String(payload.query||"").trim().slice(0,500),top=Math.max(1,Math.min(50,Number(payload.maxResults||20)));
+  const params=new URLSearchParams({"$top":String(top),"$select":"id,subject,from,receivedDateTime,bodyPreview,conversationId"});
+  if(search)params.set("$search",'"'+search.replaceAll('"','')+'"');
+  endpoint="https://graph.microsoft.com/v1.0/me/messages?"+params.toString();method="GET";requestBody={};
+ }
+ if(action==="outlook.get"){
+  const id=String(payload.messageId||payload.id||"");if(!id)throw new Error("Outlook get requires a message ID");
+  endpoint="https://graph.microsoft.com/v1.0/me/messages/"+encodeURIComponent(id)+"?$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,body,conversationId";method="GET";requestBody={};
+ }
+ if(action==="outlook.reply"){
+  const id=String(payload.messageId||payload.id||"");if(!id)throw new Error("Outlook reply requires a message ID");
+  endpoint="https://graph.microsoft.com/v1.0/me/messages/"+encodeURIComponent(id)+"/reply";method="POST";
+  requestBody={comment:String(payload.comment||payload.text||payload.body||"").slice(0,8000)};
+ }
+ if(action==="outlook.calendar.list"){
+  const params=new URLSearchParams({"$top":String(Math.max(1,Math.min(100,Number(payload.maxResults||25)))),"$select":"id,subject,start,end,location,webLink"});
+  if(payload.startDateTime&&payload.endDateTime){
+   endpoint="https://graph.microsoft.com/v1.0/me/calendarView?startDateTime="+encodeURIComponent(String(payload.startDateTime))+"&endDateTime="+encodeURIComponent(String(payload.endDateTime))+"&"+params.toString();
+  }else endpoint="https://graph.microsoft.com/v1.0/me/events?"+params.toString();
+  method="GET";requestBody={};
+ }
+ if(action==="outlook.calendar.create"){
+  const event=payload.event&&typeof payload.event==="object"?payload.event:payload;
+  const subject=String(event.subject||event.summary||"").trim(),start=event.start,end=event.end;
+  if(!subject||!start||!end)throw new Error("Outlook calendar create requires subject, start and end");
+  const asDate=(v:any)=>new Date(typeof v==="string"?v:String(v.dateTime||v.date||""));
+  if(!Number.isFinite(asDate(start).getTime())||!Number.isFinite(asDate(end).getTime())||asDate(end)<=asDate(start))throw new Error("Outlook calendar event start/end are invalid");
+  endpoint="https://graph.microsoft.com/v1.0/me/events";method="POST";
+  requestBody={subject,body:{contentType:"Text",content:String(event.body||event.description||"").slice(0,8000)},start:typeof start==="string"?{dateTime:start,timeZone:String(event.timeZone||"UTC")}:start,end:typeof end==="string"?{dateTime:end,timeZone:String(event.timeZone||"UTC")}:end,...(event.location?{location:{displayName:String(event.location).slice(0,1000)}}:{}),...(Array.isArray(event.attendees)?{attendees:event.attendees.slice(0,50).map((a:any)=>({emailAddress:{address:String(a.email||a.address||"")},type:"required"})).filter((a:any)=>a.emailAddress.address.includes("@"))}:{})};
+ }
+ if(action==="onedrive.search"){
+  const search=String(payload.query||"").trim().slice(0,200);if(!search)throw new Error("OneDrive search requires a query");
+  endpoint="https://graph.microsoft.com/v1.0/me/drive/root/search(q='"+search.replaceAll("'","''")+"')?$top="+Math.max(1,Math.min(100,Number(payload.maxResults||25)));method="GET";requestBody={};
+ }
+ if(action==="onedrive.upload"){
+  const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+  if(!artifact)throw new Error("OneDrive upload requires a generated AUTONOMIQ artifact");
+  const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
+  if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("OneDrive artifact is not owned by this workspace");
+  const downloaded=await admin.storage.from(bucket).download(path);if(downloaded.error||!downloaded.data)throw new Error("Could not read generated artifact for OneDrive upload");
+  const bytes=new Uint8Array(await downloaded.data.arrayBuffer());if(bytes.length>20*1024*1024)throw new Error("OneDrive upload is limited to 20 MB");
+  const name=String(payload.name||artifact.fileName||"AUTONOMIQ artifact").replace(/[\\\\/:*?\\"<>|]/g,"_").slice(0,150);
+  endpoint="https://graph.microsoft.com/v1.0/me/drive/root:/AUTONOMIQ/"+encodeURIComponent(name)+":/content";method="PUT";
+  requestBody={__rawBody:bytes,__contentType:String(artifact.mimeType||"application/octet-stream")};
  }
  if(action==="drive.search"){
   const q=String(payload.query||"trashed = false").slice(0,500),maxResults=Math.max(1,Math.min(100,Number(payload.maxResults||25)));
@@ -330,7 +382,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(action==="mail.send"){if(!payload.message)throw new Error("Microsoft mail send requires message");endpoint="https://graph.microsoft.com/v1.0/me/sendMail";requestBody={message:payload.message,saveToSentItems:true};}
  if(action==="whatsapp.send"){const phoneId=String(token.phone_number_id||"");const to=String(payload.to||"");const text=String(payload.text||"");if(!/^\d{5,20}$/.test(phoneId))throw new Error("WhatsApp Phone Number ID is missing or invalid");if(!/^\+[1-9]\d{7,14}$/.test(to))throw new Error("WhatsApp recipient must be in E.164 format, including country code");if(!text.trim()||text.length>4096)throw new Error("WhatsApp text message must contain 1–4096 characters");endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";requestBody={messaging_product:"whatsapp",to,type:"text",text:{body:text}};}
  const nodeId=String(node.id),started=new Date().toISOString();
- const readOnlyAction=["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list"].includes(action);
+ const readOnlyAction=["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action);
  const summarize=(value:any)=>({
   ok:true,provider:integration.provider,action,
   providerMessageId:value?.messages?.[0]?.id??value?.id??value?.message_id??value?.ts??null,updatedRange:value?.updates?.updatedRange??null,updatedRows:value?.updates?.updatedRows??null,
@@ -348,7 +400,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  let response:Response,result:any={};
  try{
   if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
-  else {const headers:any={"Accept":"application/json","User-Agent":"AUTONOMIQ"};if(integration.provider!=="telegram")headers.Authorization="Bearer "+token.access_token;if(!(requestBody instanceof FormData))headers["Content-Type"]=requestBody?.__contentType||"application/json";const init:any={method,headers,signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||((requestBody instanceof FormData)?requestBody:JSON.stringify(requestBody));response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
+  else {const headers:any={"Accept":"application/json","User-Agent":"AUTONOMIQ"};if(action==="outlook.search"){headers.ConsistencyLevel="eventual";}if(integration.provider!=="telegram")headers.Authorization="Bearer "+token.access_token;if(!(requestBody instanceof FormData))headers["Content-Type"]=requestBody?.__contentType||"application/json";const init:any={method,headers,signal:AbortSignal.timeout(25000)};if(method!=="GET")init.body=requestBody?.__rawBody||((requestBody instanceof FormData)?requestBody:JSON.stringify(requestBody));response=await fetch(endpoint,init);result=await response.json().catch(()=>({}));}
   if(action==="gmail.search"){
    const messages=Array.isArray(result.messages)?result.messages:[];
    if(payload.includeBody!==false){const enriched=[];for(const item of messages.slice(0,10)){const full=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(item.id)+"?format=full",{headers:{Authorization:"Bearer "+token.access_token},signal:AbortSignal.timeout(20000)});const m=await full.json().catch(()=>({}));if(full.ok)enriched.push({id:m.id,threadId:m.threadId,from:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="from")?.value||"",subject:(m.payload?.headers||[]).find((h:any)=>String(h.name).toLowerCase()==="subject")?.value||"",snippet:m.snippet||"",body:extractText(m.payload).slice(0,8000)});}
