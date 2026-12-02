@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, CircleAlert, Clock3, Download, ExternalLink, FileText, Globe2, Loader2, RefreshCw, ShieldCheck, Smartphone, Zap } from "lucide-react";
+import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap } from "lucide-react";
 import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
