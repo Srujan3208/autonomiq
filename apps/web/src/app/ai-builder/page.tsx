@@ -54,7 +54,7 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   } else if (cron.length === 5) {
     time = String(cron[1]).padStart(2,"0") + ":" + String(cron[0]).padStart(2,"0");
   }
-  const schedule = cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
+  const schedule = !trigger ? "now" : cfg.once === true ? "once" : cron[4] === "1-5" ? "weekdays" : cron[2] !== "*" ? "monthly" : cron[4] !== "*" ? "weekly" : "daily";
   const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body: String(payload.body || ""), schedule, date, time, timezone };
 }
@@ -62,12 +62,12 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
 
 function emailDraftForMessage(messages: Message[], message: Message): PlanResult["emailDraft"] {
   if (message.role !== "assistant" || !message.jobId) return undefined;
-  if (message.plan?.emailDraft) return message.plan.emailDraft;
+  if (message.plan?.emailDraft) { const priorText = messages.slice(0, Math.max(messages.findIndex(item => item.id === message.id), 0)).filter(item => item.role === "user").map(item => item.text).join("\n"); const scheduledIntent = /\b(schedule|scheduled|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|at \d|\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b/i.test(priorText); return { ...message.plan.emailDraft, schedule: message.plan.emailDraft.schedule || (scheduledIntent ? "once" : "now") }; }
   const index = messages.findIndex(item => item.id === message.id);
   const earlierUserText = messages.slice(0, Math.max(index, 0)).filter(item => item.role === "user").map(item => item.text).join("\n");
   const clarificationText = [message.text, ...(message.requirements || []).map(item => [item.message, item.reason, item.action].filter(Boolean).join(" "))].join("\n");
   if (!new RegExp("\\b(?:email|gmail)\\b", "i").test(earlierUserText + "\n" + clarificationText)) return undefined;
-  return { to: "", subject: "Message from AUTONOMIQ", body: "", schedule: "once", date: "", time: "", timezone: "Asia/Kolkata" };
+  const scheduledIntent = /\b(schedule|scheduled|every day|daily|weekdays|weekly|monthly|tomorrow|tonight|at \d|\d{1,2}:\d{2}|\d{1,2}\s?(?:am|pm))\b/i.test(earlierUserText); return { to: "", subject: "Message from AUTONOMIQ", body: "", schedule: scheduledIntent ? "once" : "now", date: "", time: "", timezone: "Asia/Kolkata" };
 }
 
 type DynamicClarificationField = { key: string; label: string; type: "text" | "email" | "tel" | "textarea" | "url" | "number"; placeholder: string; required: boolean; };
@@ -309,14 +309,14 @@ export default function AIBuilderPage() {
     const dynamicForm=parentMessage ? dynamicClarificationForMessage(messages,parentMessage) : undefined;
     const dynamicValues=dynamicClarificationAnswers[parentJobId]||{};
     if(pendingEmailDraft){
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||!rawAnswer||!selectedTime||(schedule==="once"&&!selectedDate))return;
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||!rawAnswer||(schedule!=="now"&&!selectedTime)||(schedule==="once"&&!selectedDate))return;
     }else if(dynamicForm){
       if(dynamicForm.fields.some(field=>field.required&&!String(dynamicValues[field.key]||"").trim()))return;
       if(dynamicForm.scheduled&&(!selectedTime||(schedule==="once"&&!selectedDate)))return;
     }else if(!rawAnswer)return;
     const dynamicAnswer=dynamicForm ? dynamicForm.fields.map(field=>field.label+": "+String(dynamicValues[field.key]||"").trim()).join("\n") : "";
     const answer=pendingEmailDraft
-      ? "To: "+recipient+"\nSubject: "+subject+"\nMessage: "+rawAnswer+"\nSchedule: "+schedule+"\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone
+      ? "To: "+recipient+"\nSubject: "+subject+"\nMessage: "+rawAnswer+"\nSchedule: "+schedule+(schedule!=="now" ? "\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone : "")
       : dynamicForm
         ? dynamicAnswer+(dynamicForm.scheduled ? "\nSchedule: "+schedule+"\nDate: "+selectedDate+"\nTime: "+selectedTime+"\nTimezone: "+timezone : "")
         : rawAnswer;
@@ -500,23 +500,23 @@ export default function AIBuilderPage() {
                           <label className="builder-gmail-body-label" htmlFor={`clarification-\${m.jobId}`}>Message</label>
                           <textarea required id={`clarification-\${m.jobId}`} aria-label="Email message" value={clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??""} onChange={e=>setClarificationAnswers(old=>({...old,[m.jobId!]:e.target.value}))} placeholder="Write your email message…" />
                           <div className="builder-gmail-schedule">
-                            <label>Schedule frequency
-                              <select value={emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"once"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
-                                <option value="once">One time</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option>
+                            <label>When should it send?
+                              <select value={emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"now"} onChange={e=>setEmailSchedules(old=>({...old,[m.jobId!]:e.target.value}))}>
+                                <option value="now">Send now</option><option value="once">Schedule once</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option>
                               </select>
                             </label>
-                            <label>Time
+                            {(emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"now")!=="now" && <label>Time
                               <input type="time" required value={emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??""} onChange={e=>setEmailTimes(old=>({...old,[m.jobId!]:e.target.value}))}/>
-                            </label>
+                            </label>}
                           </div>
-                          {(emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"once")==="once" && <label className="builder-gmail-edit-field">Date
+                          {(emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"now")==="once" && <label className="builder-gmail-edit-field">Date
                             <input type="date" required min={new Intl.DateTimeFormat("en-CA",{timeZone:emailTimezones[m.jobId]||emailDraftForMessage(messages,m)!.timezone||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())} value={emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??""} onChange={e=>setEmailDates(old=>({...old,[m.jobId!]:e.target.value}))}/>
                           </label>}
-                          <label className="builder-gmail-edit-field">Timezone
+                          {(emailSchedules[m.jobId]||emailDraftForMessage(messages,m)!.schedule||"now")!=="now" && <label className="builder-gmail-edit-field">Timezone
                             <select value={emailTimezones[m.jobId]||emailDraftForMessage(messages,m)!.timezone||"Asia/Kolkata"} onChange={e=>setEmailTimezones(old=>({...old,[m.jobId!]:e.target.value}))}>
                               <option value="Asia/Kolkata">India Standard Time (IST)</option><option value="UTC">UTC</option><option value="Asia/Dubai">Gulf Standard Time (GST)</option><option value="Europe/London">United Kingdom</option><option value="America/New_York">Eastern Time (US)</option><option value="America/Los_Angeles">Pacific Time (US)</option>
                             </select>
-                          </label>
+                          </label>}
                         </div>
                       </> : <>
                         {(() => {
@@ -553,7 +553,7 @@ export default function AIBuilderPage() {
                         })()}
                       </>}
                       <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
-                      <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"") || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"once")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : (()=>{const form=dynamicClarificationForMessage(messages,m);const values=dynamicClarificationAnswers[m.jobId!]||{};return form ? form.fields.some(field=>field.required&&!String(values[field.key]||"").trim()) || (form.scheduled&&(!(emailTimes[m.jobId]||"") || ((emailSchedules[m.jobId]||"once")==="once"&&!(emailDates[m.jobId]||"")))) : !(clarificationAnswers[m.jobId]||"").trim();})())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
+                      <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"now")!=="now" && !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"")) || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"now")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : (()=>{const form=dynamicClarificationForMessage(messages,m);const values=dynamicClarificationAnswers[m.jobId!]||{};return form ? form.fields.some(field=>field.required&&!String(values[field.key]||"").trim()) || (form.scheduled&&(!(emailTimes[m.jobId]||"") || ((emailSchedules[m.jobId]||"once")==="once"&&!(emailDates[m.jobId]||"")))) : !(clarificationAnswers[m.jobId]||"").trim();})())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                     </div>}
                     {m.plan && <div className="builder-message-plan">
                       {m.plan.emailDraft && !m.jobId && <div className="builder-gmail-preview">
