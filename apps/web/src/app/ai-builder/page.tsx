@@ -68,7 +68,7 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const documentNode = nodes.find((node) => node.data?.category === "document"); const documentConfig = documentNode?.data?.config || {}; const format = String(documentConfig.format || "pdf").toLowerCase(); const attachments = documentNode ? [{ fileName: String(documentConfig.fileName || documentConfig.title || "AUTONOMIQ report") + (String(documentConfig.fileName || "").toLowerCase().endsWith("."+format) ? "" : "."+format), mimeType: format === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }] : undefined;
   const rawBody = String(payload.body || "");
-  const body = /\\{\\{\\s*[A-Za-z0-9_-]+\\.(?:output|text)\\s*\\}\\}/.test(rawBody)
+  const body = /\{\{\s*[A-Za-z0-9_-]+\.(?:output|text)\s*\}\}/.test(rawBody)
     ? "AUTONOMIQ will read the matching emails and generate this summary before preparing the final message for your approval."
     : rawBody;
   return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body, schedule, date, time, timezone, attachments };
