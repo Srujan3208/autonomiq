@@ -27,7 +27,7 @@ create policy workflow_data_records_read_members on public.workflow_data_records
 drop policy if exists workflow_data_records_insert_editors on public.workflow_data_records;
 create policy workflow_data_records_insert_editors on public.workflow_data_records
   for insert to authenticated
-  with check (private.has_workspace_role(workspace_id,array['owner','admin','editor']::public.workspace_role[]) and (created_by is null or created_by=auth.uid()));
+  with check (private.has_workspace_role(workspace_id,array['owner','admin','editor']::public.workspace_role[]) and (created_by is null or created_by=(select auth.uid())));
 
 drop policy if exists workflow_data_records_update_editors on public.workflow_data_records;
 create policy workflow_data_records_update_editors on public.workflow_data_records
