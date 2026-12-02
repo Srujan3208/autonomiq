@@ -108,9 +108,15 @@ def claim_website_audit(client: Client) -> dict[str, Any] | None:
 
 def main() -> None:
     supabase = create_client(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"))
-    broker = redis.Redis.from_url(required("RENDER_REDIS_URL"), decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
-    broker.ping()
-    log.info("ready document_queue=%s and database website-audit queue", QUEUE)
+    redis_url = os.getenv("RENDER_REDIS_URL", "").strip()
+    broker = None
+    if redis_url:
+        broker = redis.Redis.from_url(redis_url, decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
+        broker.ping()
+        log.info("Redis document queue enabled: %s", QUEUE)
+    else:
+        log.warning("RENDER_REDIS_URL is not configured; document queue is disabled, Supabase website-audit queue remains enabled")
+    log.info("ready Supabase website-audit queue")
     while not STOP:
         try:
             try:
@@ -124,6 +130,9 @@ def main() -> None:
                     log.info("completed website audit job_id=%s result=%s", audit_job.get("id"), result)
                 except Exception:
                     log.exception("website audit job failed or was rescheduled")
+                continue
+            if broker is None:
+                time.sleep(2)
                 continue
             message = broker.blpop(QUEUE, timeout=5)
             if not message:
@@ -157,7 +166,8 @@ def main() -> None:
         except redis.RedisError:
             log.exception("queue unavailable")
             time.sleep(3)
-    broker.close()
+    if broker is not None:
+        broker.close()
     log.info("stopped")
 
 
