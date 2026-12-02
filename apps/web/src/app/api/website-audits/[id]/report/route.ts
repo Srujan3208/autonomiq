@@ -14,5 +14,12 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const { data, error: signedError } = await supabase.storage
     .from("autonomiq-artifacts").createSignedUrl(job.report_path, 300, { download: job.report_file_name || "website-audit.pdf" });
   if (signedError || !data?.signedUrl) return jsonError("Could not create a secure report download link.", 500);
-  return Response.redirect(data.signedUrl, 302);
+  const file = await fetch(data.signedUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) }).catch(() => null);
+  if (!file?.ok) return jsonError("The stored PDF report could not be retrieved.", 502);
+  const bytes = await file.arrayBuffer();
+  return new Response(bytes, { headers: {
+    "Content-Type": "application/pdf",
+    "Content-Disposition": 'attachment; filename="autonomiq-website-audit.pdf"',
+    "Cache-Control": "private, no-store",
+  } });
 }
