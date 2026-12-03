@@ -158,6 +158,7 @@ export default function WebsiteAuditsPage() {
   const finalScreenshotUrl = active?.liveScreenshotUrl ||
     result?.screenshotUrls?.["desktop-home.png"] ||
     Object.values(result?.screenshotUrls || {})[0] || null;
+  const previewEvidenceUrl = active?.liveScreenshotUrl || finalScreenshotUrl;
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/website-audits", { cache: "no-store" });
@@ -276,6 +277,22 @@ export default function WebsiteAuditsPage() {
       setError(err instanceof Error ? err.message : "Could not delete this audit.");
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function reloadPreview() {
+    setPreviewReloadKey(value => value + 1);
+    if (!active) return;
+    try {
+      const response = await fetch("/api/website-audits?id=" + encodeURIComponent(active.id), {
+        cache: "no-store",
+        headers: { "Cache-Control": "no-cache" },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not refresh browser evidence.");
+      if (data.job) setJobs(old => old.map(job => job.id === active.id ? { ...job, ...data.job } : job));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh browser evidence.");
     }
   }
 
@@ -611,7 +628,7 @@ export default function WebsiteAuditsPage() {
               </select>
               <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
               {previewUrl && <div className="audit-preview-actions">
-                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
+                <button type="button" className="audit-button secondary" onClick={() => void reloadPreview()}><RefreshCw size={13}/> Refresh screenshot</button>
                 <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
               </div>}
             </div>
@@ -623,7 +640,20 @@ export default function WebsiteAuditsPage() {
                   {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
                   {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
                   <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
-                    <iframe key={previewReloadKey} title={"Live interactive preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
+                    {previewEvidenceUrl ? (
+                      <img
+                        key={String(previewReloadKey) + ":" + previewEvidenceUrl}
+                        src={previewEvidenceUrl}
+                        alt="Screenshot captured by the real AUTONOMIQ Chromium browser session"
+                        className="audit-preview-evidence"
+                      />
+                    ) : (
+                      <div className="audit-preview-blocked">
+                        <Activity size={22}/>
+                        <strong>{active?.status === "queued" || active?.status === "running" ? "Waiting for the first real browser screenshot" : "No browser screenshot yet"}</strong>
+                        <span>Website Lab uses screenshots from its isolated Chromium session instead of embedding the target site. This avoids refused-to-connect and frame-blocking errors.</span>
+                      </div>
+                    )}
                   </div>
                   {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
                 </div>
@@ -632,7 +662,7 @@ export default function WebsiteAuditsPage() {
                 <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login yet; protected routes are reported as untested rather than falsely passed.</p>
+              <p className="audit-preview-note">This view displays real screenshots captured by the isolated Chromium audit runner. It does not iframe the target site, so websites that block embedding will no longer show a broken-page icon. Use Open in new tab for manual interaction; authenticated testing requires an explicit secure test-login profile.</p>
             </>
           ) : (
             <div className="audit-preview-empty">

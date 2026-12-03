@@ -279,3 +279,57 @@
  .audit-live-stats strong{font-size:14px}
  .audit-live-stats small{font-size:7px}
 }
+
+
+/* Compact production workspace: prioritize the live browser and evidence over oversized device chrome. */
+.audit-page{padding:16px 20px 40px}
+.audit-shell{max-width:1240px}
+.audit-top{margin-bottom:16px;padding-bottom:11px}
+.audit-hero{gap:16px;margin:12px 0 17px}
+.audit-hero h1{font-size:clamp(25px,3vw,36px);margin:7px 0 9px}
+.audit-hero p{font-size:12px;line-height:1.55}
+.audit-hero-stat{padding:13px;border-radius:12px}
+.audit-hero-stat strong{font-size:18px}
+.audit-preview-card,.audit-card{border-radius:13px}
+.audit-card{padding:16px}
+.audit-layout{grid-template-columns:minmax(0,1.2fr) minmax(250px,.8fr);gap:13px}
+.audit-live{margin-top:13px;padding:11px}
+.audit-live-layout{grid-template-columns:minmax(0,1.15fr) minmax(190px,.85fr);gap:9px}
+.audit-browser-stage{min-height:270px;padding:10px}
+.audit-action-feed{max-height:340px}
+.audit-feed-item{padding:7px 0}
+.audit-feed-item strong{font-size:10px}
+.audit-feed-item small{font-size:9px}
+.audit-preview-card{padding:16px;margin-top:14px}
+.audit-preview-heading h2{font-size:17px}
+.audit-preview-heading p{font-size:10px;max-width:720px}
+.audit-preview-stage{min-height:220px;max-height:610px;margin-top:12px}
+.audit-device-screen{display:grid;place-items:center}
+.audit-preview-evidence{display:block;width:100%;height:100%;object-fit:contain;background:#080d19}
+.audit-preview-blocked{width:100%;height:100%;min-height:210px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:20px;text-align:center;background:#080d19;color:#35fee4}
+.audit-preview-blocked strong{font-size:12px;color:#edf1ff}
+.audit-preview-blocked span{max-width:420px;color:#9aa7c4;font-size:10px;line-height:1.55}
+.audit-preview-note{font-size:9px}
+.audit-score-row{gap:7px}
+.audit-metric{padding:10px}
+.audit-metric strong{font-size:18px}
+.audit-coverage-grid{gap:6px}
+.audit-finding{padding:11px;margin-top:7px}
+@media(max-width:980px){
+ .audit-layout{grid-template-columns:minmax(0,1fr)}
+ .audit-live-layout{grid-template-columns:minmax(0,1fr)}
+ .audit-action-feed{max-height:300px}
+}
+@media(max-width:680px){
+ .audit-page{padding:10px 9px 26px}
+ .audit-top{margin-bottom:12px}
+ .audit-hero{margin:9px 0 12px}
+ .audit-hero h1{font-size:27px}
+ .audit-card{padding:12px}
+ .audit-live{padding:9px}
+ .audit-browser-stage{min-height:230px}
+ .audit-preview-card{padding:11px}
+ .audit-preview-stage{min-height:210px;max-height:520px}
+ .audit-preview-heading h2{font-size:15px}
+ .audit-preview-controls{min-width:0}
+}
