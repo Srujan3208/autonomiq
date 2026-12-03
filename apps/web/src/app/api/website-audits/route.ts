@@ -100,7 +100,7 @@ export async function POST(request: Request) {
   const viewportProfiles = rawProfiles.flatMap((profile: unknown) => {
     const candidate = profile && typeof profile === "object" ? profile as Record<string, unknown> : {};
     const w = Number(candidate.width), h = Number(candidate.height);
-    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 320 || w > 2560 || h < 568 || h > 1800) return [];
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 320 || w > 2560 || h < 568 || h > 3000) return [];
     return [{
       device: String(candidate.device || "Custom device").slice(0, 60),
       maker: String(candidate.maker || "Generic").slice(0, 30),
