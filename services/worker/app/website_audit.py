@@ -212,14 +212,16 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
     if button_type == "submit":
         return False, "Form submission is intentionally not triggered"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in BLOCKED_CONTROL_WORDS):
-        return False, "Potentially destructive or externally consequential action"
+        return False, "Potentially destructive or externally consequential action; user confirmation required"
     if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaPressed") is not None:
         return True, "Accessible UI toggle"
     if label in {"english", "kannada", "ಕನ್ನಡ", "hindi", "हिन्दी", "தமிழ்", "తెలుగు"}:
         return True, "Language selection control"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in SAFE_CONTROL_WORDS):
         return True, "Non-destructive UI control"
-    return False, "Action semantics are unclear; manual confirmation required"
+    if tag in {"button", "input"} and button_type in {"button", "checkbox", "radio"}:
+        return True, "Native non-submit control; isolated test state"
+    return False, "Action semantics are unclear; user confirmation required"
 
 
 def _is_expected_request_abort(failure: str | None) -> bool:
@@ -292,7 +294,7 @@ def _live_screenshot(page) -> bytes | None:
 def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
-    controls = page.locator("button,input[type='button'],[role='button'],[role='tab'],[role='menuitem'],summary")
+    controls = page.locator("button,input[type='button'],input[type='checkbox'],input[type='radio'],select,[role='button'],[role='tab'],[role='menuitem'],summary")
     try:
         count = controls.count()
     except Exception:
@@ -315,7 +317,7 @@ def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
             meta = locator.evaluate("""el => ({
               tag: el.tagName.toLowerCase(),
               role: el.getAttribute('role') || '',
-              type: el.getAttribute('type') || '',
+              type: el.type || el.getAttribute('type') || '',
               label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
               ariaExpanded: el.getAttribute('aria-expanded'),
               ariaHaspopup: el.getAttribute('aria-haspopup'),
@@ -326,9 +328,11 @@ def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
             safe, reason = _control_safety(meta)
             label = meta.get("label") or f"{meta.get('tag','control')} #{index + 1}"
             if not safe:
-                details.append({"label": label, "status": "skipped", "reason": reason})
+                status = "needs_confirmation" if "confirmation required" in reason else "skipped"
+                details.append({"label": label, "status": status, "reason": reason})
                 if on_progress:
-                    on_progress(72, "testing_functionality", f"Skipped protected control '{label}': {reason}")
+                    message = "Needs your confirmation" if status == "needs_confirmation" else "Skipped protected control"
+                    on_progress(72, "testing_functionality", f"{message} '{label}': {reason}")
                 continue
             before_url = page.url
             started = time.perf_counter()
@@ -377,6 +381,7 @@ def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
     return {
         "tested": sum(1 for x in details if x["status"] == "passed"),
         "skipped": sum(1 for x in details if x["status"] == "skipped"),
+        "needsConfirmation": sum(1 for x in details if x["status"] == "needs_confirmation"),
         "failures": sum(1 for x in details if x["status"] == "failed"),
         "found": count,
         "formsChecked": forms_checked,
@@ -481,7 +486,7 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     for p in report["pages"]:
         interaction = p.get("interactions", {})
         story.append(Paragraph(
-            f"{html.escape(p.get('title') or p['url'])}: {interaction.get('found', 0)} controls found · {interaction.get('tested', 0)} clicked · {interaction.get('skipped', 0)} skipped · {interaction.get('failures', 0)} failed.",
+            f"{html.escape(p.get('title') or p['url'])}: {interaction.get('found', 0)} controls found · {interaction.get('tested', 0)} clicked · {interaction.get('skipped', 0)} skipped · {interaction.get('needsConfirmation', 0)} awaiting confirmation · {interaction.get('failures', 0)} failed.",
             styles["AuditSmall"]))
         for action in interaction.get("details", []):
             action_label = html.escape(str(action.get("label") or "Unnamed control"))
@@ -537,8 +542,8 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     story.append(Paragraph("Test coverage and limitations", styles["AuditH"]))
     story.append(Paragraph(
         "This browser audit crawls every discoverable same-origin page until the queue is empty or the runtime safety window is reached. "
-        "It clicks only controls classified as non-destructive; it never submits forms, signs in, purchases items, sends messages, "
-        "changes accounts, deletes data, or runs exploit payloads. Authenticated routes and provider APIs requiring user credentials "
+        "It clicks native non-submit controls and clearly non-destructive UI actions; it never submits forms, signs in, purchases items, sends messages, "
+        "changes accounts, deletes data, or runs exploit payloads. Consequential or unclear controls are listed for user confirmation. Authenticated routes and provider APIs requiring user credentials "
         "are not testable without an authorized test session. Skipped checks are not counted as passes.", styles["AuditBody"]))
     doc.build(story)
     return output.getvalue()
