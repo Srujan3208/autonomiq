@@ -46,7 +46,7 @@ Deno.serve(async (req: Request) => {
   }
   const { data: wa, error: waError } = await admin.from("integrations")
     .select("id,external_account_id").eq("workspace_id", workspaceId)
-    .eq("provider", "whatsapp").eq("status", "connected")
+    .eq("provider", "whatsapp").eq("status", "connected").eq("connected_by", auth.user.id)
     .order("connected_at", { ascending: false }).limit(1).maybeSingle();
   if (waError) return json({ error: "WhatsApp connection lookup failed" }, 500);
   if (!wa?.external_account_id) return json({ error: "Connect and verify WhatsApp Cloud API using this same account first. The webhook workflow runs with the connection owner’s private credentials." }, 409);
