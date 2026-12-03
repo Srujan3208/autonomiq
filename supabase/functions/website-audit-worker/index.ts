@@ -70,12 +70,29 @@ async function safeFetch(start: URL): Promise<{ response: Response; body: string
   }
   throw new Error("Redirect limit exceeded.");
 }
-function decodeEntities(s: string): string { return s.replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))); }
+function decodeEntities(s: string): string {
+  return s.replace(/&(?:amp|lt|gt|quot|apos|#39|#\d+);/gi, (entity) => {
+    const token = entity.slice(1, -1).toLowerCase();
+    if (token === "amp") return "&";
+    if (token === "lt") return "<";
+    if (token === "gt") return ">";
+    if (token === "quot") return '"';
+    if (token === "apos" || token === "#39") return "'";
+    if (token.startsWith("#")) {
+      const point = Number(token.slice(1));
+      return Number.isInteger(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
+    }
+    return entity;
+  });
+}
+function plainText(value: string): string {
+  return decodeEntities(value).replace(/[<>]/g, " ").replace(/\s+/g, " ").trim();
+}
 function analyse(url: string, status: number, headers: Headers, html: string, elapsed: number) {
   const findings: any[] = [];
   const add = (title: string, severity: string, category: string, evidence: string, recommendation: string) => findings.push({ title, severity, category, evidence, recommendation, url });
-  const title = decodeEntities((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim()).slice(0,200);
-  const description = decodeEntities(html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i)?.[1] || html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1] || "").slice(0,300);
+  const title = plainText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").slice(0,200);
+  const description = plainText(html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i)?.[1] || html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1] || "").slice(0,300);
   if (status >= 400) add("Page returned an HTTP error", status >= 500 ? "high" : "medium", "Availability", String(status), "Fix the route, server response or access configuration.");
   if (!title) add("Page title is missing", "low", "SEO and accessibility", "No non-empty title element was found.", "Add a unique descriptive title element.");
   if (!description) add("Meta description is missing", "low", "SEO", "No description meta tag was found.", "Add a concise page description.");
