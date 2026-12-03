@@ -12,7 +12,7 @@ type AuditResult = {
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; durationMs?: number; reason?: string }[] } }[];
   findings: Finding[];
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
-  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type RunnerStatus = { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
@@ -346,6 +346,7 @@ export default function WebsiteAuditsPage() {
                 </div>
                 <div className="audit-coverage-grid">
                   <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
+                  <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
                   <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
                   <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Protected actions skipped</span></div>
                   <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
