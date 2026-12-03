@@ -88,6 +88,9 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
         return {
             "orderedIndices": [item["index"] for item in reversed(context["controls"])],
             "rationale": "Prioritized navigation and reversible interface controls.",
+            "status": "active",
+            "provider": "test-provider",
+            "model": "test-model",
         }
 
     def on_progress(value, stage, detail=None, screenshot=None, page_url=None):
@@ -140,7 +143,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert any(event.get("page_url") for event in live_events if event.get("screenshot")), "Live screenshots must identify the current page."
     assert ai_plans, "The AI QA Agent should receive the pre-screened safe control list."
     assert all(item.get("index") is not None for plan in ai_plans for item in plan["controls"])
-    assert any("AI QA Agent prepared" in (event.get("detail") or "") for event in live_events)
+    assert any("AI QA Agent prioritized" in (event.get("detail") or "") for event in live_events)
     assert any(name.startswith("interaction-") for name in screenshots), "The PDF should include click-level proof screenshots."
     assert state["posts"] == 0, "The browser audit must never submit forms."
 
