@@ -82,7 +82,7 @@ Deno.serve(async (req) => {
     action: unusualIpChange ? "auth.session_new_ip" : "auth.session_established",
     resource_type: "session",
     resource_id: user.id,
-    outcome: unusualIpChange ? "review" : "success",
+    outcome: "success",
     request_id: requestId,
     ip_hash: ipHash,
     metadata: {
