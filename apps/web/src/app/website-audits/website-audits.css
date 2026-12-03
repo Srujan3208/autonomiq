@@ -197,3 +197,5 @@
 .audit-history-delete:hover:not(:disabled){border-color:#ff788b;color:#ff9aaa;background:#25121b}
 .audit-history-delete:disabled{opacity:.55;cursor:wait}
 @media(max-width:680px){.audit-preview-actions{width:100%}.audit-preview-actions .audit-button{flex:1;justify-content:center}.audit-preview-stage:fullscreen .audit-device-frame{max-width:100vw}}
+
+.audit-runner-client-note{align-self:center;display:inline-flex;align-items:center;padding:6px 9px;border:1px solid rgba(53,254,228,.2);border-radius:7px;background:rgba(53,254,228,.06);color:#a6f5e8;font-size:9px;font-weight:700;white-space:nowrap}
