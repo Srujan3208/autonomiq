@@ -277,6 +277,8 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
             return False, "Protected or consequential navigation requires user confirmation"
         return True, "Same-origin navigation link"
     if tag == "select":
+        if not meta.get("insideForm") and re.search(r"\b(sort|filter|category|view|device)\b", label):
+            return True, "Read-only sorting or filtering option"
         return False, "Dropdown selection can change page or account state; user confirmation required"
     if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaPressed") is not None:
         return True, "Accessible UI toggle"
@@ -392,7 +394,7 @@ def _exercise_controls(
                 tag: el.tagName.toLowerCase(),
                 role: el.getAttribute('role') || '',
                 type: el.type || el.getAttribute('type') || '',
-                label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
+                label: (el.tagName === 'SELECT' ? (el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.getAttribute('title') || el.innerText) : (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '')).trim().slice(0,120),
                 ariaExpanded: el.getAttribute('aria-expanded'),
                 ariaHaspopup: el.getAttribute('aria-haspopup'),
                 ariaPressed: el.getAttribute('aria-pressed'),
@@ -474,6 +476,43 @@ def _exercise_controls(
                 on_progress(72, "testing_functionality",
                             f"AI QA Agent targeting '{label}' · {viewport_label}",
                             _live_screenshot(page), page.url)
+            if meta.get("tag") == "select":
+                original_value = locator.input_value(timeout=1500)
+                options = locator.locator("option").evaluate_all(
+                    "els => els.map(el => ({value:el.value,label:(el.label || el.textContent || '').trim(),disabled:el.disabled}))"
+                )
+                safe_options = [option for option in options if option.get("value") and not option.get("disabled")][:8]
+                for option in safe_options:
+                    started_option = time.perf_counter()
+                    locator.select_option(str(option["value"]), timeout=2500)
+                    clicked_at = time.perf_counter()
+                    page.wait_for_timeout(250)
+                    settled_at = time.perf_counter()
+                    option_label = f"{label}: {str(option.get('label') or option['value'])[:90]}"
+                    details.append({"label": option_label, "status": "passed",
+                                    "clickMs": round((clicked_at - started_option) * 1000),
+                                    "settleMs": round((settled_at - clicked_at) * 1000),
+                                    "durationMs": round((settled_at - started_option) * 1000),
+                                    "reason": "Read-only filter/sort option selected"})
+                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 12:
+                        try:
+                            screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
+                            screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
+                        except Exception:
+                            pass
+                    if on_progress:
+                        on_progress(74, "testing_functionality",
+                                    f"Selected '{option.get('label') or option['value']}' in '{label}' · {viewport_label}",
+                                    _live_screenshot(page), page.url)
+                if original_value:
+                    try:
+                        locator.select_option(original_value, timeout=2500)
+                        page.wait_for_timeout(150)
+                    except Exception:
+                        if on_progress:
+                            on_progress(74, "testing_functionality",
+                                        f"Could not restore the original '{label}' selection after read-only option checks.")
+                continue
             locator.click(timeout=3500)
             clicked_at = time.perf_counter()
             if meta.get("tag") == "a":
