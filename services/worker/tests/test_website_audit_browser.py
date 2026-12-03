@@ -22,6 +22,8 @@ def local_site():
                   <div id='menu' hidden>Menu content</div>
                   <button type='button' role='tab' aria-selected='false' onclick="this.setAttribute('aria-selected','true')">Overview</button>
                   <input type='button' value='Open settings'>
+                  <button type='button'>Explore features</button>
+                  <button type='button'>Read more</button>
                   <button type='button'>Delete account</button>
                   <form method='post' action='/submit'><input required name='email' type='email'><button type='submit'>Submit</button></form>
                 </body></html>""",
@@ -103,6 +105,12 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert report["coverage"]["sitemapPagesDiscovered"] == 3
     assert report["coverage"]["controlsTested"] >= 3
     assert report["coverage"]["controlsSkipped"] >= 2
+    assert report["coverage"]["controlsFound"] >= report["coverage"]["controlsTested"]
+    home_actions = report["pages"][0]["interactions"]["details"]
+    assert any(item["label"] == "Explore features" and item["status"] == "passed" for item in home_actions)
+    assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
+    assert any(item["label"] == "Delete account" and item["status"] == "skipped" for item in home_actions)
+    assert any(name.startswith("page-01-") for name in screenshots)
     assert report["coverage"]["formsChecked"] == 1
     assert report["coverage"]["viewportProfilesTested"] == 3
     assert all(len(page.get("responsiveChecks", [])) == 3 for page in report["pages"])
