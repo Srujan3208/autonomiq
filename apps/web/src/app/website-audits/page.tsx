@@ -418,7 +418,7 @@ export default function WebsiteAuditsPage() {
                   </div>
                   <div className="audit-action-feed">
                     <div className="audit-feed-title"><Activity size={14}/> Live browser activity ({timeline.length})</div>
-                    {timeline.map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
+                    {timeline.map((event,index)=>{const completedAction=event.status==="done"||Boolean(event.detail?.startsWith("Clicked '")||event.detail?.startsWith("Loaded page "));return <div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(completedAction?"done":event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>})}
                     {isRunning && <div className="audit-worker-wait">The browser runner clicks non-destructive controls at mobile, tablet and desktop sizes, tests all selected device viewports, and records timings and screenshots in your Supabase audit record.</div>}
                   </div>
                 </div>
