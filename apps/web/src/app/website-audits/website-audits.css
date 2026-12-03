@@ -171,3 +171,5 @@
 .audit-runner-links{display:flex;align-items:center;gap:10px;flex:none}
 .audit-runner-links a{color:#35fee4;font-size:9px;font-weight:800;text-decoration:none;white-space:nowrap}
 @media(max-width:560px){.audit-runner-status{align-items:flex-start;flex-wrap:wrap}.audit-runner-links{width:100%;padding-left:18px}}
+
+.audit-legacy-note{margin:12px 0;padding:12px;border:1px solid #57452c;border-radius:9px;background:#211a12;color:#e7c988;font-size:10px;line-height:1.6}
