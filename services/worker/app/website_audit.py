@@ -403,7 +403,7 @@ def _exercise_controls(
                 tag: el.tagName.toLowerCase(),
                 role: el.getAttribute('role') || '',
                 type: el.type || el.getAttribute('type') || '',
-                label: (el.tagName === 'SELECT' ? (el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.getAttribute('title') || el.innerText) : (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '')).trim().slice(0,120),
+                label: ((el.tagName === 'SELECT' || el.tagName === 'INPUT') ? (el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.getAttribute('title') || el.value || el.innerText) : (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '')).trim().slice(0,120),
                 ariaExpanded: el.getAttribute('aria-expanded'),
                 ariaHaspopup: el.getAttribute('aria-haspopup'),
                 ariaPressed: el.getAttribute('aria-pressed'),
@@ -556,18 +556,23 @@ def _exercise_controls(
             settle_ms = round((settled_at - clicked_at) * 1000)
             duration = round((settled_at - started) * 1000)
             after_url = str(after.get("url") or before_url)
-            tested_control_count += 1
+            toggle_restored = None
             if original_checked is not None:
                 try:
                     locator.set_checked(original_checked, timeout=1500)
                     page.wait_for_timeout(120)
+                    toggle_restored = True
                 except Exception:
+                    toggle_restored = False
                     if on_progress:
                         on_progress(74, "testing_functionality",
                                     f"Could not restore the original state of '{label}' after the isolated toggle check.")
-            details.append({"label": label, "status": "passed", "clickMs": click_ms,
+            action_status = "failed" if toggle_restored is False else "passed"
+            if action_status == "passed":
+                tested_control_count += 1
+            details.append({"label": label, "status": action_status, "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration,
-                            "reason": ("Clicked and restored the original toggle state" if original_checked is not None else ("Clicked; URL changed" if after_url != before_url else "Click completed and settled"))})
+                            "reason": ("Clicked and restored the original toggle state" if toggle_restored is True else ("Toggle state could not be restored" if toggle_restored is False else ("Clicked; URL changed" if after_url != before_url else "Click completed and settled"))})
             if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
