@@ -214,8 +214,11 @@ def analyze_website_audit(
         )
         data = result["data"]
         status = data.get("overallStatus")
-        if status not in {"passed", "issues_found", "not_testable"}:
-            status = "not_testable" if not report.get("pagesTested") else "issues_found"
+        if not report.get("pagesTested"):
+            # A model cannot convert an unrendered page into a passing browser test.
+            status = "not_testable"
+        elif status not in {"passed", "issues_found", "not_testable"}:
+            status = "issues_found"
         def strings(key: str, limit: int = 8) -> list[str]:
             value = data.get(key)
             if not isinstance(value, list):
@@ -230,11 +233,17 @@ def analyze_website_audit(
                     for item in value[:limit] if isinstance(item, dict)]
         return {
             "status": status,
-            "executiveSummary": str(data.get("executiveSummary") or report.get("summary") or "")[:1600],
+            "executiveSummary": (
+                "Chromium could not render a usable page. No controls or responsive profiles were verified, so this audit is not testable and has no passing score."
+                if not report.get("pagesTested") else
+                str(data.get("executiveSummary") or report.get("summary") or "")[:1600]
+            ),
             "rootCauses": objects("rootCauses"),
             "priorityActions": objects("priorityActions"),
-            "verifiedBehavior": strings("verifiedBehavior"),
-            "blockedOrSkipped": strings("blockedOrSkipped"),
+            "verifiedBehavior": strings("verifiedBehavior") if report.get("pagesTested") else [],
+            "blockedOrSkipped": (
+                strings("blockedOrSkipped") + (["Browser navigation did not produce a usable page; no controls were clicked and no responsive profile was counted as passed."] if not report.get("pagesTested") else [])
+            ),
             "nextSteps": strings("nextSteps"),
             "provider": result["provider"],
             "model": result["model"],
