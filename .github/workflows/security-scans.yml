@@ -57,6 +57,7 @@ jobs:
                       level = result.get("level", "warning")
                       print("- **{}** {} — {}:{} — {}".format(level, result.get("ruleId"), artifact, line, message))
           PY
+          cat "$GITHUB_STEP_SUMMARY"
       - name: Stage SARIF evidence
         if: always()
         run: |
