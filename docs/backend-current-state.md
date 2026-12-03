@@ -120,3 +120,19 @@ A category is complete only after all of the following are true:
 - Logs redact credentials and include traceable run/step/provider IDs.
 
 A UI node, seeded catalog row, or successful mock test alone does not meet this definition.
+
+
+## 12. Production follow-up verification — 2026-12-03
+
+- workflow-worker was deployed as version 84. Its failure path now classifies known permanent configuration, validation, missing-consent, missing-credential, invalid-recipient, approval and JavaScript reference errors as non-retryable. The worker records retryable=false in the failure payload for these cases.
+- The private atomic workflow finalizer now sends retryable=false failures directly to the dead-letter state rather than consuming all five attempts. Unclassified provider/network errors, including rate limits and server failures, remain retryable with backoff.
+- The change is additive: callers that do not provide a retryability flag retain the existing bounded-retry behavior.
+- The worker change is committed on feature/autonomiq-universal-agent as d5f39dae81e3723d6b606fb0165a87e8dc235a23. Supabase reported the deployed worker ACTIVE at version 84.
+- Two duplicate daily Gmail-send schedule triggers were paused because they had no linked approved request plan. They are not silently authorized to send mail. They can be re-enabled only after a valid approved plan is linked and the owner explicitly authorizes the recurring sends.
+- Current database snapshot: 20 succeeded workflow runs, 10 failed historical runs, 20 completed jobs, 10 dead-letter jobs, 18 active workflow definitions and 7 drafts. The 10 historical dead letters were not replayed because some represent external-send attempts or invalid workflows and replay could cause duplicate side effects.
+- One Google integration is connected and now has Gmail read/modify/send, Drive file/metadata, Calendar events and Sheets scopes. This resolves the missing Gmail-read scope shown in the earlier audit, but OAuth-backed actions still need authenticated live tests.
+- Five model-provider credentials are stored in Vault (OpenRouter, Groq, Gemini, NVIDIA and Coarena). The latest recorded health snapshot showed Groq healthy; OpenRouter, Gemini, NVIDIA and Coarena degraded due to network/rate-limit errors. Credentials existing in Vault are not proof that every model endpoint is currently usable.
+- Supabase security advisor still reports leaked-password protection disabled. This is an Auth dashboard setting and was not changed through the available project-management API.
+- Real external-provider delivery tests, Meta WhatsApp Business configuration, Telegram/Discord/Twilio credentials, Microsoft OAuth configuration, social/CRM/e-commerce/finance connectors, and secure arbitrary-HTTP egress remain external setup or implementation blockers. They are not marked complete.
+
+This follow-up does not change the completion definition in Section 11: only authenticated end-to-end provider tests can promote an integration to fully verified.
