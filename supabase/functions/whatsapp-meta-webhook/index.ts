@@ -116,7 +116,7 @@ Deno.serve(async (req: Request) => {
           if (workflowError) return reply({ error: "Could not validate WhatsApp workflow" }, 500);
           if (!workflow || workflow.status !== "active") { ignored++; continue; }
           const eventId = "wa:" + normalized.messageId + ":" + trigger.id;
-          const { data: result, error: enqueueError } = await admin.rpc("record_webhook_delivery_and_enqueue", {
+          const { data: result, error: enqueueError } = await admin.rpc("record_whatsapp_webhook_delivery_and_enqueue", {
             p_workspace_id: integration.data.workspace_id, p_trigger_id: trigger.id,
             p_event_id: eventId, p_payload: normalized,
             p_workflow_id: workflow.id, p_workflow_version: workflow.current_version,
