@@ -51,12 +51,12 @@ export default function ExecutionsPanel() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/runs?limit=100", { cache: "no-store" });
+      const response = await fetch("/api/runs?limit=100", { cache: "no-store", signal: AbortSignal.timeout(15000) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not load executions.");
       setRuns(Array.isArray(data.runs) ? data.runs : []);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load executions.");
+      setError(cause instanceof DOMException && cause.name === "TimeoutError" ? "Execution history timed out after 15 seconds. Check your connection and retry." : cause instanceof Error ? cause.message : "Could not load executions.");
     } finally {
       setLoading(false);
     }
@@ -73,12 +73,12 @@ export default function ExecutionsPanel() {
     setBusy(id);
     setError("");
     try {
-      const response = await fetch("/api/runs/" + encodeURIComponent(id), { cache: "no-store" });
+      const response = await fetch("/api/runs/" + encodeURIComponent(id), { cache: "no-store", signal: AbortSignal.timeout(15000) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not load execution details.");
       setSelected(data.detail);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not inspect execution.");
+      setError(cause instanceof DOMException && cause.name === "TimeoutError" ? "Execution details timed out after 15 seconds. Retry the request." : cause instanceof Error ? cause.message : "Could not inspect execution.");
     } finally {
       setBusy("");
     }
