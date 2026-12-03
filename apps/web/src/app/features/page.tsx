@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import "./features.css";
 
 export const metadata: Metadata = {
@@ -36,7 +37,7 @@ export default function FeaturesPage() {
     <main className="marketing-page">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }} />
       <header className="marketing-nav">
-        <Link href="/features" className="marketing-brand"><img src="/autonomiq-mark.svg" alt="" /> AUTONOMIQ</Link>
+        <Link href="/features" className="marketing-brand"><Image src="/autonomiq-mark.svg" alt="" width={30} height={30} priority/> AUTONOMIQ</Link>
         <nav aria-label="Main navigation"><a href="#capabilities">Capabilities</a><a href="#security">Security</a></nav>
         <div className="marketing-nav-actions"><Link href="/login">Sign in</Link><Link href="/signup" className="marketing-cta">Get started <span>↗</span></Link></div>
       </header>
