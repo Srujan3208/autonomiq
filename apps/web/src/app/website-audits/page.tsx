@@ -683,7 +683,7 @@ export default function WebsiteAuditsPage() {
                 <span>Live preview: {previewDevice.maker} {previewDevice.label} · {previewDevice.width} × {previewDevice.height}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a live, interactive browser frame—not a screenshot. The selected width and height are the actual CSS viewport sent to the website. Some sites intentionally block iframe embedding; use Open in new tab for those sites. For authenticated testing, sign in directly in the opened website. AUTONOMIQ never stores your website password.</p>
+              <p className="audit-preview-note">This is a live, interactive browser frame—not a screenshot. The selected width and height are the actual CSS viewport sent to the website. Same-origin AUTONOMIQ previews can use your existing browser session. Other sites may block embedding or third-party cookies; use Open in new tab and sign in there. Never paste client passwords into chat or audit notes.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
