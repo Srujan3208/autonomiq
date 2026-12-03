@@ -117,7 +117,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         ai_analysis = analyze_website_audit(workspace_id, user_id, report)
         if ai_analysis:
             report['aiAnalysis'] = ai_analysis
-            ai_agent_state['status'] = 'active'
+            ai_agent_state['status'] = 'hybrid' if ai_agent_state.get('fallbackPages', 0) else 'active'
             ai_agent_state['provider'] = ai_analysis.get('provider') or ai_agent_state.get('provider')
             ai_agent_state['model'] = ai_analysis.get('model') or ai_agent_state.get('model')
         elif ai_agent_state.get('status') == 'waiting':
