@@ -19,3 +19,15 @@ export async function POST(request:Request) {
   if(error) return jsonError(error.message,400);
   return Response.json({agent:data});
 }
+
+export async function DELETE(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const id = new URL(request.url).searchParams.get("id");
+  if (!id || id.length > 80) return jsonError("A valid agent id is required");
+  const { data, error } = await supabase.from("agents")
+    .delete().eq("id", id).eq("workspace_id", workspaceId).select("id").maybeSingle();
+  if (error) return jsonError("Could not delete agent. Check whether it is referenced by an active workflow.", 409);
+  if (!data) return jsonError("Agent not found", 404);
+  return Response.json({ deleted: true, id: data.id });
+}
