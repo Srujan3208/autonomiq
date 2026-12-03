@@ -673,7 +673,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 on_progress(70, "discovering_pages", f"Loaded page {len(pages) + 1}: {result.get('title') or current} · {current}", _live_screenshot(page), current)
             # Preserve a page-level screenshot before interactions so the PDF contains
             # visual evidence for more than just the homepage/device matrix.
-            if len(screenshots) < 20:
+            if len(screenshots) < 60:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{len(pages)+1}").lower()).strip("-")[:42] or f"page-{len(pages)+1}"
                     screenshots[f"page-{len(pages)+1:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
