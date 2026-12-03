@@ -9,7 +9,7 @@ type Finding = { title: string; severity: string; category: string; description:
 type AuditResult = {
   score: number; pagesTested: number; targetUrl: string; summary: string;
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
-  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; durationMs?: number; reason?: string }[] } }[];
+  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string }[] } }[];
   findings: Finding[];
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
@@ -401,7 +401,7 @@ export default function WebsiteAuditsPage() {
                       <span><b>{page.metrics.elapsedMs ?? "—"} ms</b><small>Browser navigation</small></span>
                     </div>
                     <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
-                    {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>{item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
+                    {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
                   </article>
                 ))}
                 <div className="audit-footer">The crawler visits every discovered same-origin page. Safe tabs, accordions, menus and non-destructive controls are clicked. Form validation is inspected without sending messages, placing orders, changing accounts or deleting data. Protected actions are explicitly reported as skipped, not passed.</div>
