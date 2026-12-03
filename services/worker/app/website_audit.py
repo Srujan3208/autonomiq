@@ -34,7 +34,7 @@ INTERACTION_BREAKPOINTS = [
     {"device": "Desktop", "width": 1440, "height": 900},
 ]
 SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view", "view all", "see all", "read more", "learn more", "browse", "explore", "overview", "dashboard", "home", "back", "help", "faq", "settings", "search", "select", "profile", "preview")
-BLOCKED_CONTROL_WORDS = ("delete", "remove", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
+BLOCKED_CONTROL_WORDS = ("delete", "delete history", "clear history", "clear all", "erase", "remove", "disconnect", "deactivate", "revoke", "unsubscribe", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
 
@@ -299,7 +299,7 @@ def _live_screenshot(page) -> bytes | None:
 def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: str = "Default") -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
-    controls = page.locator("button,input[type='button'],input[type='checkbox'],input[type='radio'],select,[role='button'],[role='tab'],[role='menuitem'],summary")
+    controls = page.locator("button,input[type='button'],input[type='checkbox'],input[type='radio'],[role='button'],[role='tab'],[role='menuitem'],summary")
     try:
         count = controls.count()
     except Exception:
