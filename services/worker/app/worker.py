@@ -73,6 +73,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                      'detail': event_detail, 'status': event_status}
             old_events = row.get('events') if isinstance(row.get('events'), list) else []
             events = (old_events + [event])[-300:]
+            previous_screenshot_to_remove = None
             update_data = {
                 'progress': value, 'stage': stage, 'events': events,
                 'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
@@ -84,7 +85,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                     storage.upload(new_path, screenshot, {
                         "content-type": "image/jpeg", "cache-control": "0", "upsert": "true"
                     })
-                    previous_path = live_screenshot_path
+                    previous_screenshot_to_remove = live_screenshot_path
                     live_screenshot_path = new_path
                     update_data.update({
                         "live_screenshot_path": new_path,
@@ -92,14 +93,16 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                         "live_action": (detail or "Live browser preview")[:500],
                         "live_updated_at": datetime.now(timezone.utc).isoformat(),
                     })
-                    if previous_path and previous_path != new_path:
-                        try:
-                            storage.remove([previous_path])
-                        except Exception:
-                            log.warning("Could not remove previous live screenshot for audit %s", job_id)
                 except Exception:
                     log.exception("Could not upload live browser screenshot for audit %s", job_id)
             client.table('website_audit_jobs').update(update_data).eq('id', job_id).eq('workspace_id', workspace_id).execute()
+            # Publish the new signed-image path before removing the previous one so
+            # the mobile UI never races a deleted screenshot while refreshing.
+            if previous_screenshot_to_remove and previous_screenshot_to_remove != live_screenshot_path:
+                try:
+                    storage.remove([previous_screenshot_to_remove])
+                except Exception:
+                    log.warning("Could not remove previous live screenshot for audit %s", job_id)
             row['events'] = events
             if live_screenshot_path:
                 row['live_screenshot_path'] = live_screenshot_path
