@@ -424,7 +424,7 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
                     <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
                     <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
-                    <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span>
+                    <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span></div>
                     <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Skipped for safety</span></div>
                     <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
                     <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
