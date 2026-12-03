@@ -110,7 +110,7 @@ export async function POST(request: Request) {
   const height = Number(rawViewport?.height);
   const validViewport = Number.isInteger(width) && Number.isInteger(height) && width >= 320 && width <= 2560 && height >= 568 && height <= 1800;
   const viewport = validViewport ? { width, height } : { width: 402, height: 874 };
-  const rawProfiles = Array.isArray(body?.options?.viewportProfiles) ? body.options.viewportProfiles.slice(0, 40) : [];
+  const rawProfiles = Array.isArray(body?.options?.viewportProfiles) ? body.options.viewportProfiles.slice(0, 64) : [];
   const viewportProfiles = rawProfiles.flatMap((profile: unknown) => {
     const candidate = profile && typeof profile === "object" ? profile as Record<string, unknown> : {};
     const w = Number(candidate.width), h = Number(candidate.height);

@@ -902,6 +902,32 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     return output.getvalue()
 
 
+MAX_VIEWPORT_PROFILES = 64
+
+
+def _normalize_viewport_profiles(raw_profiles: object) -> list[dict]:
+    """Validate the complete device matrix; do not silently drop tablet/desktop profiles."""
+    profiles: list[dict] = []
+    if not isinstance(raw_profiles, list):
+        return profiles
+    for profile in raw_profiles[:MAX_VIEWPORT_PROFILES]:
+        if not isinstance(profile, dict):
+            continue
+        try:
+            width = max(320, min(2560, int(profile.get("width", 393))))
+            height = max(568, min(3000, int(profile.get("height", 852))))
+        except (TypeError, ValueError):
+            continue
+        profiles.append({
+            "device": str(profile.get("device") or "Custom device")[:60],
+            "maker": str(profile.get("maker") or "Generic")[:30],
+            "group": str(profile.get("group") or "Other")[:30],
+            "width": width,
+            "height": height,
+        })
+    return profiles
+
+
 def run_website_audit(target_url: str, options: dict | None = None, on_progress=None, ai_planner=None) -> tuple[dict, bytes, dict[str, bytes]]:
     options = options if isinstance(options, dict) else {}
     raw_max_pages = int(options.get("maxPages") or 0)
@@ -911,23 +937,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     viewport_width = max(320, min(2560, int(viewport_option.get("width", 393))))
     viewport_height = max(568, min(1800, int(viewport_option.get("height", 852))))
     device_name = str(options.get("device") or "iPhone 16 Pro")[:60]
-    raw_profiles = options.get("viewportProfiles")
-    viewport_profiles = []
-    if isinstance(raw_profiles, list):
-        for profile in raw_profiles[:40]:
-            if not isinstance(profile, dict):
-                continue
-            try:
-                width = max(320, min(2560, int(profile.get("width", 393))))
-                height = max(568, min(3000, int(profile.get("height", 852))))
-            except (TypeError, ValueError):
-                continue
-            viewport_profiles.append({
-                "device": str(profile.get("device") or "Custom device")[:60],
-                "maker": str(profile.get("maker") or "Generic")[:30],
-                "group": str(profile.get("group") or "Other")[:30],
-                "width": width, "height": height
-            })
+    viewport_profiles = _normalize_viewport_profiles(options.get("viewportProfiles"))
     if not viewport_profiles:
         viewport_profiles = [
             {"device": "Mobile 390px", "maker": "Generic", "group": "Phones", "width": 390, "height": 844},

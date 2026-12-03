@@ -227,3 +227,23 @@ def test_public_host_fails_closed_when_dns_times_out(monkeypatch):
     monkeypatch.setattr(website_audit.dns.resolver, "Resolver", Resolver)
     website_audit.RESOLUTION_CACHE.clear()
     assert not website_audit._public_host("slow.example")
+
+
+def test_device_profile_normalizer_keeps_all_56_profiles_and_caps_oversized_input():
+    profiles = [
+        {
+            "device": f"Device {index}",
+            "maker": "Test",
+            "group": "Phones" if index < 40 else ("Tablets" if index < 48 else "Laptops & desktops"),
+            "width": 390 + (index % 8),
+            "height": 844 + (index % 8),
+        }
+        for index in range(56)
+    ]
+    normalized = website_audit._normalize_viewport_profiles(profiles)
+    assert len(normalized) == 56
+    assert normalized[-1]["device"] == "Device 55"
+    assert normalized[-1]["group"] == "Laptops & desktops"
+
+    oversized = website_audit._normalize_viewport_profiles(profiles + profiles[:20])
+    assert len(oversized) == website_audit.MAX_VIEWPORT_PROFILES == 64
