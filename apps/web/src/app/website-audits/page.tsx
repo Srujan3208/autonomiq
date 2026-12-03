@@ -148,7 +148,13 @@ export default function WebsiteAuditsPage() {
         const response = await fetch("/api/website-audits?id=" + encodeURIComponent(activeId), { cache: "no-store" });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not retrieve audit progress.");
-        if (alive && data.job) setJobs(old => old.map(job => job.id === activeId ? data.job : job));
+        if (alive && data.job) setJobs(old => old.map(job => {
+          if (job.id !== activeId) return job;
+          const next = data.job as AuditJob;
+          return next.liveUpdatedAt === job.liveUpdatedAt && job.liveScreenshotUrl
+            ? { ...next, liveScreenshotUrl: job.liveScreenshotUrl }
+            : next;
+        }));
         if (alive) { setRunnerStatus(data.runner ?? { is_online: false }); setRunnerChecked(true); }
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
@@ -324,7 +330,7 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
+                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
