@@ -161,10 +161,6 @@ export default function WebsiteAuditsPage() {
       return parsed.toString();
     } catch { return ""; }
   }, [previewInput]);
-  const previewSharesOrigin = useMemo(() => {
-    if (!safePreviewUrl || typeof window === "undefined") return false;
-    try { return new URL(safePreviewUrl).origin === window.location.origin; } catch { return false; }
-  }, [safePreviewUrl]);
   useEffect(() => {
     const stage = previewStageRef.current;
     if (!stage) return;
