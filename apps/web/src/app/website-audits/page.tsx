@@ -128,7 +128,6 @@ export default function WebsiteAuditsPage() {
   const [previewReloadKey, setPreviewReloadKey] = useState(0);
   const [previewLandscape, setPreviewLandscape] = useState(false);
   const [previewFrameError, setPreviewFrameError] = useState(false);
-  const [previewSameOrigin, setPreviewSameOrigin] = useState(false);
   const [customWidth, setCustomWidth] = useState(390);
   const [customHeight, setCustomHeight] = useState(844);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -138,14 +137,19 @@ export default function WebsiteAuditsPage() {
     ? { id: customWidth >= 1800 ? "desktop-custom" : customWidth > 1100 ? "laptop-custom" : customWidth > 600 ? "tablet-custom" : "phone-custom", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
     : devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const previewDevice: DevicePreset = previewLandscape ? { ...currentDevice, width: currentDevice.height, height: currentDevice.width } : currentDevice;
-  const active = jobs.find(job => job.id === activeId) || null;
-  useEffect(() => {
+  const safePreviewUrl = useMemo(() => {
+    if (!previewUrl) return "";
     try {
-      setPreviewSameOrigin(Boolean(previewUrl) && new URL(previewUrl).origin === window.location.origin);
+      const parsed = new URL(previewUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      parsed.username = "";
+      parsed.password = "";
+      return parsed.toString();
     } catch {
-      setPreviewSameOrigin(false);
+      return "";
     }
   }, [previewUrl]);
+  const active = jobs.find(job => job.id === activeId) || null;
   useEffect(() => {
     const stage = previewStageRef.current;
     if (!stage) return;
@@ -654,12 +658,12 @@ export default function WebsiteAuditsPage() {
                   {frameMetrics(previewDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
                   {frameMetrics(previewDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
                   <div className="audit-device-screen" style={{width: previewDevice.width, height: previewDevice.height}}>
-                    <iframe key={String(previewReloadKey) + ":" + previewUrl} src={previewUrl}
+                    <iframe key={String(previewReloadKey) + ":" + safePreviewUrl} src={safePreviewUrl || "about:blank"}
                       title={"Live manual website preview — " + previewDevice.label}
                       className="audit-live-preview-frame"
-                      sandbox={previewSameOrigin ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals" : "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"}
+                      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
                       referrerPolicy="strict-origin-when-cross-origin"
-                      allow="clipboard-read; clipboard-write; fullscreen"
+                      allow="fullscreen"
                       onLoad={() => setPreviewFrameError(false)} onError={() => setPreviewFrameError(true)}/>
                     {previewFrameError && <div className="audit-preview-blocked"><Activity size={22}/><strong>This website does not allow embedded previews</strong><span>Open it in a separate tab to interact. This is controlled by the website frame-security policy.</span></div>}
                   </div>
@@ -670,7 +674,7 @@ export default function WebsiteAuditsPage() {
                 <span>Live preview: {previewDevice.maker} {previewDevice.label} · {previewDevice.width} × {previewDevice.height}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a live, interactive browser frame—not a screenshot. The selected width and height are the actual CSS viewport sent to the website. Same-origin AUTONOMIQ previews can use your existing browser session. Other sites may block embedding or third-party cookies; use Open in new tab and sign in there. Never paste client passwords into chat or audit notes.</p>
+              <p className="audit-preview-note">This is a live, interactive browser frame—not a screenshot. The selected width and height are the actual CSS viewport sent to the website. The embedded frame is isolated from website cookies and credentials. For authenticated testing, use Open in new tab and sign in directly in the target website. Never paste client passwords into chat or audit notes.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
