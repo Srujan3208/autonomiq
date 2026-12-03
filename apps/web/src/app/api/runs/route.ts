@@ -21,6 +21,7 @@ export async function POST(request: Request) {
     p_trigger_type: typeof body.triggerType==="string" ? body.triggerType.slice(0,40) : "manual"
   });
   if (error) return jsonError(error.message, error.code==="42501"?403:400);
-  const { error: workerError } = await supabase.functions.invoke("workflow-worker", { body: { limit: 1 } });
-  return Response.json({ run:data, queued:true, workerTriggered: !workerError },{status:202});
+  // Workflow jobs are claimed by the service-authenticated background dispatcher.
+  // A user-session invoke cannot authenticate to the internal worker.
+  return Response.json({ run:data, queued:true, workerTriggered:false, dispatch:"background" },{status:202});
 }

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sparkles } from "lucide-react";
@@ -10,10 +10,12 @@ export default function LoginPage() {
  const [email,setEmail]=useState(""); const [password,setPassword]=useState("");
  const [busy,setBusy]=useState(false); const [googleBusy,setGoogleBusy]=useState(false);
  const [showPassword,setShowPassword]=useState(false); const [error,setError]=useState("");
+ useEffect(()=>{const code=new URLSearchParams(window.location.search).get("error");if(code){const messages:Record<string,string>={auth_callback:"Google sign-in could not be completed. Please try again.",session_restore:"Your sign-in completed but the session could not be restored. Please try again.",workspace:"Your account is signed in, but workspace setup failed. Please retry.",auth_not_configured:"Authentication is not configured on this deployment."};setError(messages[code]||"Sign-in could not be completed. Please try again.");}},[]);
+ function getNextPath(){const value=new URLSearchParams(window.location.search).get("next");if(!value||!value.startsWith("/")||value.startsWith("//")||value.includes("\\"))return "/";try{const resolved=new URL(value,window.location.origin);return resolved.origin===window.location.origin?resolved.pathname+resolved.search+resolved.hash:"/";}catch{return "/";}}
  async function finishLogin(){
   const response=await fetch("/api/onboarding/workspace",{method:"POST"});
   if(!response.ok) throw new Error("Your account is signed in, but workspace setup did not finish. Please retry.");
-  router.replace("/");router.refresh();
+  router.replace(getNextPath());router.refresh();
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError("");
@@ -23,7 +25,7 @@ export default function LoginPage() {
  }
  async function google(){
   setGoogleBusy(true);setError("");
-  try{const supabase=createClient();const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+"/auth/callback?next=/"}});if(error)throw error;}
+  try{const supabase=createClient();const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+"/auth/callback?next="+encodeURIComponent(getNextPath())}});if(error)throw error;}
   catch(e){setError(e instanceof Error?e.message:"Google sign-in is unavailable.");setGoogleBusy(false);}
  }
  return <main className="auth-shell auth-shell-premium"><div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/><section className="auth-card auth-card-premium">

@@ -49,6 +49,25 @@ function validateWorkflowDefinition(definition: unknown): string | null {
   return null;
 }
 
+export async function DELETE(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const body = await request.json().catch(() => null);
+  if (!body || (body.all !== true && (typeof body.id !== "string" || !body.id.trim()))) {
+    return jsonError("Provide a workflow id or set all=true");
+  }
+  if (body.all === true) {
+    const { data, error } = await supabase.from("workflows").delete().eq("workspace_id", workspaceId).select("id");
+    if (error) return jsonError("Could not delete workflows. Related records may still be in use.", 409);
+    return Response.json({ deletedCount: data?.length ?? 0 });
+  }
+  const { data, error } = await supabase.from("workflows").delete()
+    .eq("id", body.id).eq("workspace_id", workspaceId).select("id").maybeSingle();
+  if (error) return jsonError("Could not delete workflow. Related records may still be in use.", 409);
+  if (!data) return jsonError("Workflow not found", 404);
+  return Response.json({ deletedCount: 1, id: data.id });
+}
+
 export async function POST(request: Request) {
   const { supabase, user, workspaceId } = await getRequestContext();
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
