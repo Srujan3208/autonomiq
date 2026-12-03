@@ -143,7 +143,7 @@ export default function Home() {
     };loadProfile();return()=>{active=false;};
   },[]);
 
-  async function loadSecurityEvents() {
+  const loadSecurityEvents = useCallback(async () => {
     setSecurityEventsLoading(true);
     setSecurityEventsError("");
     try {
@@ -156,11 +156,11 @@ export default function Home() {
     } finally {
       setSecurityEventsLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (activeView === "Settings" && settingsTab === "Security") void loadSecurityEvents();
-  }, [activeView, settingsTab]);
+  }, [activeView, settingsTab, loadSecurityEvents]);
 
   const saveProfile=async()=>{setProfileSaving(true);setProfileMessage("");try{const supabase=createClient();const {error}=await supabase.auth.updateUser({data:{full_name:profileName.trim(),role:profileRole.trim(),bio:profileBio.trim(),timezone:profileTimezone}});if(error)throw error;setProfileMessage("Profile details saved successfully.");flash("Profile updated");}catch(e){setProfileMessage(e instanceof Error?e.message:"Unable to save profile.");}finally{setProfileSaving(false);}};
 
