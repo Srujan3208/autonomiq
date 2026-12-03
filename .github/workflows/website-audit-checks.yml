@@ -5,6 +5,7 @@ on:
     branches:
       - feature/autonomiq-universal-agent
       - feature/website-lab-live-qa-upgrade
+      - fix/website-audit-request-abort-classification
   pull_request:
     branches:
       - main
