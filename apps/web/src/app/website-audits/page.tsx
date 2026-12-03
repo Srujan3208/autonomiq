@@ -50,7 +50,7 @@ const devicePresets: DevicePreset[] = [
   { id:"iphone-16",label:"iPhone 16",maker:"Apple",group:"Phones",width:393,height:852 },
   { id:"iphone-16-plus",label:"iPhone 16 Plus",maker:"Apple",group:"Phones",width:430,height:932 },
   { id:"galaxy-s25",label:"Galaxy S25",maker:"Samsung",group:"Phones",width:384,height:854 },
-  { id:"galaxy-s25-plus",label:"Galaxy S25+",maker:"Samsung",group:"Phones",width: dim=0,height:0 },
+  { id:"galaxy-s25-plus",label:"Galaxy S25+",maker:"Samsung",group:"Phones",width:412,height:915 },
   { id:"galaxy-z-flip6",label:"Galaxy Z Flip6 (cover)",maker:"Samsung",group:"Phones",width:402,height:874 },
   { id:"pixel-9a",label:"Pixel 9a",maker:"Google",group:"Phones",width:393,height:852 },
   { id:"pixel-9-pro-xl",label:"Pixel 9 Pro XL",maker:"Google",group:"Phones",width:448,height:998 },
