@@ -105,6 +105,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert report["coverage"]["controlsSkipped"] >= 2
     assert report["coverage"]["formsChecked"] == 1
     assert report["coverage"]["viewportProfilesTested"] == 3
+    assert all(len(page.get("responsiveChecks", [])) == 3 for page in report["pages"])
     assert all(page["metrics"].get("ttfbMs") is not None for page in report["pages"])
     assert pdf.startswith(b"%PDF")
     assert {"mobile-home.png", "tablet-home.png", "desktop-home.png"}.issubset(screenshots)
