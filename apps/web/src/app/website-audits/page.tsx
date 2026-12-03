@@ -363,7 +363,7 @@ export default function WebsiteAuditsPage() {
         <div className="audit-layout">
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a website audit</h2>
-            <div className="audit-muted">Only test websites you own or are authorized to assess. Forms are inspected but never submitted; no purchases, account changes or exploit payloads are performed. Login-protected routes are not authenticated by this runner yet. Do not enter passwords here; use the public test account only after a dedicated secure test-session feature is enabled.</div>
+            <div className="audit-muted">Only test websites you own or are authorized to assess. Forms are inspected but never submitted; no purchases, account changes or exploit payloads are performed. Login-protected routes are not authenticated by this runner yet. Do not enter passwords in Website Lab; authenticated testing needs a separate isolated test-session feature.</div>
             <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
               <span className="audit-runner-indicator"/>
               <div>
