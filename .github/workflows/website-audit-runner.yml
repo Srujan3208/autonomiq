@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 360
     env:
       SUPABASE_URL: https://bfcqbiewvpngscjybosp.supabase.co
-      SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       LOG_LEVEL: INFO
     steps:
       - name: Checkout AUTONOMIQ
