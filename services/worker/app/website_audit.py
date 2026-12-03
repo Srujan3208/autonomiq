@@ -199,11 +199,11 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         return False, "Disabled"
     if button_type == "submit":
         return False, "Form submission is intentionally not triggered"
-    if any(re.search(r"\\b" + re.escape(word) + r"\\b", label) for word in BLOCKED_CONTROL_WORDS):
+    if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in BLOCKED_CONTROL_WORDS):
         return False, "Potentially destructive or externally consequential action"
     if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup"):
         return True, "Accessible UI toggle"
-    if any(re.search(r"\\b" + re.escape(word) + r"\\b", label) for word in SAFE_CONTROL_WORDS):
+    if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in SAFE_CONTROL_WORDS):
         return True, "Non-destructive UI control"
     return False, "Action semantics are unclear; manual confirmation required"
 
