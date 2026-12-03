@@ -27,6 +27,12 @@ function safeWorkflowError(error: unknown): string {
     .replace(/(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)\s*[:=]\s*["']?[^&\s"']+/gi, "$1=[REDACTED]")
     .slice(0, 240);
 }
+function isPermanentWorkflowError(error: unknown): boolean {
+  const message = safeWorkflowError(error);
+  // Configuration, validation, authorization and consent failures cannot improve by retrying.
+  // Keep provider/network failures (including HTTP 429 and 5xx) retryable.
+  return /External write action requires an approved request plan|exact request plan is approved|Reconnect (Google|Microsoft)|requires a valid recipient email address|Workflow has no nodes|Workflow contains (duplicate|an invalid|duplicate connections)|Workflow graph contains a cycle|Workflow validation failed|unsupported type|action is not allowlisted|action is not allowed|requires integrationId|requires an active agent|format must be pdf|requires columns and rows|requires a slides array|requires source code up to|is disabled until connector allowlists|credential owner mismatch|credential belongs to a different user|private to another user|OAuth provider configuration is missing|credential could not be read|Integration credential could not be read|Integration credential not found|not configured before|requires an active agent or a built-in systemPrompt|transform operation is unsupported|Database (insert|update|delete|select) requires|requires a valid collection name/i.test(message);
+}
 function isWorkflowLeaseLost(error: unknown): boolean {
   return error instanceof WorkflowLeaseLostError ||
     (typeof error === "object" && error !== null &&
@@ -899,7 +905,7 @@ Deno.serve(async (req: Request) => {
         p_worker_id: workerId,
         p_success: false,
         p_output: null,
-        p_error: { message },
+        p_error: { message, retryable: !isPermanentWorkflowError(error) },
         p_retry_seconds: Math.min(900, 15 * Math.pow(2, Math.max(0, Number(job.attempts || 1)-1))),
         p_usage_metadata: {}
       });
