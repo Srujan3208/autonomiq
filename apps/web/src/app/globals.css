@@ -1590,3 +1590,12 @@ body{
 .security-event-ok{color:#35fee4;background:rgba(53,254,228,.08)}
 .security-event-warning{color:#ffca78;background:rgba(255,178,70,.10);border:1px solid rgba(255,178,70,.2)}
 @media(max-width:600px){.security-events-head{flex-direction:column}.security-event-row{flex-direction:column;gap:8px}.security-event-ok,.security-event-warning{align-self:flex-start}}
+
+
+.integration-workflow-picker{display:grid;gap:8px;margin:14px 0;padding:12px;border:1px solid rgba(130,160,220,.24);border-radius:12px;background:rgba(12,18,42,.42)}
+.integration-workflow-picker>b{font-size:12px;color:var(--text-primary,#eef3ff)}
+.integration-workflow-picker>p{margin:0;font-size:11px;line-height:1.5;color:var(--text-muted,#aab6d0)}
+.integration-workflow-option{display:flex!important;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.035);font-size:12px!important;cursor:pointer}
+.integration-workflow-option input{accent-color:#42d9c3;width:15px;height:15px}
+.integration-webhook-result code{font-size:11px;line-height:1.5;color:#b8fff0}
+.integration-webhook-result button{border:1px solid rgba(80,220,190,.35);border-radius:8px;padding:7px 10px;background:rgba(80,220,190,.12);color:inherit;font-size:11px;cursor:pointer}
