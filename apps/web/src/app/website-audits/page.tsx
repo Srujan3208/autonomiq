@@ -14,6 +14,7 @@ type AuditResult = {
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
+type RunnerStatus = { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
   { id:"iphone-16-pro",label:"iPhone 16 Pro",maker:"Apple",group:"Phones",width:402,height:874 },
@@ -77,6 +78,8 @@ export default function WebsiteAuditsPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [runnerStatus, setRunnerStatus] = useState<RunnerStatus>({ is_online: false });
+  const [runnerChecked, setRunnerChecked] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -107,6 +110,8 @@ export default function WebsiteAuditsPage() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not load website audit history.");
     setJobs(Array.isArray(data.jobs) ? data.jobs : []);
+    setRunnerStatus(data.runner ?? { is_online: false });
+    setRunnerChecked(true);
   }, []);
 
   useEffect(() => {
@@ -120,6 +125,8 @@ export default function WebsiteAuditsPage() {
       if (alive) {
         const items = Array.isArray(data.jobs) ? data.jobs : [];
         setJobs(items);
+        setRunnerStatus(data.runner ?? { is_online: false });
+        setRunnerChecked(true);
         if (items[0]) { setActiveId(items[0].id); setPreviewUrl(items[0].target_url); }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
@@ -138,6 +145,7 @@ export default function WebsiteAuditsPage() {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not retrieve audit progress.");
         if (alive && data.job) setJobs(old => old.map(job => job.id === activeId ? data.job : job));
+        if (alive) { setRunnerStatus(data.runner ?? { is_online: false }); setRunnerChecked(true); }
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
       }
@@ -281,6 +289,14 @@ export default function WebsiteAuditsPage() {
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a website audit</h2>
             <div className="audit-muted">Only test websites you own or are authorized to assess. Forms are inspected but never submitted; no purchases, account changes or exploit payloads are performed.</div>
+            <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
+              <span className="audit-runner-indicator"/>
+              <div>
+                <strong>{!runnerChecked ? "Checking browser runner…" : runnerStatus.is_online ? "Secure Chromium runner online" : "Secure Chromium runner offline"}</strong>
+                <small>{!runnerChecked ? "Checking the worker heartbeat in Supabase." : runnerStatus.is_online ? "The Playwright worker is connected to the Supabase audit queue." : "Jobs can be queued, but browser execution needs the GitHub Actions secret SUPABASE_SERVICE_ROLE_KEY."}</small>
+              </div>
+              {runnerChecked && !runnerStatus.is_online ? <a href="https://github.com/Srujan3208/autonomiq/settings/secrets/actions" target="_blank" rel="noreferrer">Configure runner</a> : null}
+            </div>
             <form onSubmit={startAudit}>
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
