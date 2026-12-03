@@ -333,3 +333,28 @@
  .audit-preview-heading h2{font-size:15px}
  .audit-preview-controls{min-width:0}
 }
+
+
+/* Live manual preview: real interactive page content at the selected CSS viewport. */
+.audit-preview-controls{min-width:min(100%,360px)}
+.audit-preview-actions{display:flex;flex-wrap:wrap;gap:7px}
+.audit-preview-actions .audit-button{min-height:36px;padding:8px 11px;font-size:10px}
+.audit-custom-device{display:grid;grid-template-columns:auto minmax(74px,1fr) auto minmax(74px,1fr);align-items:center;gap:7px}
+.audit-custom-device label{font-size:9px;color:#8795b4}
+.audit-custom-device input{width:100%;min-width:0;height:32px;padding:0 8px;border:1px solid #2b3554;border-radius:7px;background:#080d19;color:#eaf0ff;font-size:11px}
+.audit-device-screen{position:relative;display:block!important;overflow:hidden;background:#fff}
+.audit-live-preview-frame{display:block!important;width:100%!important;height:100%!important;min-width:0;border:0!important;background:#fff;pointer-events:auto}
+.audit-preview-stage.fullscreen,
+.audit-preview-stage:fullscreen{width:100vw;height:100dvh!important;min-height:100dvh;max-height:none;margin:0;padding:24px;overflow:auto;border:0;border-radius:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 12%,#1a2140,#05060f 76%)}
+.audit-preview-stage:fullscreen .audit-device-frame{position:relative;top:auto;left:auto;flex:none;transform-origin:center center!important}
+.audit-preview-stage:fullscreen .audit-device-stand{display:none}
+.audit-preview-foot{flex-wrap:wrap}
+.audit-preview-foot a{padding:8px 10px;border:1px solid #273653;border-radius:8px;background:#10172b}
+.audit-preview-note{max-width:1000px}
+@media(max-width:680px){
+ .audit-custom-device{grid-template-columns:auto minmax(58px,1fr) auto minmax(58px,1fr);gap:5px}
+ .audit-preview-actions .audit-button{flex:1 1 auto}
+ .audit-preview-stage{overflow:auto;justify-content:flex-start;min-height:260px}
+ .audit-device-frame{left:50%}
+}
+@media(prefers-reduced-motion:reduce){.audit-preview-stage *{scroll-behavior:auto!important;transition:none!important}}
