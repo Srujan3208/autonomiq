@@ -261,3 +261,21 @@
  .audit-ai-report{padding:12px}
  .audit-ai-report-head h2{font-size:15px}
 }
+
+
+.audit-browser-wait{width:100%;max-width:620px;display:grid;justify-items:center;gap:11px;padding:28px 18px;text-align:center}
+.audit-browser-wait>strong{color:#e9efff;font-size:13px;line-height:1.4}
+.audit-browser-wait>p{max-width:480px;margin:0;color:#a6b4cf;font-size:10px;line-height:1.7}
+.audit-browser-wait>small{max-width:480px;color:#7485a5;font-size:9px;line-height:1.65}
+.audit-browser-wait-kicker{color:#35fee4;font-size:8px;font-weight:800;letter-spacing:.15em}
+.audit-live-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:7px 0 12px}
+.audit-live-stats>div{min-width:0;padding:8px 6px;border:1px solid #273653;border-radius:7px;background:#0b1221;display:grid;gap:3px;text-align:center}
+.audit-live-stats strong{color:#e8efff;font-size:16px;font-variant-numeric:tabular-nums}
+.audit-live-stats small{color:#8190af;font-size:8px;line-height:1.35}
+@media(max-width:420px){
+ .audit-browser-wait{padding:22px 8px}
+ .audit-live-stats{gap:4px}
+ .audit-live-stats>div{padding:7px 3px}
+ .audit-live-stats strong{font-size:14px}
+ .audit-live-stats small{font-size:7px}
+}
