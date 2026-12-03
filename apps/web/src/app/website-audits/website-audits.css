@@ -199,3 +199,28 @@
 @media(max-width:680px){.audit-preview-actions{width:100%}.audit-preview-actions .audit-button{flex:1;justify-content:center}.audit-preview-stage:fullscreen .audit-device-frame{max-width:100vw}}
 
 .audit-runner-client-note{align-self:center;display:inline-flex;align-items:center;padding:6px 9px;border:1px solid rgba(53,254,228,.2);border-radius:7px;background:rgba(53,254,228,.06);color:#a6f5e8;font-size:9px;font-weight:700;white-space:nowrap}
+
+
+/* Website Lab: keep the browser action stream visible and expose saved visual evidence. */
+.audit-live-screenshot img{width:100%;max-height:520px;object-fit:contain}
+.audit-live-screenshot.final{padding:12px}
+.audit-live-screenshot.final img{max-height:560px}
+.audit-action-feed{max-height:440px}
+.audit-results-header{align-items:center;gap:12px;flex-wrap:wrap}
+.audit-results-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.audit-evidence-gallery{margin:22px 0;padding:14px;border:1px solid #26314c;border-radius:13px;background:#090e1b}
+.audit-evidence-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.audit-evidence-heading h2{margin:0;font-size:15px}
+.audit-evidence-heading>span{font-size:10px;color:#35fee4}
+.audit-evidence-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:12px}
+.audit-evidence-item{display:grid;gap:7px;min-width:0;padding:8px;border:1px solid #26314c;border-radius:9px;background:#0c1222;color:#dfe7ff;text-decoration:none}
+.audit-evidence-item:hover{border-color:#5267ff}
+.audit-evidence-item img{width:100%;height:150px;object-fit:contain;border-radius:6px;background:#05060f}
+.audit-evidence-item span{font-size:10px;line-height:1.4;overflow-wrap:anywhere;text-transform:capitalize}
+@media(max-width:680px){
+  .audit-action-feed{max-height:320px}
+  .audit-results-actions{width:100%;justify-content:space-between}
+  .audit-evidence-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .audit-evidence-item{padding:6px}
+  .audit-evidence-item img{height:112px}
+}
