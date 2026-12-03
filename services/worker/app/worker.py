@@ -63,7 +63,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             events = (old_events + [event])[-40:]
             client.table('website_audit_jobs').update({
                 'progress': value, 'stage': stage, 'events': events,
-                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 600)),
+                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
                 'updated_at': stamp
             }).eq('id', job_id).eq('workspace_id', workspace_id).execute()
             row['events'] = events
