@@ -33,6 +33,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=session_restore", request.url));
   }
 
+  // Record the successful OAuth/email-confirmation session without persisting a raw IP address.
+  const { error: auditError } = await supabase.functions.invoke("session-audit", { body: { source: "oauth_or_email_callback" } });
+  if (auditError) console.warn("Session audit could not be recorded:", auditError.message);
+
   // Password recovery redirects to the reset form and should not create a workspace as a side effect.
   if (next !== "/reset-password") {
     try {
