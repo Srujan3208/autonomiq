@@ -202,10 +202,13 @@ export default function AIBuilderPage() {
   const [emailSubjects, setEmailSubjects] = useState<Record<string,string>>({});
   const [resumingJobId, setResumingJobId] = useState<string|null>(null);
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [artifactBusy, setArtifactBusy] = useState(false);
   const threadRef = useRef<HTMLDivElement | null>(null);
-  const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const shouldAutoScrollRef = useRef(true);
   const submitLockRef = useRef(false);
   const scrollToLatest = (behavior: ScrollBehavior = "smooth") => {
@@ -214,84 +217,78 @@ export default function AIBuilderPage() {
   };
   useEffect(() => { scrollToLatest("auto"); }, [messages, busy, phase]);
   useEffect(() => { if (window.matchMedia("(max-width: 560px)").matches) setSidebarOpen(false); }, []);
-  useEffect(() => () => { speechRef.current?.stop(); }, []);
-    async function toggleVoiceInput() {
+  useEffect(() => () => {
+    try { mediaRecorderRef.current?.stop(); } catch { /* recorder may already be stopped */ }
+    mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+  }, []);
+  async function toggleVoiceInput() {
+    if (transcribing) return;
     if (listening) {
-      try { speechRef.current?.stop(); } catch { speechRef.current?.abort(); }
-      setListening(false);
+      try { mediaRecorderRef.current?.stop(); } catch { setSpeechError("The recording could not be stopped. Please retry."); }
       return;
     }
-    const speechWindow = window as SpeechWindow;
-    const SpeechApi = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
-    if (!SpeechApi) {
-      setSpeechError("Voice typing is not supported by this browser. Open AUTONOMIQ in the latest Chrome or type your request.");
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setSpeechError("Voice recording needs a secure HTTPS page and a browser with microphone recording support. Open AUTONOMIQ in the latest Chrome, Edge or Safari.");
       return;
     }
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setSpeechError("Microphone access requires HTTPS and a browser that supports audio capture. Open the secure AUTONOMIQ website in Chrome.");
-      return;
-    }
-
     setSpeechError(null);
-    let permissionStream: MediaStream | null = null;
     try {
-      // Trigger the browser's microphone permission prompt before starting speech recognition.
-      permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      permissionStream.getTracks().forEach(track => track.stop());
-      permissionStream = null;
-
-      const recognition = new SpeechApi();
-      recognition.lang = "en-IN";
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      const basePrompt = prompt.trimEnd();
-      recognition.onstart = () => setListening(true);
-      recognition.onresult = (event) => {
-        const finalParts: string[] = [];
-        const interimParts: string[] = [];
-        for (let i = 0; i < event.results.length; i++) {
-          const item = event.results[i];
-          const text = String(item[0]?.transcript || "").trim();
-          if (!text) continue;
-          (item.isFinal ? finalParts : interimParts).push(text);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = event => { if (event.data?.size) audioChunksRef.current.push(event.data); };
+      recorder.onerror = () => {
+        setSpeechError("Audio recording failed. Check microphone permissions and try again.");
+        setListening(false);
+        stream.getTracks().forEach(track => track.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+      };
+      recorder.onstop = async () => {
+        setListening(false);
+        stream.getTracks().forEach(track => track.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        const actualType = recorder.mimeType || audioChunksRef.current[0]?.type || "audio/webm";
+        const blob = new Blob(audioChunksRef.current, { type: actualType });
+        audioChunksRef.current = [];
+        if (blob.size < 256) { setSpeechError("No speech recording was captured. Tap the microphone and speak, then tap again to finish."); return; }
+        if (blob.size > 25 * 1024 * 1024) { setSpeechError("This recording is too large. Please record a shorter request."); return; }
+        const extension = actualType.includes("mp4") ? "mp4" : actualType.includes("ogg") ? "ogg" : actualType.includes("wav") ? "wav" : actualType.includes("mpeg") ? "mp3" : "webm";
+        const form = new FormData();
+        form.append("file", new File([blob], "autonomiq-voice." + extension, { type: actualType }));
+        setTranscribing(true);
+        setSpeechError(null);
+        try {
+          const { data, error } = await createClient().functions.invoke("voice-transcription", { body: form });
+          if (error) throw new Error(error.message || "Voice transcription service is unavailable.");
+          if (!data?.ok || typeof data.text !== "string" || !data.text.trim()) throw new Error(data?.error || "No speech was recognised. Please try again.");
+          const transcript = data.text.trim();
+          setPrompt(current => [current.trimEnd(), transcript].filter(Boolean).join(current.trim() ? " " : ""));
+        } catch (error) {
+          setSpeechError(error instanceof Error ? error.message : "Could not transcribe the recording. Please retry.");
+        } finally {
+          setTranscribing(false);
         }
-        const transcript = [...finalParts, ...interimParts].join(" ").trim();
-        if (transcript) setPrompt([basePrompt, transcript].filter(Boolean).join(basePrompt ? " " : ""));
       };
-      recognition.onerror = (event) => {
-        const messages: Record<string, string> = {
-          "not-allowed": "Microphone permission was denied. Allow microphone access for AUTONOMIQ in your browser's site settings, then try again.",
-          "service-not-allowed": "The browser speech service is blocked. Check browser permissions or use the latest Chrome.",
-          "audio-capture": "No working microphone was found. Connect or enable a microphone and try again.",
-          "network": "The browser speech service could not connect. Check your internet connection and retry.",
-          "no-speech": "No speech was detected. Tap the microphone and speak clearly.",
-          "language-not-supported": "English (India) speech recognition is unavailable in this browser.",
-          "aborted": "Voice input was stopped."
-        };
-        setSpeechError(messages[event.error] || "Voice input failed (" + event.error + "). Check microphone permissions and try again.");
-        setListening(false);
-      };
-      recognition.onnomatch = () => setSpeechError("Speech was not recognised. Please speak clearly and try again.");
-      recognition.onend = () => {
-        setListening(false);
-        if (speechRef.current === recognition) speechRef.current = null;
-      };
-      speechRef.current = recognition;
-      recognition.start();
+      recorder.start(250);
+      setListening(true);
     } catch (error) {
-      permissionStream?.getTracks().forEach(track => track.stop());
-      speechRef.current = null;
+      mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+      mediaStreamRef.current = null;
+      mediaRecorderRef.current = null;
       setListening(false);
       const name = error instanceof Error ? error.name : "";
-      if (name === "NotAllowedError" || name === "SecurityError") {
-        setSpeechError("Microphone permission is blocked. Allow microphone access for AUTONOMIQ in the browser site settings.");
-      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-        setSpeechError("No microphone is available on this device.");
-      } else if (name === "NotReadableError" || name === "TrackStartError") {
-        setSpeechError("The microphone is busy in another app. Close other recording apps and retry.");
-      } else {
-        setSpeechError("The microphone could not start. Check browser permissions and try again.");
-      }
+      if (name === "NotAllowedError" || name === "SecurityError") setSpeechError("Microphone permission was denied. Allow microphone access for AUTONOMIQ in your browser site settings.");
+      else if (name === "NotFoundError" || name === "DevicesNotFoundError") setSpeechError("No microphone was found on this device.");
+      else if (name === "NotReadableError" || name === "TrackStartError") setSpeechError("The microphone is busy in another app. Close other recording apps and retry.");
+      else setSpeechError("The microphone could not start. Check browser permissions and try again.");
     }
   }
   async function exportArtifact(format: "pdf" | "docx") {
@@ -858,13 +855,14 @@ export default function AIBuilderPage() {
                   <div style={{display:"flex",gap:7,alignItems:"center"}}>
                     <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("pdf")} disabled={artifactBusy||messages.length===0} title="Generate PDF" aria-label="Generate PDF"><FileDown size={16}/></button>
                     <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("docx")} disabled={artifactBusy||messages.length===0} title="Generate Word document" aria-label="Generate DOCX"><FileText size={16}/></button>
-                    <button type="button" className="builder-icon-btn" onClick={toggleVoiceInput} title={listening?"Stop voice input":"Start voice input"} aria-label={listening?"Stop voice input":"Start voice input"} style={{color:listening?"#ff7777":"var(--b-mint)"}}>{listening?<MicOff size={16}/>:<Mic size={16}/>}</button>
-                    <button className="builder-send" type="submit" disabled={!prompt.trim()||busy} aria-label="Send message">{busy?<Loader2 size={15} className="animate-spin"/>:<Send size={15}/>}</button>
+                    <button type="button" className="builder-icon-btn" onClick={toggleVoiceInput} disabled={transcribing} title={listening?"Stop recording":transcribing?"Transcribing voice":"Start voice recording"} aria-label={listening?"Stop recording":transcribing?"Transcribing voice":"Start voice recording"} style={{color:listening?"#ff7777":"var(--b-mint)"}}>{transcribing?<Loader2 size={16} className="animate-spin"/>:listening?<MicOff size={16}/>:<Mic size={16}/>}</button>
+                    <button className="builder-send" type="submit" disabled={!prompt.trim()||busy||listening||transcribing} aria-label="Send message">{busy?<Loader2 size={15} className="animate-spin"/>:<Send size={15}/>}</button>
                   </div>
                 </div>
               </form>
               {speechError && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"#e9a89a"}}>{speechError}</div>}
-              {listening && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Listening… speak your request, then tap the microphone to stop.</div>}
+              {listening && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Recording… speak your request, then tap the microphone again to transcribe it.</div>}
+              {transcribing && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Transcribing your voice… your recording is processed securely and is not saved.</div>}
               <div className="builder-disclaimer">AUTONOMIQ prepares tasks for review. External actions require explicit approval before execution.</div>
             </div>
           </section>
