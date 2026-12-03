@@ -174,7 +174,7 @@ def analyze_website_audit(
             "title": str(page.get("title") or "")[:120],
             "url": str(page.get("url") or "").split("?")[0][:300],
             "rendered": bool(page.get("rendered")),
-            "navigationError": str(page.get("navigationError") or "")[:180],
+            "navigationError": re.sub(r"\\?[^\\s]+", "", str(page.get("navigationError") or ""))[:180],
             "controlsFound": interactions.get("found", 0),
             "controlsClicked": interactions.get("tested", 0),
             "controlsSkipped": interactions.get("skipped", 0),
