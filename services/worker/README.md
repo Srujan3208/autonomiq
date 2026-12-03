@@ -1,42 +1,51 @@
-# AUTONOMIQ Render worker
+# AUTONOMIQ isolated workers
 
-This worker is an isolated document-generation service. Supabase Project2 remains the system of record for tenant data, workflow state, credentials and private artifacts.
+AUTONOMIQ production uses **Vercel + Supabase Project2 + GitHub Actions**. Render and an external Redis queue are not part of the production Website Lab browser-audit path.
 
-## Queue contract
+## Website Lab — production browser runner
 
-Queue: `autonomiq:document-jobs`
+The production Website Lab worker is the GitHub Actions workflow at `.github/workflows/website-audit-runner.yml`.
 
-Message schema (JSON):
-```json
-{
-  "kind": "document.generate",
-  "workspace_id": "UUID",
-  "job_id": "UUID",
-  "run_id": "UUID",
-  "payload": {
-    "format": "xlsx",
-    "title": "Invoices",
-    "columns": ["Invoice", "Amount"],
-    "rows": [["INV-001", 1250]]
-  }
-}
+- Runs on a five-minute schedule and can also be started with GitHub Actions `workflow_dispatch`.
+- Uses Python 3.12 and Playwright 1.56.0 with Chromium on an isolated GitHub-hosted Linux runner.
+- Claims durable jobs from Supabase Project2 using the `claim_website_audit_job` RPC.
+- Writes job progress, click events, live browser screenshots and runner heartbeats to Supabase Project2.
+- Stores the final PDF report and page/device screenshots in the private `autonomiq-artifacts` Storage bucket.
+- The dashboard reads the workspace-scoped job, signs screenshot URLs and serves the PDF only to the authenticated owner/workspace.
+- Customers do not need GitHub access. GitHub Actions is only the platform's internal browser execution infrastructure.
+
+### Required GitHub Actions secret
+
+Configure `SUPABASE_SERVICE_ROLE_KEY` in the AUTONOMIQ repository's Actions secrets. It must belong to Supabase Project2 only (project `bfcqbiewvpngscjybosp`, Mumbai `ap-south-1`). Never add the Primary project key, a user OAuth token, or a provider API key.
+
+The workflow pins the Project2 URL in its environment. If the service-role secret is absent, the runner intentionally does not claim jobs and emits a clear workflow warning; it must never fall back to HTTP-only checks and mark a browser audit complete.
+
+### Run locally
+
+From `services/worker`:
+
+```bash
+python -m pip install -r requirements.browser.txt
+python -m playwright install --with-deps chromium
+python -m compileall -q app
+pytest -q
+python -m app.audit_runner
 ```
 
-Never put OAuth tokens, API keys, signed URLs, or other credentials in this message. The worker receives only a document task and uses its server-side Project2 credential to store the artifact under the given workspace's private artifact prefix.
+The local runner requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from a secure environment. Do not commit either value.
 
-## Required worker environment
+## Browser audit safety
 
-- `SUPABASE_URL`: Project2 URL only.
-- `SUPABASE_SERVICE_ROLE_KEY`: Project2 service-role secret, stored in Render's secret environment settings only.
-- `RENDER_REDIS_URL`: populated from the Render Key Value private connection.
-- `WORKER_QUEUE`: defaults to `autonomiq:document-jobs`.
+- Only public HTTP(S) websites on standard ports are eligible.
+- Private/reserved IPs and unsafe redirects are blocked.
+- The worker runs in an isolated browser context.
+- It clicks only controls classified as safe and non-destructive.
+- It inspects form validation without submitting forms.
+- Purchases, message sends, account changes, destructive actions and other consequential controls are skipped or marked as requiring confirmation.
+- A completed audit must contain the Playwright engine marker and persisted evidence. A queued job or HTTP-only scan is never reported as a completed browser test.
 
-Do not set any Primary Supabase project credentials here.
+## Document generation
 
-## Document engine
+The production workflow engine executes document nodes in the Supabase `workflow-worker` Edge Function and stores artifacts in the private `autonomiq-artifacts` bucket. The Redis-based document gateway in `app/api.py` and `app/worker.py` is legacy scaffolding and is not the production workflow path. Do not configure Render, `RENDER_REDIS_URL`, or an external Redis service for Website Lab or production document execution.
 
-Formats: PDF, DOCX, XLSX, PPTX. Input shapes are documented by the registered document node config. XLSX rows are bounded and formula-leading strings are escaped. Artifacts are uploaded to the private `autonomiq-artifacts` bucket under the workspace-scoped path.
-
-## Important integration status
-
-The current production workflow dispatcher claims jobs directly from Supabase PostgreSQL via scoped claim RPCs. The Render Redis queue is an auxiliary document queue and is not yet used by the live workflow engine. Do not claim the Render worker is handling production runs until the authenticated producer, durable acknowledgement/retry contract and end-to-end run test have been deployed.
+Supported workflow document formats are PDF, DOCX, XLSX and PPTX. Production document actions must be verified through a real workflow run and private artifact download.
