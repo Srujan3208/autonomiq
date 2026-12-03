@@ -18,8 +18,9 @@ const json = (body: unknown, status = 200, origin: string | null = null) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors(origin), "Content-Type": "application/json" } });
 
 async function sha256(value: string) {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(serviceKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(signature)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 Deno.serve(async (req) => {
@@ -92,7 +93,7 @@ Deno.serve(async (req) => {
       region: (req.headers.get("x-vercel-ip-country-region") || "").slice(0, 32),
       edge_ray: (req.headers.get("cf-ray") || "").slice(0, 80),
       unusual_ip_change: unusualIpChange,
-      ip_storage: "sha256_fingerprint_only",
+      ip_storage: "hmac_sha256_fingerprint_only",
     },
   });
   if (insertError) {
