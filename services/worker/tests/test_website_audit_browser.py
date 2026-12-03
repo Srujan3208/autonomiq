@@ -95,6 +95,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
                 {"device": "Test phone", "maker": "Generic", "group": "Phones", "width": 390, "height": 844},
                 {"device": "Test tablet", "maker": "Generic", "group": "Tablets", "width": 820, "height": 1180},
                 {"device": "Test desktop", "maker": "Generic", "group": "Laptops & desktops", "width": 1440, "height": 900},
+                {"device": "Test foldable", "maker": "TECNO", "group": "Phones", "width": 768, "height": 1912},
             ],
         },
         on_progress=on_progress,
@@ -112,8 +113,9 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert any(item["label"] == "Delete account" and item["status"] == "skipped" for item in home_actions)
     assert any(name.startswith("page-01-") for name in screenshots)
     assert report["coverage"]["formsChecked"] == 1
-    assert report["coverage"]["viewportProfilesTested"] == 3
+    assert report["coverage"]["viewportProfilesTested"] == 4
     assert all(len(page.get("responsiveChecks", [])) == 3 for page in report["pages"])
+    assert any(item["device"] == "Test foldable" and item["height"] == 1912 for item in report["viewportResults"])
     assert all(page["metrics"].get("ttfbMs") is not None for page in report["pages"])
     assert pdf.startswith(b"%PDF")
     assert {"mobile-home.png", "tablet-home.png", "desktop-home.png"}.issubset(screenshots)
