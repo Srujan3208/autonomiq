@@ -43,6 +43,17 @@ jobs:
           fi
           node -e 'const u=new URL(process.argv[1]); if(u.protocol!=="https:" || u.hostname!=="autonomiq-git-test-autonomiq-load-200-srujan3208-2877s-projects.vercel.app") { console.error("Only the dedicated AUTONOMIQ load-test preview host is allowed."); process.exit(1); } console.log("Validated isolated preview:",u.origin)' "$TARGET"
           echo "base_url=$TARGET" >> "$GITHUB_OUTPUT"
+      - name: Wait for preview deployment
+        env:
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+        run: |
+          for attempt in $(seq 1 30); do
+            status=$(curl -sS -o /dev/null -w "%{http_code}" "$BASE_URL/login" || true)
+            if [ "$status" = "200" ]; then echo "Preview is ready"; exit 0; fi
+            echo "Preview not ready yet (HTTP $status); retry $attempt/30"
+            sleep 10
+          done
+          echo "Preview did not become ready in 5 minutes"; exit 1
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install k6
