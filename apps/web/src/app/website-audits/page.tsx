@@ -11,6 +11,7 @@ type AuditResult = {
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; durationMs?: number; reason?: string }[] } }[];
   findings: Finding[];
+  viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
@@ -335,6 +336,27 @@ export default function WebsiteAuditsPage() {
                   <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
                   <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
                 </div>
+                <div className={"audit-crawl-status " + (result.coverage?.crawlComplete ? "complete" : "partial")}>
+                  {result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
+                </div>
+                {result.viewportResults?.length ? <>
+                  <h2 style={{marginTop:22}}>Device compatibility matrix</h2>
+                  <p className="audit-muted">Responsive checks on {result.viewportResults.length} real CSS viewport profiles. These are browser viewport dimensions, not scaled preview dimensions.</p>
+                  <div className="audit-device-results">
+                    {result.viewportResults.map((device,index) => (
+                      <article className="audit-device-result" key={device.device + "-" + index}>
+                        <div className="audit-device-result-head"><strong>{device.device}</strong><span>{device.maker}</span></div>
+                        <small>{device.group} · {device.width} × {device.height} CSS px</small>
+                        <div className="audit-device-result-metrics">
+                          <span><b>{device.metrics?.loadMs ?? "—"} ms</b><small>Load</small></span>
+                          <span><b>{device.metrics?.fcpMs ?? "—"} ms</b><small>FCP</small></span>
+                          <span><b>{device.metrics?.lcpMs ?? "—"} ms</b><small>LCP</small></span>
+                        </div>
+                        <div className={device.metrics?.horizontalOverflow ? "audit-device-overflow warn" : "audit-device-overflow"}>{device.metrics?.horizontalOverflow ? "Horizontal overflow detected" : "No horizontal overflow"}</div>
+                      </article>
+                    ))}
+                  </div>
+                </> : null}
                 <p className="audit-muted">{result.summary}</p>
                 <button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>
                   {downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download detailed PDF report
