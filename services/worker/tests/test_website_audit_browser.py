@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+
+import pytest
+
+from app import website_audit
+
+
+@pytest.fixture
+def local_site():
+    state = {"posts": 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            routes = {
+                "/": """<!doctype html><html><head><title>Audit fixture home</title></head><body>
+                  <h1>Home</h1>
+                  <nav><a href='/about'>About</a></nav>
+                  <button type='button' aria-expanded='false' aria-controls='menu' onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') === 'true' ? 'false' : 'true')">Open menu</button>
+                  <div id='menu' hidden>Menu content</div>
+                  <button type='button' role='tab' aria-selected='false' onclick="this.setAttribute('aria-selected','true')">Overview</button>
+                  <button type='button'>Delete account</button>
+                  <form method='post' action='/submit'><input required name='email' type='email'><button type='submit'>Submit</button></form>
+                </body></html>""",
+                "/about": """<!doctype html><html><head><title>About page</title></head><body>
+                  <h1>About</h1><a href='/'>Home</a><a href='/pricing'>Pricing</a>
+                </body></html>""",
+                "/pricing": """<!doctype html><html><head><title>Pricing page</title></head><body>
+                  <h1>Pricing</h1><button type='button' aria-expanded='false'>View details</button>
+                </body></html>""",
+                "/robots.txt": f"Sitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n",
+                "/sitemap.xml": f"""<?xml version='1.0'?><urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>
+                  <url><loc>http://127.0.0.1:{self.server.server_port}/</loc></url>
+                  <url><loc>http://127.0.0.1:{self.server.server_port}/about</loc></url>
+                  <url><loc>http://127.0.0.1:{self.server.server_port}/pricing</loc></url>
+                </urlset>""",
+            }
+            body = routes.get(self.path)
+            if body is None:
+                self.send_response(404)
+                self.end_headers()
+                return
+            encoded = body.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/xml; charset=utf-8" if self.path.endswith(".xml") else "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_POST(self):
+            state["posts"] += 1
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"submitted")
+
+        def log_message(self, *_args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/", state
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypatch, local_site):
+    target, state = local_site
+    # Permit loopback only inside this isolated test fixture. Production guards remain unchanged.
+    monkeypatch.setattr(website_audit, "validate_target_url", lambda value: value)
+    monkeypatch.setattr(website_audit, "_safe_request_url", lambda _value: True)
+
+    report, pdf, screenshots = website_audit.run_website_audit(
+        target,
+        {
+            "maxPages": 0,
+            "mobile": True,
+            "viewportProfiles": [
+                {"device": "Test phone", "maker": "Generic", "group": "Phones", "width": 390, "height": 844},
+                {"device": "Test tablet", "maker": "Generic", "group": "Tablets", "width": 820, "height": 1180},
+                {"device": "Test desktop", "maker": "Generic", "group": "Laptops & desktops", "width": 1440, "height": 900},
+            ],
+        },
+    )
+
+    assert report["pagesTested"] == 3
+    assert report["coverage"]["crawlComplete"] is True
+    assert report["coverage"]["sitemapPagesDiscovered"] == 3
+    assert report["coverage"]["controlsTested"] >= 2
+    assert report["coverage"]["controlsSkipped"] >= 2
+    assert report["coverage"]["formsChecked"] == 1
+    assert report["coverage"]["viewportProfilesTested"] == 3
+    assert all(page["metrics"].get("ttfbMs") is not None for page in report["pages"])
+    assert pdf.startswith(b"%PDF")
+    assert {"mobile-home.png", "tablet-home.png", "desktop-home.png"}.issubset(screenshots)
+    assert state["posts"] == 0, "The browser audit must never submit forms."
