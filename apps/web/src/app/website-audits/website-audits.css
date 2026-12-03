@@ -224,3 +224,16 @@
   .audit-evidence-item{padding:6px}
   .audit-evidence-item img{height:112px}
 }
+
+
+.audit-usage-guide{margin-top:22px;padding-top:4px}
+.audit-usage-guide>.audit-muted{margin:7px 0 12px}
+.audit-guide-list{display:grid;gap:7px;margin:10px 0;padding-top:9px;border-top:1px solid #222c45}
+.audit-guide-list>b{font-size:10px;color:#35fee4}
+.audit-guide-list>a{display:grid;gap:3px;padding:8px 10px;border:1px solid #25314d;border-radius:7px;background:#090e1b;color:#dfe7ff;font-size:10px;text-decoration:none;overflow-wrap:anywhere}
+.audit-guide-list>a:hover{border-color:#5267ff}
+.audit-guide-list>a small{color:#8190af;font-size:8px}
+.audit-guide-list>p{margin:0;color:#aebbd5;font-size:10px;line-height:1.6}
+.audit-live-screenshot.final .audit-browser-complete{width:100%;padding:10px 0 3px;border-top:1px solid #273354}
+.audit-live-screenshot.final .audit-browser-complete strong{font-size:10px}
+.audit-live-screenshot.final .audit-browser-complete span{font-size:9px}
