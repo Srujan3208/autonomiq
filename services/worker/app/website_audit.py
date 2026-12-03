@@ -267,7 +267,7 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
     if button_type == "submit" or meta.get("insideForm") and tag in {"input", "select", "textarea"}:
         return False, "Form submission or form-state changes are never triggered automatically"
     if tag == "input" and button_type in {"checkbox", "radio"} and not any(
-        re.search(r"\\b" + re.escape(word) + r"\\b", label)
+        re.search(r"\b" + re.escape(word) + r"\b", label)
         for word in ("filter", "sort", "show", "hide", "expand", "collapse")
     ):
         return False, "Toggle semantics are unclear or may change account preferences; user confirmation required"
