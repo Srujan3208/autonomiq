@@ -13,7 +13,7 @@ type AuditResult = {
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string }[] } }[];
   findings: Finding[];
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
-  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type RunnerStatus = { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
@@ -45,6 +45,23 @@ const devicePresets: DevicePreset[] = [
   { id:"zte-nubia-z70",label:"ZTE nubia Z70 Ultra",maker:"ZTE",group:"Phones",width:400,height:900 },
   { id:"fairphone-5",label:"Fairphone 5",maker:"Fairphone",group:"Phones",width:412,height:915 },
   { id:"tcl-50-pro",label:"TCL 50 Pro",maker:"TCL",group:"Phones",width:393,height:873 },
+  { id:"iphone-17-pro",label:"iPhone 17 Pro",maker:"Apple",group:"Phones",width:402,height:874 },
+  { id:"iphone-17-pro-max",label:"iPhone 17 Pro Max",maker:"Apple",group:"Phones",width:440,height:956 },
+  { id:"iphone-16",label:"iPhone 16",maker:"Apple",group:"Phones",width:393,height:852 },
+  { id:"iphone-16-plus",label:"iPhone 16 Plus",maker:"Apple",group:"Phones",width:430,height:932 },
+  { id:"galaxy-s25",label:"Galaxy S25",maker:"Samsung",group:"Phones",width:384,height:854 },
+  { id:"galaxy-s25-plus",label:"Galaxy S25+",maker:"Samsung",group:"Phones",width: dim=0,height:0 },
+  { id:"galaxy-z-flip6",label:"Galaxy Z Flip6 (cover)",maker:"Samsung",group:"Phones",width:402,height:874 },
+  { id:"pixel-9a",label:"Pixel 9a",maker:"Google",group:"Phones",width:393,height:852 },
+  { id:"pixel-9-pro-xl",label:"Pixel 9 Pro XL",maker:"Google",group:"Phones",width:448,height:998 },
+  { id:"oneplus-13r",label:"OnePlus 13R",maker:"OnePlus",group:"Phones",width:412,height:919 },
+  { id:"xiaomi-15-ultra",label:"Xiaomi 15 Ultra",maker:"Xiaomi",group:"Phones",width: 420,height: 940 },
+  { id:"redmi-note-14",label:"Redmi Note 14",maker:"Redmi",group:"Phones",width:393,height:873 },
+  { id:"vivo-v50",label:"Vivo V50",maker:"Vivo",group:"Phones",width:393,height:873 },
+  { id:"oppo-reno13-pro",label:"OPPO Reno13 Pro",maker:"OPPO",group:"Phones",width:393,height:873 },
+  { id:"moto-razr-60-ultra",label:"Motorola razr 60 Ultra",maker:"Motorola",group:"Phones",width:412,height:915 },
+  { id:"realme-14-pro-plus",label:"realme 14 Pro+",maker:"realme",group:"Phones",width:393,height:873 },
+  { id:"infinix-note-50-pro",label:"Infinix NOTE 50 Pro",maker:"Infinix",group:"Phones",width:393,height:873 },
   { id:"ipad-pro-11",label:"iPad Pro 11-inch",maker:"Apple",group:"Tablets",width:834,height:1194 },
   { id:"ipad-air-11",label:"iPad Air 11-inch",maker:"Apple",group:"Tablets",width:820,height:1180 },
   { id:"galaxy-tab-s10",label:"Galaxy Tab S10",maker:"Samsung",group:"Tablets",width:800,height:1280 },
@@ -349,7 +366,7 @@ export default function WebsiteAuditsPage() {
                 <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login; protected routes and actions are reported as requiring an authenticated test session, never marked as passed.</p>
+              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login yet; protected routes are reported as untested rather than falsely passed.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
@@ -363,7 +380,7 @@ export default function WebsiteAuditsPage() {
         <div className="audit-layout">
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a live website test</h2>
-            <div className="audit-muted">Only test websites you own or are authorized to assess. The runner clicks every visible control it can classify as non-destructive, records skipped controls and click/settle timings, and inspects forms without submitting them. It never purchases, sends messages, changes accounts or deletes data. If sign-in is required, open the site in a new tab and sign in manually; the isolated audit worker cannot reuse that browser session, so authenticated-only actions remain clearly marked as untested.</div>
+            <div className="audit-muted">Only test websites you own or are authorized to assess. The runner exercises non-destructive controls at mobile, tablet and desktop sizes, checks every selected device profile for layout and response timings, and records screenshots and click/settle timings. It never submits forms, purchases, sends messages, changes accounts or deletes data. Consequential or unclear controls are listed as needing your confirmation. Sign-in is not yet shared with the isolated worker; authenticated-only pages remain untested until a secure manual-login handoff is added.</div>
             <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
               <span className="audit-runner-indicator"/>
               <div>
@@ -426,6 +443,7 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
                     <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span></div>
                     <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Skipped for safety</span></div>
+                    <div><strong>{result.coverage?.controlsNeedConfirmation ?? 0}</strong><span>Needs your confirmation</span></div>
                     <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
                     <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
                     <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
@@ -456,7 +474,7 @@ export default function WebsiteAuditsPage() {
                 <button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>
                   {downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download detailed PDF report
                 </button>
-                <p className="audit-muted">The PDF includes page screenshots, observed navigation and controls, form labels, response timings, device checks and findings. Usage guidance is based on what the browser actually observed.</p>
+                <p className="audit-muted">The PDF includes screenshots for discovered pages and device classes, a section-by-section usage guide from observed headings/navigation/controls, click outcomes, confirmation-required actions, response timings, device checks and findings.</p>
                 <h2 style={{marginTop:24}}>Issues to review</h2>
                 {sortedFindings.length ? sortedFindings.map((finding,index) => (
                   <article className="audit-finding" key={finding.title + index}>
