@@ -601,13 +601,13 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                                  f"{current} overflows at {breakpoint['device']} ({breakpoint['width']}px).",
                                  current, "Fix fixed-width elements, wide tables, overflowing grids and unwrapped text.")
                     if on_progress:
-                        on_progress(73, "checking_responsive",
+                        on_progress(74, "checking_responsive",
                                     f"{result.get('title') or current} · {breakpoint['device']} {breakpoint['width']} × {breakpoint['height']} · load {breakpoint_metrics.get('loadMs')} ms",
                                     _live_screenshot(page), current)
                 except Exception as exc:
                     responsive_checks.append({**breakpoint, "error": str(exc)[:180]})
                     if on_progress:
-                        on_progress(73, "checking_responsive",
+                        on_progress(74, "checking_responsive",
                                     f"{breakpoint['device']} responsive check failed on {current}: {str(exc)[:140]}")
             result["responsiveChecks"] = responsive_checks
             if interactions["failures"]:
