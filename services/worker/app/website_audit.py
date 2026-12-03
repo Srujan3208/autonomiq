@@ -149,7 +149,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
           linksWithoutName: [...document.querySelectorAll('a[href]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || '').trim()).length,
           forms: document.forms.length,
           buttons: document.querySelectorAll('button,[role=button]').length,
-          links: [...document.querySelectorAll('a[href]')].slice(0, 80).map(x => x.href),
+          links: [...document.querySelectorAll('a[href]')].map(x => x.href),
           insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
           mixedContent: [...document.querySelectorAll('img[src],script[src],iframe[src],link[href]')].filter(x => {
             const v = x.src || x.href || ''; return location.protocol === 'https:' && v.startsWith('http:');
@@ -433,7 +433,17 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         ("GRID", (0,0), (-1,-1), .3, colors.HexColor("#d8d1e2")),
         ("FONTSIZE", (0,0), (-1,-1), 7), ("VALIGN", (0,0), (-1,-1), "TOP"),
     ]))
-    story += [perf, Paragraph("Findings and recommended corrections", styles["AuditH"])]
+    story += [perf, Paragraph("Browser diagnostics", styles["AuditH"])]
+    diagnostics = report.get("diagnostics", {})
+    for label, key in [("Runtime errors", "runtimeErrors"), ("Console errors", "consoleErrors"),
+                       ("Failed requests", "failedRequests"), ("HTTP error responses", "httpErrors"),
+                       ("Blocked private-network requests", "blockedRequests")]:
+        entries = diagnostics.get(key, [])
+        story.append(Paragraph(f"<b>{html.escape(label)} ({len(entries)})</b>", styles["AuditBody"]))
+        for entry in entries:
+            rendered = json.dumps(entry, ensure_ascii=False) if isinstance(entry, dict) else str(entry)
+            story.append(Paragraph(html.escape(rendered), styles["AuditSmall"]))
+    story.append(Paragraph("Findings and recommended corrections", styles["AuditH"]))
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     for f in sorted(report["findings"], key=lambda x: severity_order.get(x["severity"], 5)):
         text = (f"<b>[{html.escape(f['severity'].upper())}] {html.escape(f['title'])}</b><br/>"
@@ -525,10 +535,10 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         page = context.new_page()
         sitemap_pages = _discover_sitemap_urls(page, target, origin)
         queue.extend(url for url in sitemap_pages if url not in queue)
-        page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text[:220]}") if msg.type == "error" and len(console_errors) < 60 else None)
-        page.on("pageerror", lambda exc: page_errors.append(str(exc)[:300]) if len(page_errors) < 60 else None)
-        page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url[:220]}: {req.failure}") if len(failed_requests) < 60 else None)
-        page.on("response", lambda res: http_errors.append({"url": res.url[:240], "status": res.status}) if res.status >= 400 and len(http_errors) < 100 else None)
+        page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text[:220]}") if msg.type == "error" else None)
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)[:300]))
+        page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url[:220]}: {req.failure}"))
+        page.on("response", lambda res: http_errors.append({"url": res.url[:240], "status": res.status}) if res.status >= 400 else None)
 
         while queue and (max_pages == 0 or len(pages) < max_pages) and time.monotonic() - started < MAX_RUNTIME_SECONDS:
             current = urldefrag(queue.pop(0))[0]
@@ -656,6 +666,13 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                      "formsChecked": forms_checked, "viewportProfilesTested": len(viewport_results),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
                      "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name},
+        "diagnostics": {
+            "consoleErrors": console_errors,
+            "runtimeErrors": page_errors,
+            "failedRequests": failed_requests,
+            "httpErrors": http_errors,
+            "blockedRequests": blocked_requests,
+        },
         "durationMs": round((time.monotonic() - started) * 1000),
         "responseTimeMs": round(sum(int((p.get("metrics") or {}).get("ttfbMs") or 0) for p in pages) / max(1, len(pages))),
     }
