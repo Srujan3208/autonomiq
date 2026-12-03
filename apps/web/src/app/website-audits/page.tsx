@@ -683,9 +683,7 @@ export default function WebsiteAuditsPage() {
                     <iframe key={String(previewReloadKey) + ":" + safePreviewUrl} src={safePreviewUrl || "about:blank"}
                       title={"Live manual website preview — " + previewDevice.label}
                       className="audit-live-preview-frame"
-                      sandbox={previewSharesOrigin
-                        ? "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
-                        : "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation allow-storage-access-by-user-activation"}
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation allow-storage-access-by-user-activation"
                       referrerPolicy="strict-origin-when-cross-origin"
                       allow="fullscreen"
                       onLoad={() => setPreviewFrameError(false)} onError={() => setPreviewFrameError(true)}/>
@@ -698,7 +696,7 @@ export default function WebsiteAuditsPage() {
                 <span>Live preview: {previewDevice.maker} {previewDevice.label} · {previewDevice.width} × {previewDevice.height}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a live, interactive website—not a screenshot. The selected width and height are the actual CSS viewport. Cross-origin previews now support normal site origin behavior, forms, popups and user-initiated login redirects. Browser privacy settings may still block third-party cookies; sign in through <b>Open in new tab</b> when a session does not persist. If a site refuses embedding through its own X-Frame-Options or CSP policy, AUTONOMIQ cannot override that security rule. {previewSharesOrigin ? "This target shares AUTONOMIQ’s origin, so the preview remains sandboxed; use Open in new tab for full sign-in/session behavior." : ""} Never paste client passwords into AI prompts or audit notes.</p>
+              <p className="audit-preview-note">This is a live, interactive website—not a screenshot. The selected width and height are the actual CSS viewport. Cross-origin previews now support normal site origin behavior, forms, popups and user-initiated login redirects. Browser privacy settings may still block third-party cookies; sign in through <b>Open in new tab</b> when a session does not persist. If a site refuses embedding through its own X-Frame-Options or CSP policy, AUTONOMIQ cannot override that security rule. For best authentication compatibility, same-origin previews retain their normal storage/session context; cross-origin targets may still be subject to third-party-cookie restrictions. Never paste client passwords into AI prompts or audit notes.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
