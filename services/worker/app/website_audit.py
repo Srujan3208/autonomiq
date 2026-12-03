@@ -436,6 +436,8 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     page_errors: list[str] = []
     failed_requests: list[str] = []
     http_errors: list[dict] = []
+    mobile: dict = {"skipped": True}
+    viewport_results: list[dict] = []
     seen: set[str] = set()
     queue = [target]
     origin = (urlparse(target).scheme, urlparse(target).hostname, urlparse(target).port)
@@ -508,6 +510,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         try:
             if not mobile_enabled:
                 viewport_results = [{"skipped": True}]
+                mobile = {"skipped": True}
             else:
                 if on_progress:
                     on_progress(82, "checking_responsive")
