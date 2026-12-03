@@ -51,13 +51,14 @@ export async function POST(request: Request) {
   const validViewport = Number.isInteger(width) && Number.isInteger(height) && width >= 320 && width <= 2560 && height >= 568 && height <= 1800;
   const viewport = validViewport ? { width, height } : { width: 402, height: 874 };
   const rawProfiles = Array.isArray(body?.options?.viewportProfiles) ? body.options.viewportProfiles.slice(0, 40) : [];
-  const viewportProfiles = rawProfiles.flatMap((profile: any) => {
-    const w = Number(profile?.width), h = Number(profile?.height);
+  const viewportProfiles = rawProfiles.flatMap((profile: unknown) => {
+    const candidate = profile && typeof profile === "object" ? profile as Record<string, unknown> : {};
+    const w = Number(candidate.width), h = Number(candidate.height);
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 320 || w > 2560 || h < 568 || h > 1800) return [];
     return [{
-      device: String(profile?.device || "Custom device").slice(0, 60),
-      maker: String(profile?.maker || "Generic").slice(0, 30),
-      group: String(profile?.group || "Other").slice(0, 30),
+      device: String(candidate.device || "Custom device").slice(0, 60),
+      maker: String(candidate.maker || "Generic").slice(0, 30),
+      group: String(candidate.group || "Other").slice(0, 30),
       width: w, height: h
     }];
   });
