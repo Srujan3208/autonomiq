@@ -19,7 +19,7 @@ export default function LoginPage() {
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError("");
-  try{const supabase=createClient();const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;await finishLogin();}
+  try{const supabase=createClient();const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;const {error:auditError}=await supabase.functions.invoke("session-audit",{body:{source:"password"}});if(auditError)console.warn("Session audit unavailable:",auditError.message);await finishLogin();}
   catch(e){setError(e instanceof Error?e.message:"Unable to sign in. Please try again.");}
   finally{setBusy(false);}
  }
