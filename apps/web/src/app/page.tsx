@@ -130,8 +130,14 @@ export default function Home() {
   useEffect(()=>{
     if(activeView==="AI Agents") fetch("/api/agents").then(r=>r.ok?r.json():null).then(d=>setAgents(d?.agents||[])).catch(()=>{});
     if(activeView==="Integrations"||activeView==="Credentials") fetch("/api/integrations").then(r=>r.ok?r.json():null).then(d=>setIntegrationRecords(d?.integrations||[])).catch(()=>{});
-    if(activeTab==="Runs") fetch("/api/runs").then(r=>r.ok?r.json():null).then(d=>setRuns(d?.runs||[])).catch(()=>{});
+    let runPoll: number | undefined;
+    if(activeTab==="Runs"){
+      const refreshRuns=()=>fetch("/api/runs").then(r=>r.ok?r.json():null).then(d=>setRuns(d?.runs||[])).catch(()=>{});
+      refreshRuns();
+      runPoll=window.setInterval(refreshRuns,2000);
+    }
     if(activeTab==="Versions"&&workflowId) fetch("/api/workflows/"+workflowId+"/versions").then(r=>r.ok?r.json():null).then(d=>setVersions(d?.versions||[])).catch(()=>{});
+    return ()=>{if(runPoll)window.clearInterval(runPoll);};
   },[activeTab,workflowId]);
 
   const saveWorkflow=async():Promise<string|null>=>{
@@ -162,7 +168,7 @@ export default function Home() {
     const next:FlowNode={id,type:"workflow",position:{x:250+Math.round(Math.random()*60),y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,icon:item.icon,accent:item.accent}};
     setNodes(current=>[...current,next]);setShowPalette(false);setSelectedNode(next);flash(item.label+" added");
   };
-  const runWorkflow = async () => { let id=workflowId; if(!id) id=await saveWorkflow(); else await saveWorkflow(); if(!id)return; setRunning(true); try { const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
+  const runWorkflow = async () => { let id=workflowId; if(!id) id=await saveWorkflow(); else await saveWorkflow(); if(!id)return; setRunning(true); try { const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:workflowName==="Client Demo — Parallel Lead Automation"?{customer:"Acme Industries",email:"ops@acme.example",request:"Enterprise automation demo"}:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
   const filteredPalette = useMemo(()=>palette.filter(x=>x.label.toLowerCase().includes(search.toLowerCase())),[search]);
   const createWorkflow = async () => {if(!newWorkflowName.trim())return;setWorkflowName(newWorkflowName.trim());setNodes([]);setEdges([]);setWorkflowId(null);setSelectedNode(null);setActiveView("Workflows");setActiveTab("Editor");setShowNewWorkflow(false);setNewWorkflowName("");flash("New workflow draft · save to persist");};
   const pageTitle = activeView==="Workflows"?"Workflows":activeView;
