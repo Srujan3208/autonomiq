@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink } from "lucide-react";
+import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
 import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
@@ -30,11 +30,23 @@ const devicePresets: DevicePreset[] = [
   { id:"vivo-x200",label:"Vivo X200",maker:"Vivo",group:"Phones",width:393,height:873 },
   { id:"oppo-find-x8",label:"OPPO Find X8",maker:"OPPO",group:"Phones",width:393,height:873 },
   { id:"motorola-edge-50",label:"Motorola Edge 50",maker:"Motorola",group:"Phones",width:393,height:852 },
+  { id:"realme-gt-7-pro",label:"realme GT 7 Pro",maker:"realme",group:"Phones",width:393,height:873 },
+  { id:"nothing-phone-3",label:"Nothing Phone (3)",maker:"Nothing",group:"Phones",width:412,height:915 },
+  { id:"honor-magic-7-pro",label:"HONOR Magic7 Pro",maker:"HONOR",group:"Phones",width:440,height:960 },
+  { id:"huawei-pura-70",label:"Huawei Pura 70",maker:"Huawei",group:"Phones",width:400,height:888 },
+  { id:"asus-zenfone-11",label:"ASUS Zenfone 11 Ultra",maker:"ASUS",group:"Phones",width:412,height:915 },
+  { id:"redmi-note-14-pro",label:"Redmi Note 14 Pro",maker:"Redmi",group:"Phones",width:393,height:873 },
+  { id:"poco-f7-ultra",label:"POCO F7 Ultra",maker:"POCO",group:"Phones",width:393,height:873 },
+  { id:"sony-xperia-1",label:"Sony Xperia 1 VI",maker:"Sony",group:"Phones",width:402,height:874 },
+  { id:"nokia-x30",label:"Nokia X30",maker:"Nokia",group:"Phones",width:393,height:873 },
   { id:"ipad-pro-11",label:"iPad Pro 11-inch",maker:"Apple",group:"Tablets",width:834,height:1194 },
   { id:"ipad-air-11",label:"iPad Air 11-inch",maker:"Apple",group:"Tablets",width:820,height:1180 },
   { id:"galaxy-tab-s10",label:"Galaxy Tab S10",maker:"Samsung",group:"Tablets",width:800,height:1280 },
   { id:"lenovo-tab-p12",label:"Lenovo Tab P12",maker:"Lenovo",group:"Tablets",width:800,height:1280 },
   { id:"surface-pro-11",label:"Surface Pro 11",maker:"Microsoft",group:"Tablets",width:912,height:1368 },
+  { id:"xiaomi-pad-7",label:"Xiaomi Pad 7",maker:"Xiaomi",group:"Tablets",width:800,height:1280 },
+  { id:"huawei-matepad-11",label:"Huawei MatePad 11",maker:"Huawei",group:"Tablets",width:800,height:1280 },
+  { id:"oneplus-pad-2",label:"OnePlus Pad 2",maker:"OnePlus",group:"Tablets",width:900,height:1440 },
   { id:"laptop-1366",label:"Laptop HD",maker:"Generic",group:"Laptops & desktops",width:1366,height:768 },
   { id:"laptop-1440",label:"Laptop QHD",maker:"Generic",group:"Laptops & desktops",width:1440,height:900 },
   { id:"desktop-1920",label:"Desktop Full HD",maker:"Generic",group:"Laptops & desktops",width:1920,height:1080 },
@@ -88,6 +100,9 @@ export default function WebsiteAuditsPage() {
   const [previewUrl, setPreviewUrl] = useState("");
   const [selectedDevice, setSelectedDevice] = useState("iphone-16-pro");
   const [previewScale, setPreviewScale] = useState(1);
+  const [previewFullscreen, setPreviewFullscreen] = useState(false);
+  const [previewReloadKey, setPreviewReloadKey] = useState(0);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const previewStageRef = useRef<HTMLDivElement>(null);
   const currentDevice = devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const active = jobs.find(job => job.id === activeId) || null;
@@ -98,13 +113,20 @@ export default function WebsiteAuditsPage() {
     const updateScale = () => {
       const availableWidth = Math.max(220, stage.clientWidth - 28);
       const frame = frameMetrics(device);
-      setPreviewScale(Math.min(1, availableWidth / frame.width, 650 / frame.height));
+      const availableHeight = previewFullscreen ? Math.max(320, window.innerHeight - 40) : 650;
+      setPreviewScale(Math.min(1, availableWidth / frame.width, availableHeight / frame.height));
     };
     updateScale();
     const observer = new ResizeObserver(updateScale);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [selectedDevice]);
+  }, [selectedDevice, previewFullscreen]);
+
+  useEffect(() => {
+    const syncFullscreen = () => setPreviewFullscreen(document.fullscreenElement === previewStageRef.current);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
 
   const result = active?.result;
   const isFullBrowserAudit = result?.engine === "playwright-chromium-v2";
@@ -162,6 +184,39 @@ export default function WebsiteAuditsPage() {
     }, 2200);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [activeId, jobs]);
+
+  async function togglePreviewFullscreen() {
+    const stage = previewStageRef.current;
+    if (!stage) return;
+    try {
+      if (document.fullscreenElement === stage) await document.exitFullscreen();
+      else if (stage.requestFullscreen) await stage.requestFullscreen();
+      else setError("Full-screen preview is not supported by this browser.");
+    } catch {
+      setError("Could not enter full-screen preview. Try opening the website in a new tab.");
+    }
+  }
+
+  async function deleteAudit(job: AuditJob) {
+    if (!window.confirm("Delete this audit history, its PDF report and screenshots? This cannot be undone.")) return;
+    setDeletingId(job.id);
+    setError("");
+    try {
+      const response = await fetch("/api/website-audits?id=" + encodeURIComponent(job.id), { method: "DELETE" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not delete this audit.");
+      const remaining = jobs.filter(item => item.id !== job.id);
+      setJobs(remaining);
+      if (activeId === job.id) {
+        setActiveId(remaining[0]?.id ?? null);
+        setPreviewUrl(remaining[0]?.target_url ?? "");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete this audit.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function startAudit(event: React.FormEvent) {
     event.preventDefault();
@@ -244,7 +299,7 @@ export default function WebsiteAuditsPage() {
             <h1>Know what breaks<br/>before your users do.</h1>
             <p>Run a real Chromium audit across every discoverable same-origin page. AUTONOMIQ records navigation and rendering timings, JavaScript and network errors, responsive layouts, accessible controls, and safe interactive behavior—with screenshots and a detailed report.</p>
           </div>
-          <div className="audit-hero-stat"><strong>Full-site crawl</strong><span>All discoverable pages · 21 device profiles · browser-level checks</span></div>
+          <div className="audit-hero-stat"><strong>Full-site crawl</strong><span>All discoverable pages · {devicePresets.length} device profiles · browser-level checks</span></div>
         </section>
 
         <section className="audit-preview-card">
@@ -252,7 +307,7 @@ export default function WebsiteAuditsPage() {
             <div>
               <div className="audit-kicker">Live device preview</div>
               <h2>Preview on realistic phone, tablet and desktop frames.</h2>
-              <p>Switch between 21 device profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, Lenovo and Microsoft.</p>
+              <p>Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
             </div>
             <div className="audit-preview-controls">
               <label htmlFor="audit-device">Device profile</label>
@@ -266,6 +321,10 @@ export default function WebsiteAuditsPage() {
                 ))}
               </select>
               <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
+              {previewUrl && <div className="audit-preview-actions">
+                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
+                <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
+              </div>}
             </div>
           </div>
           {previewUrl ? (
@@ -275,7 +334,7 @@ export default function WebsiteAuditsPage() {
                   {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
                   {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
                   <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
-                    <iframe title={"Live preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
+                    <iframe key={previewReloadKey} title={"Live interactive preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
                   </div>
                   {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
                 </div>
@@ -284,7 +343,7 @@ export default function WebsiteAuditsPage() {
                 <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">The frame preserves the selected device&apos;s CSS viewport dimensions. Websites that block iframe embedding can still be tested by the automated browser runner; open the target in a new tab for manual interaction.</p>
+              <p className="audit-preview-note">This is an interactive viewport preview when the target permits embedding. Full-screen mode expands the preview. If the website blocks embedding, use Open in new tab; browser automation remains separate from this manual session.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
@@ -303,7 +362,7 @@ export default function WebsiteAuditsPage() {
               <span className="audit-runner-indicator"/>
               <div>
                 <strong>{!runnerChecked ? "Checking browser runner…" : runnerStatus.is_online ? "Secure Chromium runner online" : "Secure Chromium runner offline"}</strong>
-                <small>{!runnerChecked ? "Checking the worker heartbeat in Supabase." : runnerStatus.is_online ? "The Playwright worker is connected to the Supabase audit queue." : "To enable automatic browser runs, merge runner setup PR #8 and add the SUPABASE_SERVICE_ROLE_KEY GitHub Actions secret. Never put this key in frontend variables."}</small>
+                <small>{!runnerChecked ? "Checking the worker heartbeat in Supabase." : runnerStatus.is_online ? "The Playwright worker is connected to the Supabase audit queue." : "The GitHub Actions runner checks the secure Supabase queue on its schedule. Jobs remain queued until a runner claims them; you can also start a run from GitHub Actions. Never put the service key in frontend variables."}</small>
               </div>
               {runnerChecked && !runnerStatus.is_online ? <div className="audit-runner-links"><a href="https://github.com/Srujan3208/autonomiq/pull/8" target="_blank" rel="noreferrer">Enable schedule</a><a href="https://github.com/Srujan3208/autonomiq/settings/secrets/actions" target="_blank" rel="noreferrer">Add secret</a></div> : null}
             </div>
@@ -429,10 +488,15 @@ export default function WebsiteAuditsPage() {
             <div className="audit-history">
               {loading ? <div className="audit-empty"><Loader2 size={17}/> Loading audit history…</div> :
                 jobs.length ? jobs.map(job => (
-                  <button key={job.id} className={"audit-history-item " + (job.id === activeId ? "active" : "")} onClick={() => setActiveId(job.id)}>
-                    <strong>{shortUrl(job.target_url)}</strong>
-                    <small>{formatDate(job.created_at)} · <span className="audit-status"><i className={"audit-dot " + job.status}/>{job.status}</span>{job.result ? " · Score " + job.result.score : ""}</small>
-                  </button>
+                  <div key={job.id} className="audit-history-row">
+                    <button className={"audit-history-item " + (job.id === activeId ? "active" : "")} onClick={() => { setActiveId(job.id); setPreviewUrl(job.target_url); }}>
+                      <strong>{shortUrl(job.target_url)}</strong>
+                      <small>{formatDate(job.created_at)} · <span className="audit-status"><i className={"audit-dot " + job.status}/>{job.status}</span>{job.result ? " · Score " + job.result.score : ""}</small>
+                    </button>
+                    <button type="button" className="audit-history-delete" disabled={deletingId === job.id} onClick={() => void deleteAudit(job)} aria-label={"Delete audit for " + shortUrl(job.target_url)} title="Delete audit history">
+                      {deletingId === job.id ? <Loader2 size={14} className="audit-spin"/> : <Trash2 size={14}/>}
+                    </button>
+                  </div>
                 )) : <div className="audit-empty">No audits yet. Enter a URL to run your first test.</div>}
             </div>
             <div style={{marginTop:24}}>
