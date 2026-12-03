@@ -250,7 +250,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
             "httpStatus": response_status, "headers": response_headers, "metrics": metrics,
             "forms": info.get("forms", 0), "buttons": info.get("buttons", 0),
             "guide": info.get("guide", {}), "links": info.get("links", []),
-            "rendered": True, "testable": not bool(response_status and response_status >= 400),
+            "rendered": True, "testable": not bool((response_status and response_status >= 400) or navigation_error),
             "navigationError": navigation_error}
 
 
