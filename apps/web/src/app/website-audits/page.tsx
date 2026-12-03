@@ -419,7 +419,7 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-action-feed">
                     <div className="audit-feed-title"><Activity size={14}/> Live browser activity</div>
                     {timeline.slice(-24).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
-                    {isRunning && <div className="audit-worker-wait">The browser runner records each page, safe interaction, timing and screenshot in your Supabase audit record.</div>}
+                    {isRunning && <div className="audit-worker-wait">The browser runner clicks non-destructive controls at mobile, tablet and desktop sizes, tests all selected device viewports, and records timings and screenshots in your Supabase audit record.</div>}
                   </div>
                 </div>
               </div>
@@ -500,7 +500,7 @@ export default function WebsiteAuditsPage() {
                       </div>
                       <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
                       {page.responsiveChecks?.length ? <div className="audit-page-responsive">{page.responsiveChecks.map((check,index)=><span key={index}><b>{check.device} {check.width}px</b><small>{check.error ? "Check failed" : check.metrics?.horizontalOverflow ? "Overflow" : "Fits"} · {check.metrics?.loadMs ?? "—"} ms load</small></span>)}</div> : null}
-                      {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
+                      {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms · {item.viewport || "default viewport"} {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
                     </> : <small>Legacy HTTP response time {page.metrics.responseMs ?? "—"} ms · HTML size {page.metrics.htmlBytes ?? "—"} bytes</small>}
                   </article>
                 ))}
