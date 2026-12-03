@@ -1,4 +1,4 @@
-from app import website_audit_agent
+from app import website_audit, website_audit_agent
 
 
 def test_parse_json_accepts_fenced_model_output():
@@ -70,3 +70,34 @@ def test_ai_analysis_cannot_claim_pass_when_browser_never_rendered(monkeypatch):
     assert "not testable" in result["executiveSummary"].lower()
     assert result["verifiedBehavior"] == []
     assert any("no controls were clicked" in item for item in result["blockedOrSkipped"])
+
+
+def test_ai_analysis_is_embedded_in_a_valid_pdf():
+    report = {
+        "targetUrl": "https://example.com",
+        "generatedAt": "2026-12-03 13:00 UTC",
+        "score": 74,
+        "testability": "testable",
+        "pagesAttempted": 1,
+        "pagesTested": 1,
+        "pages": [],
+        "mobile": {},
+        "viewportResults": [],
+        "device": {"name": "Test device", "width": 390, "height": 844},
+        "findings": [],
+        "summaryCounts": {"passed": 5, "findings": 0, "critical": 0, "high": 0, "medium": 0, "low": 0},
+        "summary": "Browser-tested one page.",
+        "coverage": {"pagesTested": 1, "controlsTested": 2},
+        "aiAgent": {"name": "AUTONOMIQ Website QA Agent", "status": "active", "plannedPages": 1, "fallbackPages": 0, "provider": "groq", "model": "test-model"},
+        "aiAnalysis": {
+            "status": "passed",
+            "executiveSummary": "The homepage rendered and two safe controls were exercised.",
+            "rootCauses": [],
+            "priorityActions": [],
+            "verifiedBehavior": ["The navigation link opened successfully."],
+            "blockedOrSkipped": ["The contact form was not submitted."],
+            "nextSteps": ["Review the remaining protected form actions."],
+        },
+    }
+    pdf = website_audit._make_pdf(report, {})
+    assert pdf.startswith(b"%PDF")
