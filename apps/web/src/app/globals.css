@@ -1570,3 +1570,5 @@ body{
   .execution-meta,.execution-actions{width:100%;justify-content:space-between}
   .agent-card-actions > button:first-child{min-height:38px;font-size:11px}
 }
+
+.auth-brand img{display:block;width:30px;height:30px;object-fit:contain;filter:drop-shadow(0 0 8px rgba(53,254,228,.26)) drop-shadow(0 0 14px rgba(40,59,255,.22))}
