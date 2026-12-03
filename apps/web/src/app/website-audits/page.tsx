@@ -128,6 +128,7 @@ export default function WebsiteAuditsPage() {
   const [previewReloadKey, setPreviewReloadKey] = useState(0);
   const [previewLandscape, setPreviewLandscape] = useState(false);
   const [previewFrameError, setPreviewFrameError] = useState(false);
+  const [previewSameOrigin, setPreviewSameOrigin] = useState(false);
   const [customWidth, setCustomWidth] = useState(390);
   const [customHeight, setCustomHeight] = useState(844);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -138,6 +139,13 @@ export default function WebsiteAuditsPage() {
     : devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const previewDevice: DevicePreset = previewLandscape ? { ...currentDevice, width: currentDevice.height, height: currentDevice.width } : currentDevice;
   const active = jobs.find(job => job.id === activeId) || null;
+  useEffect(() => {
+    try {
+      setPreviewSameOrigin(Boolean(previewUrl) && new URL(previewUrl).origin === window.location.origin);
+    } catch {
+      setPreviewSameOrigin(false);
+    }
+  }, [previewUrl]);
   useEffect(() => {
     const stage = previewStageRef.current;
     if (!stage) return;
@@ -652,6 +660,9 @@ export default function WebsiteAuditsPage() {
           {previewUrl ? (
             <>
               <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(previewDevice).height * previewScale) + 44}}>
+                <button type="button" className="audit-preview-fullscreen-toggle" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else if (previewStageRef.current?.requestFullscreen) void previewStageRef.current.requestFullscreen(); }} aria-label={previewFullscreen ? "Exit full screen preview" : "Enter full screen preview"} title={previewFullscreen ? "Exit full screen" : "Full screen"}>
+                  {previewFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+                </button>
                 <div className={"audit-device-frame audit-device-" + frameMetrics(previewDevice).kind + (previewDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(previewDevice).width, height: frameMetrics(previewDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
                   {frameMetrics(previewDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
                   {frameMetrics(previewDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
@@ -659,7 +670,7 @@ export default function WebsiteAuditsPage() {
                     <iframe key={String(previewReloadKey) + ":" + previewUrl} src={previewUrl}
                       title={"Live manual website preview — " + previewDevice.label}
                       className="audit-live-preview-frame"
-                      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+                      sandbox={previewSameOrigin ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals" : "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"}
                       referrerPolicy="strict-origin-when-cross-origin"
                       allow="clipboard-read; clipboard-write; fullscreen"
                       onLoad={() => setPreviewFrameError(false)} onError={() => setPreviewFrameError(true)}/>
