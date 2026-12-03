@@ -711,6 +711,8 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         agent_label = f"{agent.get('name', 'AUTONOMIQ Website QA Agent')} · status: {agent.get('status', 'fallback')} · AI-planned pages: {agent.get('plannedPages', 0)}"
         if agent.get("provider") or agent.get("model"):
             agent_label += f" · model: {agent.get('provider', 'auto')} / {agent.get('model', 'auto')}"
+        if analysis.get("status"):
+            agent_label += f" · assessment: {analysis.get('status')}" 
         story.append(Paragraph(html.escape(agent_label), styles["AuditSmall"]))
     if analysis:
         story.append(Paragraph("<b>Executive explanation</b>", styles["AuditSmall"]))
