@@ -1121,6 +1121,11 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                  "The crawl stopped before the discovered same-origin URL queue was empty.",
                  f"{len(queue)} URL(s) remained in the queue after {len(pages)} attempted page(s).",
                  "Run the audit again or inspect the remaining URL queue and site crawl behavior.")
+    # Recount after adding crawl-coverage findings so the score and severity totals stay consistent.
+    counts = defaultdict(int)
+    for finding in findings:
+        counts[finding["severity"]] += 1
+    score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items()))) if pages_tested else None
     passed = max(0, pages_tested * 5 + controls_tested + sum(1 for x in viewport_results if x.get("metrics")) - len(findings))
     summary = (
         f"Browser could not complete a testable session. {len(pages)} page(s) attempted, 0 successfully verified, "
