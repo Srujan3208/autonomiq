@@ -171,7 +171,7 @@ export default function WebsiteAuditsPage() {
     const updateScale = () => {
       const availableWidth = Math.max(220, stage.clientWidth - 28);
       const frame = frameMetrics(device);
-      const availableHeight = previewFullscreen ? Math.max(320, window.innerHeight - 40) : 650;
+      const availableHeight = previewFullscreen ? Math.max(320, window.innerHeight - 40) : 760;
       setPreviewScale(Math.min(1, availableWidth / frame.width, availableHeight / frame.height));
     };
     updateScale();
