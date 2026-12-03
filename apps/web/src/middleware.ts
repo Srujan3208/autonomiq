@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/auth"];
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/auth", "/features"];
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"));
@@ -61,10 +61,13 @@ export async function middleware(request: NextRequest) {
 
   const authenticated = !error && Boolean(data?.claims?.sub);
 
+  if (!isPublic && !isApi) response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+
   if (!authenticated && !isPublic && !isApi) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     const redirect = NextResponse.redirect(loginUrl);
+    redirect.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
     return redirect;
   }
