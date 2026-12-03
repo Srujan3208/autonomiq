@@ -103,7 +103,7 @@ function analyse(url: string, status: number, headers: Headers, html: string, el
   const unlabeled = forms.reduce((n, m) => n + [...m[0].matchAll(/<(input|select|textarea)\b([^>]*)>/gi)].filter(x => !/\baria-label\s*=|\bid\s*=/.test(x[2]) && !/\btype\s*=\s*["']hidden/i.test(x[2])).length, 0);
   if (unlabeled) add("Form controls may lack accessible labels", "medium", "Accessibility", unlabeled + " form control(s) lack an explicit id or aria-label.", "Associate every input with a label or aria-label; verify with a screen reader.");
   const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)];
-  const unnamed = buttons.filter(m => !m[1].match(/aria-label\s*=/i) && !m[2].replace(/<[^>]+>/g,"").trim()).length;
+  const unnamed = buttons.filter(m => !m[1].match(/aria-label\s*=/i) && !plainText(m[2])).length;
   if (unnamed) add("Buttons may have no accessible name", "medium", "Accessibility", unnamed + " button(s) have no text or aria-label.", "Give each button a clear accessible name.");
   const security = ["content-security-policy","strict-transport-security","x-content-type-options","referrer-policy","x-frame-options"];
   const lower = new Set([...headers.keys()].map(x=>x.toLowerCase()));
