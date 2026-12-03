@@ -154,6 +154,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
         # Retry once using the committed-document milestone before classifying a network failure.
         try:
             response = page.goto(url, wait_until="commit", timeout=12000)
+            navigation_completed = True
             response_status = response.status if response else response_status
             response_headers = dict(response.headers) if response else response_headers
             page.wait_for_load_state("domcontentloaded", timeout=7000)
@@ -527,8 +528,13 @@ def _exercise_controls(
             except Exception:
                 pass
             if page.url != page_url:
-                page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-                page.wait_for_timeout(120)
+                try:
+                    page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(120)
+                except Exception as restore_exc:
+                    if on_progress:
+                        on_progress(74, "testing_functionality",
+                                    f"Clicked '{label}', but the browser could not return to the original page: {str(restore_exc)[:120]}")
         except Exception as exc:
             details.append({"label": label, "status": "failed", "reason": str(exc)[:180]})
             if on_progress:
