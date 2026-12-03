@@ -21,6 +21,7 @@ def local_site():
                   <button type='button' aria-expanded='false' aria-controls='menu' onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') === 'true' ? 'false' : 'true')">Open menu</button>
                   <div id='menu' hidden>Menu content</div>
                   <button type='button' role='tab' aria-selected='false' onclick="this.setAttribute('aria-selected','true')">Overview</button>
+                  <input type='button' value='Open settings'>
                   <button type='button'>Delete account</button>
                   <form method='post' action='/submit'><input required name='email' type='email'><button type='submit'>Submit</button></form>
                 </body></html>""",
@@ -100,7 +101,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert report["pagesTested"] == 3
     assert report["coverage"]["crawlComplete"] is True
     assert report["coverage"]["sitemapPagesDiscovered"] == 3
-    assert report["coverage"]["controlsTested"] >= 2
+    assert report["coverage"]["controlsTested"] >= 3
     assert report["coverage"]["controlsSkipped"] >= 2
     assert report["coverage"]["formsChecked"] == 1
     assert report["coverage"]["viewportProfilesTested"] == 3
