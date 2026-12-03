@@ -7,8 +7,9 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const hookSecretId = "ec6837eb-19dc-4878-bba2-9a67c38f2b77";
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const allowedOrigin = Deno.env.get("APP_ORIGIN") ?? "https://autonomiq-nu.vercel.app";
+const allowedOrigins = new Set([allowedOrigin, "https://autonomiq-git-feature-autonomi-6a3602-srujan3208-2877s-projects.vercel.app"]);
 const corsHeaders = (origin: string | null) => ({
-  "Access-Control-Allow-Origin": allowedOrigin ? (origin === allowedOrigin ? allowedOrigin : "null") : "*",
+  "Access-Control-Allow-Origin": origin && allowedOrigins.has(origin) ? origin : "null",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
@@ -89,7 +90,7 @@ Deno.serve(async (req) => {
   const origin = req.headers.get("Origin");
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(origin) });
   if (req.method !== "POST") return reply({ ok: false, code: "METHOD_NOT_ALLOWED", error: "This request method isn’t supported." }, 405, origin);
-  if (allowedOrigin && origin !== allowedOrigin) return reply({ ok: false, code: "ORIGIN_NOT_ALLOWED", error: "This request couldn’t be completed from this website." }, 403, origin);
+  if (!origin || !allowedOrigins.has(origin)) return reply({ ok: false, code: "ORIGIN_NOT_ALLOWED", error: "This request couldn’t be completed from this website." }, 403, origin);
 
   const raw = await req.text();
   if (raw.length > 12_000) return reply({ error: "Request too large" }, 413, origin);
