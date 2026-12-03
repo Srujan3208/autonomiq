@@ -6,6 +6,7 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const allowedOrigins = new Set([
   "https://autonomiq-nu.vercel.app",
+  "https://autonomiq-git-feature-autonomi-6a3602-srujan3208-2877s-projects.vercel.app",
 ]);
 const cors = (origin: string | null) => ({
   "Access-Control-Allow-Origin": origin && allowedOrigins.has(origin) ? origin : "null",
