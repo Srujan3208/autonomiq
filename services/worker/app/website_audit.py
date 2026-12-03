@@ -128,9 +128,11 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     response_status = None
     response_headers = {}
     navigation_error = None
+    navigation_completed = False
     started = time.monotonic()
     try:
         response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+        navigation_completed = True
         response_status = response.status if response else None
         response_headers = dict(response.headers) if response else {}
         page.wait_for_timeout(650)
@@ -139,6 +141,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
         # A slow page can still commit its document. Give it one bounded recovery attempt.
         try:
             response = page.goto(url, wait_until="commit", timeout=12000)
+            navigation_completed = True
             response_status = response.status if response else response_status
             response_headers = dict(response.headers) if response else response_headers
             page.wait_for_load_state("domcontentloaded", timeout=7000)
@@ -196,7 +199,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     except Exception:
         info = {"title": "", "url": url, "links": [], "rendered": False}
 
-    rendered = bool(info.get("rendered"))
+    rendered = bool(info.get("rendered") and navigation_completed)
     if not rendered:
         if not navigation_error:
             navigation_error = "The browser received no visible page content after navigation."
