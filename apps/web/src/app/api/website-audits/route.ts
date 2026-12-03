@@ -1,0 +1,111 @@
+import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
+
+export const dynamic = "force-dynamic";
+
+function validateUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  try {
+    const url = new URL(value.trim());
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return null;
+    if (url.username || url.password || (url.port && !["80", "443"].includes(url.port))) return null;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+        host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid") ||
+        host === "169.254.169.254" || host === "metadata.google.internal") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const rpcClient = supabase as unknown as { rpc: (name: string) => Promise<{ data: unknown; error: unknown }> };
+  const { data: rawRunner } = await rpcClient.rpc("get_website_audit_runner_status");
+  const runner = Array.isArray(rawRunner) ? rawRunner[0] as { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null } : null;
+  const url = new URL(request.url);
+  const id = url.searchParams.get("id");
+  if (id) {
+    const { data, error } = await supabase.from("website_audit_jobs")
+      .select("id,target_url,status,progress,stage,options,result,error,report_path,report_file_name,events,live_screenshot_path,live_page_url,live_action,live_updated_at,created_at,updated_at,started_at,finished_at")
+      .eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
+    if (error) return jsonError("Could not load this website audit.", 500);
+    if (!data) return jsonError("Website audit not found.", 404);
+    let liveScreenshotUrl: string | null = null;
+    if (data.live_screenshot_path) {
+      const { data: signed } = await supabase.storage.from("autonomiq-artifacts")
+        .createSignedUrl(data.live_screenshot_path, 90);
+      liveScreenshotUrl = signed?.signedUrl ?? null;
+    }
+    const job = {
+      ...data,
+      liveScreenshotUrl,
+      liveAction: data.live_action,
+      livePageUrl: data.live_page_url,
+      liveUpdatedAt: data.live_updated_at,
+    };
+    return Response.json({ job, runner }, { headers: { "Cache-Control": "no-store" } });
+  }
+  const { data, error } = await supabase.from("website_audit_jobs")
+    .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,events,created_at,updated_at,finished_at")
+    .eq("workspace_id", workspaceId).eq("user_id", user.id)
+    .order("created_at", { ascending: false }).limit(25);
+  if (error) return jsonError("Could not load website audit history.", 500);
+  return Response.json({ jobs: data ?? [], runner }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const body = await request.json().catch(() => null);
+  const targetUrl = validateUrl(body?.targetUrl);
+  if (!targetUrl) return jsonError("Enter a public website URL using HTTPS or HTTP and a standard port.", 400);
+  const rawViewport = body?.options?.viewport;
+  const width = Number(rawViewport?.width);
+  const height = Number(rawViewport?.height);
+  const validViewport = Number.isInteger(width) && Number.isInteger(height) && width >= 320 && width <= 2560 && height >= 568 && height <= 1800;
+  const viewport = validViewport ? { width, height } : { width: 402, height: 874 };
+  const rawProfiles = Array.isArray(body?.options?.viewportProfiles) ? body.options.viewportProfiles.slice(0, 40) : [];
+  const viewportProfiles = rawProfiles.flatMap((profile: unknown) => {
+    const candidate = profile && typeof profile === "object" ? profile as Record<string, unknown> : {};
+    const w = Number(candidate.width), h = Number(candidate.height);
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 320 || w > 2560 || h < 568 || h > 1800) return [];
+    return [{
+      device: String(candidate.device || "Custom device").slice(0, 60),
+      maker: String(candidate.maker || "Generic").slice(0, 30),
+      group: String(candidate.group || "Other").slice(0, 30),
+      width: w, height: h
+    }];
+  });
+  const options = {
+    maxPages: 0,
+    mobile: body?.options?.mobile !== false,
+    viewport,
+    viewportProfiles,
+    device: "AUTONOMIQ multi-device matrix",
+    interactionMode: "safe"
+  };
+  const { data, error } = await supabase.from("website_audit_jobs").insert({
+    workspace_id: workspaceId,
+    user_id: user.id,
+    target_url: targetUrl,
+    status: "queued",
+    progress: 0,
+    stage: "queued",
+    options,
+  }).select("id,target_url,status,progress,stage,options,created_at").single();
+  if (error || !data) {
+    if (error?.code === "P0001") return jsonError(error.message || "Website audit limit reached. Try again later.", 429);
+    console.error("website audit insert failed", error?.code);
+    return jsonError("Could not queue the website audit. Check workspace access and try again.", 500);
+  }
+  // Keep the durable Supabase queue as the source of truth. A dedicated
+  // Playwright/Chromium runner claims this job; Edge Functions must not mark an
+  // HTTP-only fallback as a completed browser audit.
+  return Response.json({
+    accepted: true,
+    message: "Queued for full Chromium browser testing across all discoverable same-origin pages.",
+    job: data
+  }, { status: 202, headers: { "Cache-Control": "no-store" } });
+}

@@ -50,13 +50,129 @@ def process(client: Client, job: dict[str, Any]) -> dict[str, Any]:
     return artifact
 
 
+
+def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]:
+    from .website_audit import run_website_audit
+    workspace_id = str(uuid.UUID(str(row["workspace_id"])))
+    job_id = str(uuid.UUID(str(row["id"])))
+    try:
+        user_id = str(uuid.UUID(str(row["user_id"])))
+        base = f"{workspace_id}/audits/{user_id}/{job_id}"
+        storage = client.storage.from_("autonomiq-artifacts")
+        live_screenshot_path = row.get("live_screenshot_path")
+
+        def progress(value: int, stage: str, detail: str | None = None,
+                     screenshot: bytes | None = None, page_url: str | None = None) -> None:
+            nonlocal live_screenshot_path
+            stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
+                     'detail': (detail or f'Browser test progress: {value}%')[:500], 'status': 'running'}
+            old_events = row.get('events') if isinstance(row.get('events'), list) else []
+            events = (old_events + [event])[-300:]
+            update_data = {
+                'progress': value, 'stage': stage, 'events': events,
+                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
+                'updated_at': stamp
+            }
+            if screenshot:
+                new_path = f"{base}/live/{time.time_ns()}.jpg"
+                try:
+                    storage.upload(new_path, screenshot, {
+                        "content-type": "image/jpeg", "cache-control": "0", "upsert": "true"
+                    })
+                    previous_path = live_screenshot_path
+                    live_screenshot_path = new_path
+                    update_data.update({
+                        "live_screenshot_path": new_path,
+                        "live_page_url": str(page_url or "")[:1000],
+                        "live_action": (detail or "Live browser preview")[:500],
+                        "live_updated_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                    if previous_path and previous_path != new_path:
+                        try:
+                            storage.remove([previous_path])
+                        except Exception:
+                            log.warning("Could not remove previous live screenshot for audit %s", job_id)
+                except Exception:
+                    log.exception("Could not upload live browser screenshot for audit %s", job_id)
+            client.table('website_audit_jobs').update(update_data).eq('id', job_id).eq('workspace_id', workspace_id).execute()
+            row['events'] = events
+            if live_screenshot_path:
+                row['live_screenshot_path'] = live_screenshot_path
+
+        progress(8, 'launching_browser', 'Starting Chromium and preparing the real website browser session.')
+        report, pdf, screenshots = run_website_audit(
+            row['target_url'], row.get('options') or {}, on_progress=progress
+        )
+        report_path = f"{base}/website-audit-report.pdf"
+        storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "true"})
+        screenshot_paths = {}
+        for name, content in screenshots.items():
+            path = f"{base}/screenshots/{name}"
+            storage.upload(path, content, {"content-type": "image/png", "upsert": "true"})
+            screenshot_paths[name] = path
+        report["screenshots"] = screenshot_paths
+        finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        client.table("website_audit_jobs").update({
+            "status": "completed", "stage": "completed", "progress": 100,
+            "events": (row.get("events") or []) + [{"at": finished, "label": "PDF report generated", "detail": "Screenshots and findings have been saved to private storage.", "status": "done"}],
+            "result": report, "report_path": report_path,
+            "report_file_name": "autonomiq-website-audit.pdf",
+            "finished_at": finished, "updated_at": finished,
+            "lease_expires_at": None, "error": None
+        }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+        return {"status": "completed", "jobId": job_id, "score": report["score"], "pagesTested": report["pagesTested"]}
+    except Exception as exc:
+        finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        attempts = int(row.get("attempt_count") or 1)
+        terminal = isinstance(exc, ValueError) or attempts >= int(row.get("max_attempts") or 2)
+        client.table("website_audit_jobs").update({
+            "status": "failed" if terminal else "queued",
+            "stage": "failed" if terminal else "retry_wait",
+            "progress": 100 if terminal else 0,
+            "error": {"code": "WEBSITE_AUDIT_FAILED", "message": str(exc)[:700]},
+            "events": (row.get("events") or []) + [{"at": finished, "label": "Browser test error", "detail": str(exc)[:240], "status": "failed"}],
+            "finished_at": finished if terminal else None,
+            "next_attempt_at": None if terminal else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * attempts)),
+            "lease_expires_at": None, "updated_at": finished
+        }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+        raise
+
+
+def claim_website_audit(client: Client) -> dict[str, Any] | None:
+    response = client.rpc("claim_website_audit_job").execute()
+    rows = response.data or []
+    return rows[0] if rows else None
+
+
 def main() -> None:
     supabase = create_client(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"))
-    broker = redis.Redis.from_url(required("RENDER_REDIS_URL"), decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
-    broker.ping()
-    log.info("ready queue=%s", QUEUE)
+    redis_url = os.getenv("RENDER_REDIS_URL", "").strip()
+    broker = None
+    if redis_url:
+        broker = redis.Redis.from_url(redis_url, decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
+        broker.ping()
+        log.info("Redis document queue enabled: %s", QUEUE)
+    else:
+        log.warning("RENDER_REDIS_URL is not configured; document queue is disabled, Supabase website-audit queue remains enabled")
+    log.info("ready Supabase website-audit queue")
     while not STOP:
         try:
+            try:
+                audit_job = claim_website_audit(supabase)
+            except Exception:
+                log.exception("could not claim website audit job")
+                audit_job = None
+            if audit_job:
+                try:
+                    result = process_website_audit(supabase, audit_job)
+                    log.info("completed website audit job_id=%s result=%s", audit_job.get("id"), result)
+                except Exception:
+                    log.exception("website audit job failed or was rescheduled")
+                continue
+            if broker is None:
+                time.sleep(2)
+                continue
             message = broker.blpop(QUEUE, timeout=5)
             if not message:
                 continue
@@ -66,25 +182,31 @@ def main() -> None:
                 if len(raw) > 128 * 1024:
                     raise ValueError("Job payload exceeds maximum size")
                 job = json.loads(raw.decode("utf-8"))
-                if not isinstance(job, dict) or job.get("kind") != "document.generate":
+                if not isinstance(job, dict):
+                    raise ValueError("Queue message must be a JSON object")
+                kind = job.get("kind")
+                if kind == "document.generate":
+                    result = process(supabase, job)
+                    run_id = str(job.get("run_id", ""))
+                    if run_id:
+                        broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status":"succeeded","result":result}))
+                    log.info("completed document job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
+                else:
                     raise ValueError("Unsupported queue job type")
-                result = process(supabase, job)
-                run_id = str(job.get("run_id", ""))
-                if run_id:
-                    broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status":"succeeded","result":result}))
-                log.info("completed job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
             except Exception as exc:
-                log.exception("document job failed")
-                job_id, workspace_id = str(job.get("job_id", "")), str(job.get("workspace_id", ""))
-                if job_id and workspace_id:
-                    try:
-                        supabase.table("workflow_jobs").update({"status":"failed","error":{"code":"DOCUMENT_WORKER_FAILED","message":str(exc)[:500]},"finished_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"updated_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}).eq("id",job_id).eq("workspace_id",workspace_id).execute()
-                    except Exception:
-                        log.exception("could not persist failure state")
+                log.exception("worker job failed")
+                if job.get("kind") == "document.generate":
+                    job_id, workspace_id = str(job.get("job_id", "")), str(job.get("workspace_id", ""))
+                    if job_id and workspace_id:
+                        try:
+                            supabase.table("workflow_jobs").update({"status":"failed","error":{"code":"DOCUMENT_WORKER_FAILED","message":str(exc)[:500]},"finished_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"updated_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}).eq("id",job_id).eq("workspace_id",workspace_id).execute()
+                        except Exception:
+                            log.exception("could not persist document failure state")
         except redis.RedisError:
             log.exception("queue unavailable")
             time.sleep(3)
-    broker.close()
+    if broker is not None:
+        broker.close()
     log.info("stopped")
 
 

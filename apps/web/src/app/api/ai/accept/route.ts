@@ -17,8 +17,18 @@ export async function POST(request: Request) {
   if (sessionError || !accessToken) return jsonError("Your session expired. Sign in again.", 401);
 
   const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const apiKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!baseUrl || !apiKey) return jsonError("AUTONOMIQ backend configuration is incomplete.", 503);
+  // Supabase publishable keys are the current client-key format. Keep the legacy
+  // anon variable as a compatibility fallback for existing deployments.
+  const apiKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!baseUrl || !apiKey) {
+    console.error("AI acceptance configuration missing", {
+      supabaseUrlConfigured: Boolean(baseUrl),
+      publishableKeyConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
+      legacyAnonKeyConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+    });
+    return jsonError("AUTONOMIQ backend configuration is incomplete. Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in Vercel.", 503);
+  }
 
   const payload = {
     draftId: body.draftId,

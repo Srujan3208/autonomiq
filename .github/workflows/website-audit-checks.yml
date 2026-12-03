@@ -1,0 +1,47 @@
+name: AUTONOMIQ website audit checks
+
+on:
+  push:
+    branches:
+      - feature/autonomiq-universal-agent
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  browser-worker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install worker dependencies
+        run: pip install -r services/worker/requirements.browser.txt
+      - name: Install Chromium for browser integration tests
+        run: python -m playwright install --with-deps chromium
+      - name: Compile worker modules
+        run: python -m compileall -q services/worker/app
+      - name: Run worker tests
+        working-directory: services/worker
+        run: pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package.json
+      - name: Install web dependencies
+        run: npm install --package-lock=false
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build

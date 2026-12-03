@@ -31,13 +31,6 @@ type StoredMessage = { id: string; role: "user" | "assistant"; content?: { text?
 type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string; subtitle?: string; category?: string } };
 type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string; format?: string; title?: string; fileName?: string } } };
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; missing?: string[]; helpUrl?: string }; 
-function looksLikeSecret(value: string) {
-  return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{25,}|EA[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/.test(value)
-    || /(?:api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s*[:=]\s*[^\s]{12,}/i.test(value);
-}
-function requirementTitle(item: BuilderRequirement) {
-  return item.integration || item.provider || item.type?.replaceAll("_", " ") || "Connection setup";
-}
 function requirementDetail(item: BuilderRequirement) {
   return item.message || item.reason || (item.field ? `Add the ${item.field} value in the secure connection settings.` : "Open Integrations to connect this service and grant the required permissions.");
 }
@@ -46,7 +39,8 @@ const examples = [
   { icon: "☀", title: "Daily WhatsApp greeting", prompt: "Every day at 8 AM, send the message Good morning to my WhatsApp number." , tag: "Scheduled" },
   { icon: "▤", title: "Capture new leads", prompt: "When someone submits my website form, add them to Google Sheets, send a WhatsApp welcome message and notify my sales team.", tag: "Lead management" },
   { icon: "✉", title: "Daily support digest", prompt: "Every weekday at 9 AM, collect new support tickets, classify them with AI and email me a priority summary.", tag: "AI workflow" },
-  { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" }
+  { icon: "⌘", title: "GitHub pull request assistant", prompt: "When a GitHub pull request is opened, run checks, summarize the changes with AI and notify our Slack channel.", tag: "Developer tools" },
+  { icon: "◎", title: "Complete website health audit", prompt: "Test my website completely. Ask me for the URL if it is missing, inspect functionality, errors, loading speed, mobile layout and security indicators, then generate a detailed PDF report.", tag: "Website testing" }
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"] {
@@ -345,6 +339,8 @@ export default function AIBuilderPage() {
     e?.preventDefault();
     const text = prompt.trim();
     if (!text || busy || submitLockRef.current) return;
+    const websiteAuditIntent = /\b(?:test|audit|check|scan|inspect)\b[\s\S]{0,80}\b(?:website|web site|site|web app|web application)\b/i.test(text) || /\b(?:website|web site|site|web app|web application)\b[\s\S]{0,80}\b(?:test|audit|check|scan|inspect)\b/i.test(text);
+    if (websiteAuditIntent) { setPrompt(""); router.push("/website-audits?prompt=" + encodeURIComponent(text)); return; }
     submitLockRef.current = true;
     setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
     setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
