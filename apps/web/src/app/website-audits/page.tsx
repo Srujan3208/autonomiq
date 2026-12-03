@@ -9,8 +9,9 @@ type Finding = { title: string; severity: string; category: string; description:
 type AuditResult = {
   score: number; pagesTested: number; targetUrl: string; summary: string;
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
-  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null> }[];
-  findings: Finding[]; coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number };
+  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; durationMs?: number; reason?: string }[] } }[];
+  findings: Finding[];
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
@@ -48,8 +49,8 @@ const stageLabels: Record<string, string> = {
   launching_browser: "Starting the Supabase audit worker",
   discovering_pages: "Discovering public pages",
   testing_functionality: "Inspecting HTML and metadata",
-  measuring_performance: "Measuring HTTP response time",
-  checking_responsive: "Not included in HTTP-only mode",
+  measuring_performance: "Measuring browser navigation and rendering time",
+  checking_responsive: "Checking mobile, tablet and desktop layouts",
   checking_security: "Reviewing passive security indicators",
   generating_report: "Generating the detailed PDF report",
   completed: "Audit completed",
@@ -62,10 +63,15 @@ function formatDate(value: string) {
 function shortUrl(value: string) {
   try { const u = new URL(value); return u.hostname + u.pathname; } catch { return value; }
 }
+function frameMetrics(device: DevicePreset) {
+  if (device.group === "Phones") return { kind: "phone", width: device.width + 20, height: device.height + 20 };
+  if (device.group === "Tablets") return { kind: "tablet", width: device.width + 28, height: device.height + 28 };
+  if (device.id.startsWith("desktop")) return { kind: "desktop", width: device.width + 32, height: device.height + 78 };
+  return { kind: "laptop", width: device.width + 24, height: device.height + 42 };
+}
 
 export default function WebsiteAuditsPage() {
   const [targetUrl, setTargetUrl] = useState("");
-  const [maxPages, setMaxPages] = useState("8");
   const [jobs, setJobs] = useState<AuditJob[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -83,8 +89,9 @@ export default function WebsiteAuditsPage() {
     if (!stage) return;
     const device = devicePresets.find(item => item.id === selectedDevice) || devicePresets[0];
     const updateScale = () => {
-      const availableWidth = Math.max(240, stage.clientWidth - 28);
-      setPreviewScale(Math.min(1, availableWidth / device.width, 620 / device.height));
+      const availableWidth = Math.max(220, stage.clientWidth - 28);
+      const frame = frameMetrics(device);
+      setPreviewScale(Math.min(1, availableWidth / frame.width, 650 / frame.height));
     };
     updateScale();
     const observer = new ResizeObserver(updateScale);
@@ -144,7 +151,17 @@ export default function WebsiteAuditsPage() {
     try {
       const response = await fetch("/api/website-audits", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetUrl, options: { maxPages: Number(maxPages) } }),
+        body: JSON.stringify({
+          targetUrl,
+          options: {
+            maxPages: 0,
+            mobile: true,
+            viewportProfiles: devicePresets.map(device => ({
+              device: device.label, maker: device.maker, group: device.group,
+              width: device.width, height: device.height
+            }))
+          }
+        }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.job?.id) throw new Error(data.error || "Could not start the website audit.");
@@ -206,17 +223,17 @@ export default function WebsiteAuditsPage() {
           <div>
             <div className="audit-kicker">Automated quality assurance</div>
             <h1>Know what breaks<br/>before your users do.</h1>
-            <p>Give AUTONOMIQ a public website URL to inspect public pages, HTTP responses, metadata, accessibility signals and security headers. Use the live preview below to manually interact with different screen sizes; automated browser clicks and JavaScript testing require a separate browser runner.</p>
+            <p>Run a real Chromium audit across every discoverable same-origin page. AUTONOMIQ records navigation and rendering timings, JavaScript and network errors, responsive layouts, accessible controls, and safe interactive behavior—with screenshots and a detailed report.</p>
           </div>
-          <div className="audit-hero-stat"><strong>12 pages</strong><span>Maximum crawl depth per audit · read-only checks</span></div>
+          <div className="audit-hero-stat"><strong>Full-site crawl</strong><span>All discoverable pages · 21 device profiles · browser-level checks</span></div>
         </section>
 
         <section className="audit-preview-card">
           <div className="audit-preview-heading">
             <div>
-              <div className="audit-kicker">Manual live preview</div>
-              <h2>See your website on real device-sized screens.</h2>
-              <p>Choose a phone brand, tablet or desktop size, then interact with the page directly in the preview.</p>
+              <div className="audit-kicker">Live device preview</div>
+              <h2>Preview on realistic phone, tablet and desktop frames.</h2>
+              <p>Switch between 21 device profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, Lenovo and Microsoft.</p>
             </div>
             <div className="audit-preview-controls">
               <label htmlFor="audit-device">Device profile</label>
@@ -234,17 +251,21 @@ export default function WebsiteAuditsPage() {
           </div>
           {previewUrl ? (
             <>
-              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(currentDevice.height * previewScale) + 52}}>
-                <div className="audit-device-frame" style={{width: currentDevice.width, height: currentDevice.height + 42, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
-                  <div className="audit-device-frame-bar"><span/><span/><span/><strong>{shortUrl(previewUrl)}</strong></div>
-                  <iframe title={"Manual preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups"/>
+              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(currentDevice).height * previewScale) + 44}}>
+                <div className={"audit-device-frame audit-device-" + frameMetrics(currentDevice).kind + (currentDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(currentDevice).width, height: frameMetrics(currentDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
+                  {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
+                  {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
+                  <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
+                    <iframe title={"Live preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
+                  </div>
+                  {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
                 </div>
               </div>
               <div className="audit-preview-foot">
                 <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a real, manually interactive iframe preview. Some websites block embedding and must be opened in a new tab. The automated Supabase audit below still performs HTTP/HTML checks only; it does not automatically click buttons, submit forms or execute browser tests.</p>
+              <p className="audit-preview-note">The frame preserves the selected device's CSS viewport dimensions. Websites that block iframe embedding can still be tested by the automated browser runner; open the target in a new tab for manual interaction.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
@@ -263,11 +284,7 @@ export default function WebsiteAuditsPage() {
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
               <div className="audit-options">
-                <label className="audit-check">Maximum pages
-                  <select className="audit-select" style={{width:86,height:34,padding:"0 8px"}} value={maxPages} onChange={event => setMaxPages(event.target.value)}>
-                    <option value="3">3</option><option value="5">5</option><option value="8">8</option><option value="12">12</option>
-                  </select>
-                </label>
+                <div className="audit-scope-badge"><Globe2 size={14}/> Crawl all discoverable same-origin pages · no fixed page count</div>
               </div>
               <button className="audit-button" type="submit" disabled={starting || !targetUrl.trim()}>
                 {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing audit…" : "Start automated test"}
@@ -286,14 +303,14 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>HTTP/HTML audit completed</strong><span>{result?.pagesTested ?? 0} pages inspected · {result?.summaryCounts?.findings ?? 0} findings recorded</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Supabase is inspecting your site</strong><p>Public HTTP and HTML checks</p><small>Browser rendering and JavaScript checks are not part of this audit mode.</small></>}
+                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>Full browser audit completed</strong><span>{result?.pagesTested ?? 0} pages inspected · {result?.coverage?.controlsTested ?? 0} safe controls tested · {result?.summaryCounts?.findings ?? 0} findings</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
                   <div className="audit-action-feed">
                     <div className="audit-feed-title"><Activity size={14}/> Audit activity timeline</div>
                     {timeline.slice(-8).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
-                    {isRunning && <div className="audit-worker-wait">The Supabase Edge worker processes this job and records its findings here.</div>}
+                    {isRunning && <div className="audit-worker-wait">The browser runner records each page, safe interaction, timing and screenshot in your Supabase audit record.</div>}
                   </div>
                 </div>
               </div>
@@ -305,10 +322,18 @@ export default function WebsiteAuditsPage() {
               <div className="audit-results">
                 <div className="audit-progress-row"><h2>Audit results</h2><span className="audit-status"><i className="audit-dot completed"/>Completed</span></div>
                 <div className="audit-score-row">
-                  <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Heuristic score</span></div>
+                  <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Health score</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
-                  <div className="audit-metric"><strong>{result.score}/100</strong><span>Heuristic score</span></div>
+                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls tested</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
+                </div>
+                <div className="audit-coverage-grid">
+                  <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
+                  <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
+                  <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Protected actions skipped</span></div>
+                  <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
+                  <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
+                  <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
                 </div>
                 <p className="audit-muted">{result.summary}</p>
                 <button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>
@@ -323,15 +348,24 @@ export default function WebsiteAuditsPage() {
                     {finding.recommendation && <small>Suggested correction: {finding.recommendation}</small>}
                   </article>
                 )) : <div className="audit-empty"><CheckCircle2 size={22}/><br/>No issues were detected in the checks that ran.</div>}
-                <h2 style={{marginTop:24}}>Pages and performance</h2>
+                <h2 style={{marginTop:24}}>Page-by-page navigation and rendering timings</h2>
                 {result.pages.map(page => (
-                  <article className="audit-finding" key={page.url}>
+                  <article className="audit-finding audit-page-result" key={page.url}>
                     <div className="audit-finding-top"><strong>{page.title || shortUrl(page.url)}</strong><span className="audit-status">HTTP {page.httpStatus ?? "—"}</span></div>
                     <p>{shortUrl(page.url)}</p>
-                    <small>HTTP response time {page.metrics.responseMs ?? "N/A"} ms · HTML size {page.metrics.htmlBytes ?? "N/A"} bytes</small>
+                    <div className="audit-timing-grid">
+                      <span><b>{page.metrics.ttfbMs ?? "—"} ms</b><small>Server response (TTFB)</small></span>
+                      <span><b>{page.metrics.domContentLoadedMs ?? "—"} ms</b><small>DOM ready</small></span>
+                      <span><b>{page.metrics.fcpMs ?? "—"} ms</b><small>First contentful paint</small></span>
+                      <span><b>{page.metrics.lcpMs ?? "—"} ms</b><small>Largest contentful paint</small></span>
+                      <span><b>{page.metrics.loadMs ?? "—"} ms</b><small>Full page load</small></span>
+                      <span><b>{page.metrics.elapsedMs ?? "—"} ms</b><small>Browser navigation</small></span>
+                    </div>
+                    <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
+                    {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>{item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
                   </article>
                 ))}
-                <div className="audit-footer">*Passed checks are a lightweight coverage estimate, not a formal test count. The score is heuristic, not a security certification. Authenticated flows, payment flows, API contracts and destructive actions are not tested by this read-only audit.</div>
+                <div className="audit-footer">The crawler visits every discovered same-origin page. Safe tabs, accordions, menus and non-destructive controls are clicked. Form validation is inspected without sending messages, placing orders, changing accounts or deleting data. Protected actions are explicitly reported as skipped, not passed.</div>
               </div>
             )}
           </section>
