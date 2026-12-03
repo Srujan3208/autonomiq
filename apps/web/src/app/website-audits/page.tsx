@@ -437,7 +437,7 @@ export default function WebsiteAuditsPage() {
                   <section className="audit-ai-report">
                     <div className="audit-ai-report-head">
                       <div><span className="audit-kicker">Assigned AI agent</span><h2>{result.aiAgent.name || "AUTONOMIQ Website QA Agent"}</h2></div>
-                      <span className={"audit-ai-status " + (result.aiAgent.status === "active" ? "active" : "fallback")}>{result.aiAgent.status || "fallback"}</span>
+                      <div className="audit-ai-status-group"><span className={"audit-ai-status " + (result.aiAgent.status === "active" ? "active" : "fallback")}>Agent {result.aiAgent.status || "fallback"}</span>{result.aiAnalysis?.status ? <span className={"audit-ai-status " + (result.aiAnalysis.status === "passed" ? "active" : "fallback")}>{result.aiAnalysis.status.replaceAll("_"," ")}</span> : null}</div>
                     </div>
                     <p className="audit-ai-model">{result.aiAgent.provider && result.aiAgent.model ? "Model: " + result.aiAgent.provider + " / " + result.aiAgent.model : "Deterministic browser safety checks remain active when an AI provider is unavailable."}</p>
                     {result.aiAnalysis ? (
