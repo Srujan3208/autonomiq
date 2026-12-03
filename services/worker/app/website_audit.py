@@ -28,7 +28,7 @@ RESPONSIVE_BREAKPOINTS = [
     {"device": "Tablet", "width": 820, "height": 1180},
     {"device": "Desktop", "width": 1440, "height": 900},
 ]
-SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view all", "see all", "help", "faq", "settings", "search", "select", "profile", "preview")
+SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view", "view all", "see all", "read more", "learn more", "browse", "explore", "overview", "dashboard", "home", "back", "help", "faq", "settings", "search", "select", "profile", "preview")
 BLOCKED_CONTROL_WORDS = ("delete", "remove", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
@@ -481,8 +481,18 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     for p in report["pages"]:
         interaction = p.get("interactions", {})
         story.append(Paragraph(
-            f"{html.escape(p.get('title') or p['url'])}: {interaction.get('tested', 0)} controls clicked, {interaction.get('skipped', 0)} protected actions skipped, {interaction.get('failures', 0)} failures.",
+            f"{html.escape(p.get('title') or p['url'])}: {interaction.get('found', 0)} controls found · {interaction.get('tested', 0)} clicked · {interaction.get('skipped', 0)} skipped · {interaction.get('failures', 0)} failed.",
             styles["AuditSmall"]))
+        for action in interaction.get("details", []):
+            action_label = html.escape(str(action.get("label") or "Unnamed control"))
+            action_status = html.escape(str(action.get("status") or "unknown").upper())
+            action_reason = html.escape(str(action.get("reason") or ""))
+            timing = ""
+            if action.get("status") == "passed":
+                timing = f" · click {action.get('clickMs', '—')} ms · settle {action.get('settleMs', '—')} ms · total {action.get('durationMs', '—')} ms"
+            story.append(Paragraph(
+                f"• <b>{action_label}</b> — {action_status}{timing}" + (f" · {action_reason}" if action_reason else ""),
+                styles["AuditSmall"]))
         for check in p.get("responsiveChecks", []):
             metrics = check.get("metrics", {})
             story.append(Paragraph(
@@ -631,6 +641,14 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
             if on_progress:
                 on_progress(70, "discovering_pages", f"Loaded page {len(pages) + 1}: {result.get('title') or current} · {current}", _live_screenshot(page), current)
+            # Preserve a page-level screenshot before interactions so the PDF contains
+            # visual evidence for more than just the homepage/device matrix.
+            if len(screenshots) < 20:
+                try:
+                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{len(pages)+1}").lower()).strip("-")[:42] or f"page-{len(pages)+1}"
+                    screenshots[f"page-{len(pages)+1:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
+                except Exception:
+                    pass
             interactions = _exercise_controls(page, current, on_progress)
             result["interactions"] = {k: v for k, v in interactions.items() if k not in {"navigationUrls", "formValidation"}}
             result["formValidation"] = interactions["formValidation"]
