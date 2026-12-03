@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import uuid
 from typing import Any
 
 import httpx
@@ -53,7 +54,7 @@ def request_website_qa_json(
             "Authorization": f"Bearer {service_key}",
             "apikey": service_key,
             "Content-Type": "application/json",
-            "X-Request-ID": f"website-qa-{workspace_id[:8]}",
+            "X-Request-ID": f"website-qa-{uuid.uuid4()}",
         },
         json={
             "workspaceId": workspace_id,
