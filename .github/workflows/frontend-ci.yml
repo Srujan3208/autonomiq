@@ -11,6 +11,9 @@ on:
       - "apps/web/**"
       - ".github/workflows/frontend-ci.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,14 +22,43 @@ jobs:
         working-directory: apps/web
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/web/package.json
-      - name: Install dependencies
-        run: npm install
+      - name: Generate lockfile and apply compatible security fixes
+        run: |
+          npm install --package-lock-only
+          npm audit fix
+          npm audit --json > npm-audit.json || true
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync("npm-audit.json", "utf8"));
+          const vulnerabilities = report.vulnerabilities || {};
+          for (const [name, item] of Object.entries(vulnerabilities)) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              via: (item.via || []).map(v => typeof v === "string" ? v : v.title)
+            }));
+          }
+          console.log("Remaining vulnerability counts:", JSON.stringify(report.metadata?.vulnerabilities || {}));
+          NODE
+      - name: Upload deterministic dependency lock and audit report
+        uses: actions/upload-artifact@v5
+        with:
+          name: web-dependency-audit
+          path: |
+            apps/web/package-lock.json
+            apps/web/npm-audit.json
+          if-no-files-found: error
+      - name: Install locked dependencies
+        run: npm ci
       - name: Build frontend
         run: npm run build
