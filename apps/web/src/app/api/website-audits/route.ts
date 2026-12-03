@@ -21,9 +21,6 @@ function validateUrl(value: unknown): string | null {
 export async function GET(request: Request) {
   const { supabase, user, workspaceId } = await getRequestContext();
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
-  const rpcClient = supabase as unknown as { rpc: (name: string) => Promise<{ data: unknown; error: unknown }> };
-  const { data: rawRunner } = await rpcClient.rpc("get_website_audit_runner_status");
-  const runner = Array.isArray(rawRunner) ? rawRunner[0] as { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null } : null;
   const url = new URL(request.url);
   const id = url.searchParams.get("id");
   if (id) {
@@ -38,21 +35,38 @@ export async function GET(request: Request) {
         .createSignedUrl(data.live_screenshot_path, 90);
       liveScreenshotUrl = signed?.signedUrl ?? null;
     }
+    const screenshotPaths = data.result && typeof data.result === "object" &&
+      data.result.screenshots && typeof data.result.screenshots === "object"
+      ? Object.entries(data.result.screenshots as Record<string, unknown>)
+          .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
+          .slice(0, 100)
+      : [];
+    const screenshotPairs = await Promise.all(screenshotPaths.map(async ([name, path]) => {
+      const { data: signed } = await supabase.storage.from("autonomiq-artifacts").createSignedUrl(path, 300);
+      return signed?.signedUrl ? [name, signed.signedUrl] as const : null;
+    }));
+    const screenshotUrls = Object.fromEntries(screenshotPairs.filter(
+      (entry): entry is readonly [string, string] => entry !== null
+    ));
+    const result = data.result && typeof data.result === "object"
+      ? { ...data.result, screenshotUrls }
+      : data.result;
     const job = {
       ...data,
+      result,
       liveScreenshotUrl,
       liveAction: data.live_action,
       livePageUrl: data.live_page_url,
       liveUpdatedAt: data.live_updated_at,
     };
-    return Response.json({ job, runner }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ job }, { headers: { "Cache-Control": "no-store" } });
   }
   const { data, error } = await supabase.from("website_audit_jobs")
     .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,events,created_at,updated_at,finished_at")
     .eq("workspace_id", workspaceId).eq("user_id", user.id)
     .order("created_at", { ascending: false }).limit(25);
   if (error) return jsonError("Could not load website audit history.", 500);
-  return Response.json({ jobs: data ?? [], runner }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ jobs: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
 }
 
 
