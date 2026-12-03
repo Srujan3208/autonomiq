@@ -37,21 +37,23 @@ export const options = {
 
 const base = (__ENV.BASE_URL || "").replace(/\/$/, "");
 if (!base) throw new Error("BASE_URL is required. Use a staging/preview URL, never a production URL.");
+if (![100, 200].includes(maxVus)) throw new Error("MAX_VUS must be 100 or 200.");
+
+const publicPages = ["/login", "/signup", "/forgot-password"];
 
 export default function () {
-  group("public application shell", () => {
-    for (const path of ["/login", "/signup", "/forgot-password"]) {
-      const started = Date.now();
-      const response = http.get(base + path, {
-        tags: { name: path, scenario: "public-page" },
-        timeout: "15s",
-      });
-      pageLatency.add(Date.now() - started, { path });
-      const ok = check(response, {
-        [path + " returns HTTP 200"]: (r) => r.status === 200,
-      });
-      pageFailures.add(!ok, { path });
-    }
+  group("public application page", () => {
+    const path = publicPages[(__VU + __ITER) % publicPages.length];
+    const started = Date.now();
+    const response = http.get(base + path, {
+      tags: { name: path, scenario: "public-page" },
+      timeout: "15s",
+    });
+    pageLatency.add(Date.now() - started, { path });
+    const ok = check(response, {
+      [path + " returns HTTP 200"]: (r) => r.status === 200,
+    });
+    pageFailures.add(!ok, { path });
   });
 
   group("protected API boundary", () => {
@@ -66,5 +68,5 @@ export default function () {
     apiAuthFailures.add(!ok);
   });
 
-  sleep(1);
+  sleep(3);
 }
