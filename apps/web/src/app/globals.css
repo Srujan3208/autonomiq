@@ -1438,3 +1438,11 @@ body{
 .agent-card-actions>button:first-child{flex:1}
 .agent-card-actions .agent-delete{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:transparent;color:#ff8a9b}
 .agent-card-actions .agent-delete:hover{background:#3a1721;border-color:#773143}
+
+.agent-editor-modal{width:min(680px,calc(100vw - 28px));max-height:88vh;overflow:auto}
+.agent-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}
+.agent-editor-grid>label{display:grid;gap:7px;color:var(--muted);font-size:11px;font-weight:600}
+.agent-editor-grid input:not([type=checkbox]),.agent-editor-grid select,.agent-editor-grid textarea{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);padding:10px 11px;font-size:12px;outline:none}
+.agent-editor-grid input:focus,.agent-editor-grid select:focus,.agent-editor-grid textarea:focus{border-color:var(--indigo);box-shadow:0 0 0 3px rgba(40,59,255,.12)}
+.agent-editor-wide{grid-column:1/-1}
+@media(max-width:560px){.agent-editor-grid{grid-template-columns:1fr}.agent-editor-wide{grid-column:auto}}
