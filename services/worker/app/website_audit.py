@@ -661,6 +661,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                  "Run the audit again or inspect the remaining URL queue and site crawl behavior.")
     passed = max(0, len(pages) * 5 + controls_tested + len(viewport_results) - len(findings))
     report = {
+        "engine": "playwright-chromium-v2",
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
         "mobile": mobile, "viewportResults": viewport_results,
