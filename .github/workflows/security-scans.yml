@@ -36,6 +36,34 @@ jobs:
         uses: github/codeql-action/analyze@v3
         with:
           category: "/language:${{ matrix.language }}"
+      - name: Summarize CodeQL findings
+        if: always()
+        env:
+          RESULTS_DIR: ${{ runner.temp }}/results
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, json, os
+          print("### CodeQL findings")
+          for filename in glob.glob(os.path.join(os.environ["RESULTS_DIR"], "*.sarif")):
+              with open(filename, encoding="utf-8") as handle:
+                  data = json.load(handle)
+              for run in data.get("runs", []):
+                  rules = {r.get("id"): r for r in run.get("tool", {}).get("driver", {}).get("rules", [])}
+                  for result in run.get("results", []):
+                      location = (result.get("locations") or [{}])[0].get("physicalLocation", {})
+                      artifact = location.get("artifactLocation", {}).get("uri", "unknown")
+                      line = location.get("region", {}).get("startLine", "?")
+                      message = (result.get("message") or {}).get("text", "")
+                      level = result.get("level", "warning")
+                      print("- **{}** {} — {}:{} — {}".format(level, result.get("ruleId"), artifact, line, message))
+          PY
+      - name: Upload SARIF evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif-${{ matrix.language }}
+          path: ${{ runner.temp }}/results/*.sarif
+          if-no-files-found: ignore
 
   python-validation:
     runs-on: ubuntu-latest
@@ -65,32 +93,3 @@ jobs:
           deno check --no-lock supabase/functions/auth-login-guard/index.ts
           deno check --no-lock supabase/functions/session-audit/index.ts
           deno check --no-lock supabase/functions/password-guard/index.ts
-
-      - name: Summarize CodeQL findings
-        if: always()
-        env:
-          RESULTS_DIR: ${{ runner.temp }}/results
-        run: |
-          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import glob, json, os
-          print("### CodeQL findings")
-          for filename in glob.glob(os.path.join(os.environ["RESULTS_DIR"], "*.sarif")):
-              with open(filename, encoding="utf-8") as handle:
-                  data = json.load(handle)
-              for run in data.get("runs", []):
-                  rules = {r.get("id"): r for r in run.get("tool", {}).get("driver", {}).get("rules", [])}
-                  for result in run.get("results", []):
-                      location = (result.get("locations") or [{}])[0].get("physicalLocation", {})
-                      artifact = location.get("artifactLocation", {}).get("uri", "unknown")
-                      line = location.get("region", {}).get("startLine", "?")
-                      message = (result.get("message") or {}).get("text", "")
-                      level = result.get("level", "warning")
-                      print("- **{}** {} — {}:{} — {}".format(level, result.get("ruleId"), artifact, line, message))
-          PY
-      - name: Upload SARIF evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: codeql-sarif-${{ matrix.language }}
-          path: ${{ runner.temp }}/results/*.sarif
-          if-no-files-found: ignore
