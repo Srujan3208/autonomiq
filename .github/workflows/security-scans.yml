@@ -50,3 +50,18 @@ jobs:
         run: |
           python -m compileall -q services/worker/app
           python -m compileall -q services/api
+
+  supabase-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check security Edge Functions
+        run: |
+          deno check --no-lock supabase/functions/auth-login-guard/index.ts
+          deno check --no-lock supabase/functions/session-audit/index.ts
+          deno check --no-lock supabase/functions/password-guard/index.ts
