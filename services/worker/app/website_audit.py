@@ -270,7 +270,7 @@ def _live_screenshot(page) -> bytes | None:
 def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
-    controls = page.locator("button,[role='button'],[role='tab'],summary")
+    controls = page.locator("button,input[type='button'],[role='button'],[role='tab'],[role='menuitem'],summary")
     try:
         count = controls.count()
     except Exception:
@@ -294,7 +294,7 @@ def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
               tag: el.tagName.toLowerCase(),
               role: el.getAttribute('role') || '',
               type: el.getAttribute('type') || '',
-              label: (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
+              label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
               ariaExpanded: el.getAttribute('aria-expanded'),
               ariaHaspopup: el.getAttribute('aria-haspopup'),
               disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
