@@ -203,24 +203,47 @@ export default function WebsiteAuditsPage() {
     if (!activeId) return;
     const current = jobs.find(job => job.id === activeId);
     if (!current || !["queued", "running"].includes(current.status)) return;
-    let alive = true;
-    const timer = window.setTimeout(async () => {
+
+    let stopped = false;
+    let timer: number | undefined;
+    let inFlight = false;
+
+    const poll = async () => {
+      if (stopped || inFlight) return;
+      inFlight = true;
       try {
-        const response = await fetch("/api/website-audits?id=" + encodeURIComponent(activeId), { cache: "no-store" });
+        const response = await fetch("/api/website-audits?id=" + encodeURIComponent(activeId), {
+          cache: "no-store",
+          headers: { "Cache-Control": "no-cache" },
+        });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Could not retrieve audit progress.");
-        if (alive && data.job) setJobs(old => old.map(job => {
-          if (job.id !== activeId) return job;
-          const next = data.job as AuditJob;
-          return next.liveUpdatedAt === job.liveUpdatedAt && job.liveScreenshotUrl
-            ? { ...next, liveScreenshotUrl: job.liveScreenshotUrl }
-            : next;
-        }));
+        if (!stopped && data.job) {
+          setJobs(old => old.map(job => {
+            if (job.id !== activeId) return job;
+            const next = data.job as AuditJob;
+            return next.liveUpdatedAt === job.liveUpdatedAt && job.liveScreenshotUrl
+              ? { ...next, liveScreenshotUrl: job.liveScreenshotUrl }
+              : next;
+          }));
+        }
       } catch (err) {
-        if (alive) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
+        if (!stopped) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
+      } finally {
+        inFlight = false;
+        if (!stopped) {
+          const latest = jobs.find(job => job.id === activeId);
+          const delay = latest?.status === "queued" ? 1800 : 1100;
+          timer = window.setTimeout(poll, delay);
+        }
       }
-    }, 850);
-    return () => { alive = false; window.clearTimeout(timer); };
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [activeId, jobs]);
 
   async function togglePreviewFullscreen() {
