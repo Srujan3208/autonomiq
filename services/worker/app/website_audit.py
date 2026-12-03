@@ -260,7 +260,7 @@ def _discover_sitemap_urls(page, target: str, origin: tuple) -> list[str]:
     return discovered_pages
 
 
-def _exercise_controls(page, page_url: str) -> dict:
+def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
     controls = page.locator("button,[role='button'],[role='tab'],summary")
@@ -297,6 +297,8 @@ def _exercise_controls(page, page_url: str) -> dict:
             label = meta.get("label") or f"{meta.get('tag','control')} #{index + 1}"
             if not safe:
                 details.append({"label": label, "status": "skipped", "reason": reason})
+                if on_progress:
+                    on_progress(72, "testing_functionality", f"Skipped protected control '{label}': {reason}")
                 continue
             before_url = page.url
             started = time.perf_counter()
@@ -320,6 +322,9 @@ def _exercise_controls(page, page_url: str) -> dict:
             details.append({"label": label, "status": "passed", "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration,
                             "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
+            if on_progress:
+                on_progress(74, "testing_functionality",
+                            f"Clicked '{label}' · click {click_ms} ms · render settle {settle_ms} ms · total {duration} ms")
             original = urlparse(page_url)
             candidates = [after_url] + [str(item) for item in revealed_links]
             for candidate in candidates:
@@ -331,6 +336,8 @@ def _exercise_controls(page, page_url: str) -> dict:
         except Exception as exc:
             details.append({"label": f"Control #{index + 1}", "status": "failed",
                             "reason": str(exc)[:180]})
+            if on_progress:
+                on_progress(74, "testing_functionality", f"Control '{label if 'label' in locals() else index + 1}' failed: {str(exc)[:180]}")
             try:
                 if not page.is_closed():
                     page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
@@ -557,7 +564,9 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 continue
             seen.add(current)
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
-            interactions = _exercise_controls(page, current)
+            if on_progress:
+                on_progress(70, "discovering_pages", f"Loaded page {len(pages) + 1}: {result.get('title') or current} · {current}")
+            interactions = _exercise_controls(page, current, on_progress)
             result["interactions"] = {k: v for k, v in interactions.items() if k not in {"navigationUrls", "formValidation"}}
             result["formValidation"] = interactions["formValidation"]
             if interactions["failures"]:
@@ -591,6 +600,9 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     on_progress(82, "checking_responsive")
                 captured_groups = set()
                 for profile in viewport_profiles:
+                    if on_progress:
+                        on_progress(82, "checking_responsive",
+                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px")
                     page.set_viewport_size({"width": profile["width"], "height": profile["height"]})
                     page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                     page.wait_for_timeout(450)
@@ -687,5 +699,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     }
     if on_progress:
         on_progress(92, "generating_report")
+    if on_progress:
+        on_progress(94, "generating_report", "Compiling the complete PDF, browser diagnostics and device screenshots.")
     pdf = _make_pdf(report, screenshots)
     return report, pdf, screenshots
