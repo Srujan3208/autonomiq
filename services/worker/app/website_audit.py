@@ -570,9 +570,16 @@ def _exercise_controls(
             action_status = "failed" if toggle_restored is False else "passed"
             if action_status == "passed":
                 tested_control_count += 1
+            if toggle_restored is True:
+                action_reason = "Clicked and restored the original toggle state"
+            elif toggle_restored is False:
+                action_reason = "Toggle state could not be restored"
+            elif after_url != before_url:
+                action_reason = "Clicked; URL changed"
+            else:
+                action_reason = "Click completed and settled"
             details.append({"label": label, "status": action_status, "clickMs": click_ms,
-                            "settleMs": settle_ms, "durationMs": duration,
-                            "reason": ("Clicked and restored the original toggle state" if toggle_restored is True else ("Toggle state could not be restored" if toggle_restored is False else ("Clicked; URL changed" if after_url != before_url else "Click completed and settled"))})
+                            "settleMs": settle_ms, "durationMs": duration, "reason": action_reason})
             if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
