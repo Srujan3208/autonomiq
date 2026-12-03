@@ -1,10 +1,11 @@
 import http from "k6/http";
 import { check, group, sleep } from "k6";
-import { Rate, Trend } from "k6/metrics";
+import { Counter, Rate, Trend } from "k6/metrics";
 
 const pageFailures = new Rate("page_failures");
 const pageLatency = new Trend("page_latency", true);
 const apiAuthFailures = new Rate("api_auth_failures");
+const healthStatuses = new Counter("health_status_count");
 
 const maxVus = Number(__ENV.MAX_VUS || 200);
 const stages = maxVus === 100
@@ -30,7 +31,7 @@ export const options = {
     http_req_duration: ["p(95)<2500", "p(99)<5000"],
     page_failures: ["rate<0.01"],
     page_latency: ["p(95)<2500"],
-    api_auth_failures: ["rate<0.01"],
+    api_auth_failures: ["rate==0"],
   },
   userAgent: "AUTONOMIQ-Capacity-Test/1.0 (authorized staging load test)",
 };
@@ -50,6 +51,8 @@ export default function () {
       timeout: "15s",
     });
     pageLatency.add(Date.now() - started, { path });
+    healthStatuses.add(1, { status: String(response.status) });
+    if (response.status !== 401) console.error("Unexpected anonymous /api/health status: " + response.status + " body=" + String(response.body).slice(0, 180));
     const ok = check(response, {
       [path + " returns HTTP 200"]: (r) => r.status === 200,
     });
