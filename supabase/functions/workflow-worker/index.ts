@@ -210,7 +210,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   let endpoint="",method="POST",requestBody:any=payload,workflowOutput:any=null;
  const decodeBase64Url=(value:string)=>{const normalized=String(value||"").replaceAll("-","+").replaceAll("_","/");const padded=normalized+"=".repeat((4-normalized.length%4)%4);const binary=atob(padded);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new TextDecoder().decode(bytes);};
  const getHeader=(headers:any[],name:string)=>String((headers||[]).find((h:any)=>String(h.name||"").toLowerCase()===name.toLowerCase())?.value||"");
- const extractText=(part:any):string=>{if(!part)return "";if(part.mimeType==="text/plain"&&part.body?.data)return decodeBase64Url(part.body.data);for(const child of (part.parts||[])){const found=extractText(child);if(found)return found;}if(part.mimeType==="text/html"&&part.body?.data)return decodeBase64Url(part.body.data).replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ").trim();return "";};
+ const extractText=(part:any):string=>{if(!part)return "";if(part.mimeType==="text/plain"&&part.body?.data)return decodeBase64Url(part.body.data);for(const child of (part.parts||[])){const found=extractText(child);if(found)return found;}if(part.mimeType==="text/html"&&part.body?.data)return decodeBase64Url(part.body.data).replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi," ").replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi," ").replace(/<[^>]*>/g," ").replace(/[<>]/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ").trim();return "";};
  const parseMessage=(m:any)=>{const h=m.payload?.headers||[];const from=getHeader(h,"From");const fromEmail=(from.match(/<([^>]+)>/)?.[1]||from).trim();return {messageId:m.id,threadId:m.threadId,from,fromEmail,to:getHeader(h,"To"),subject:getHeader(h,"Subject"),date:getHeader(h,"Date"),snippet:m.snippet||"",rfc822MessageId:getHeader(h,"Message-ID"),references:getHeader(h,"References"),body:extractText(m.payload).slice(0,12000)};};
 
  if(action==="gmail.search"){
@@ -535,7 +535,7 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
  }else if(format==="pptx"){
   const slides=Array.isArray(cfg.slides)?cfg.slides:(Array.isArray(source?.slides)?source.slides:null);
   if(!slides||!slides.length||slides.length>100)throw new Error("PPTX generation requires 1–100 slide objects");
-  const pptx=new PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.author="AUTONOMIQ";
+  const PptxGenConstructor = PptxGenJS as unknown as { new(): any }; const pptx = new PptxGenConstructor(); pptx.layout="LAYOUT_WIDE"; pptx.author="AUTONOMIQ";
   for(const item of slides){if(!item||typeof item!=="object")throw new Error("Slide definitions must be objects");const slide=pptx.addSlide();slide.addText(String(item.title||"AUTONOMIQ").slice(0,200),{x:0.6,y:0.4,w:12,h:0.7,fontSize:28,bold:true,color:"283BFF"});const body=Array.isArray(item.body)?item.body:[String(item.body||"")];slide.addText(body.map((v:any)=>String(v).slice(0,1200)).join("\\n"),{x:0.8,y:1.5,w:11.5,h:5.2,fontSize:18,breakLine:false,bullet:{indent:16},paraSpaceAfterPt:8});}
   const buffer=await pptx.write({outputType:"uint8array"} as any);bytes=new Uint8Array(buffer as ArrayBuffer);mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation";extension="pptx";
  }else if(format==="pdf"){

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
 import "./website-audits.css";
 
@@ -107,8 +108,8 @@ function shortUrl(value: string) {
   try { const u = new URL(value); return u.hostname + u.pathname; } catch { return value; }
 }
 function frameMetrics(device: DevicePreset) {
-  if (device.group === "Phones") return { kind: "phone", width: device.width + 20, height: device.height + 20 };
-  if (device.group === "Tablets") return { kind: "tablet", width: device.width + 28, height: device.height + 28 };
+  if (device.width <= 600) return { kind: "phone", width: device.width + 20, height: device.height + 20 };
+  if (device.width <= 1100) return { kind: "tablet", width: device.width + 28, height: device.height + 28 };
   if (device.id.startsWith("desktop")) return { kind: "desktop", width: device.width + 32, height: device.height + 78 };
   return { kind: "laptop", width: device.width + 24, height: device.height + 42 };
 }
@@ -126,15 +127,37 @@ export default function WebsiteAuditsPage() {
   const [previewScale, setPreviewScale] = useState(1);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const [previewReloadKey, setPreviewReloadKey] = useState(0);
+  const [previewLandscape, setPreviewLandscape] = useState(false);
+  const [previewFrameError, setPreviewFrameError] = useState(false);
+  const [customWidth, setCustomWidth] = useState(390);
+  const [customHeight, setCustomHeight] = useState(844);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const previewStageRef = useRef<HTMLDivElement>(null);
   const activityFeedRef = useRef<HTMLDivElement>(null);
-  const currentDevice = devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
+  const currentDevice: DevicePreset = selectedDevice === "custom"
+    ? { id: customWidth >= 1800 ? "desktop-custom" : customWidth > 1100 ? "laptop-custom" : customWidth > 600 ? "tablet-custom" : "phone-custom", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
+    : devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
+  const previewDevice: DevicePreset = previewLandscape ? { ...currentDevice, width: currentDevice.height, height: currentDevice.width } : currentDevice;
+  const safePreviewUrl = useMemo(() => {
+    if (!previewUrl) return "";
+    try {
+      const parsed = new URL(previewUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      parsed.username = "";
+      parsed.password = "";
+      return parsed.toString();
+    } catch {
+      return "";
+    }
+  }, [previewUrl]);
   const active = jobs.find(job => job.id === activeId) || null;
   useEffect(() => {
     const stage = previewStageRef.current;
     if (!stage) return;
-    const device = devicePresets.find(item => item.id === selectedDevice) || devicePresets[0];
+    const baseDevice: DevicePreset = selectedDevice === "custom"
+      ? { id: customWidth >= 1800 ? "desktop-custom" : customWidth > 1100 ? "laptop-custom" : customWidth > 600 ? "tablet-custom" : "phone-custom", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
+      : devicePresets.find(item => item.id === selectedDevice) || devicePresets[0];
+    const device = previewLandscape ? { ...baseDevice, width: baseDevice.height, height: baseDevice.width } : baseDevice;
     const updateScale = () => {
       const availableWidth = Math.max(220, stage.clientWidth - 28);
       const frame = frameMetrics(device);
@@ -145,7 +168,7 @@ export default function WebsiteAuditsPage() {
     const observer = new ResizeObserver(updateScale);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [selectedDevice, previewFullscreen]);
+  }, [selectedDevice, previewFullscreen, previewLandscape, customWidth, customHeight]);
 
   useEffect(() => {
     const syncFullscreen = () => setPreviewFullscreen(document.fullscreenElement === previewStageRef.current);
@@ -158,7 +181,7 @@ export default function WebsiteAuditsPage() {
   const finalScreenshotUrl = active?.liveScreenshotUrl ||
     result?.screenshotUrls?.["desktop-home.png"] ||
     Object.values(result?.screenshotUrls || {})[0] || null;
-  const previewEvidenceUrl = active?.liveScreenshotUrl || finalScreenshotUrl;
+
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/website-audits", { cache: "no-store" });
@@ -357,7 +380,7 @@ export default function WebsiteAuditsPage() {
 
   const counts = result?.summaryCounts;
   const activeStage = active ? stageLabels[active.stage] || active.stage.replaceAll("_", " ") : "";
-  const timeline: NonNullable<AuditJob["events"]> = active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at || active.created_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []);
+  const timeline: NonNullable<AuditJob["events"]> = useMemo(() => active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at || active.created_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []), [active, activeStage]);
   const isRunning = !!active && ["queued","running"].includes(active.status);
   const latestEvent = timeline[timeline.length - 1];
   const navigationBlocked = !!latestEvent?.detail && /navigation failed|not testable|could not be verified|could not render/i.test(latestEvent.detail);
@@ -384,7 +407,7 @@ export default function WebsiteAuditsPage() {
     <main className="audit-page">
       <div className="audit-shell">
         <div className="audit-top">
-          <div className="audit-brand"><span className="audit-brand-mark"><Activity size={19}/></span>AUTONOMIQ <span style={{fontWeight:500,color:"#8a8795"}}>· Website Lab</span></div>
+          <div className="audit-brand"><span className="audit-brand-mark"><Image src="/autonomiq-mark.svg" alt="" width={22} height={22} priority/></span>AUTONOMIQ <span style={{fontWeight:500,color:"#8a8795"}}>· Website Lab</span></div>
           <Link className="audit-back" href="/ai-builder"><ArrowLeft size={14}/> Back to AI Builder</Link>
         </div>
 
@@ -591,19 +614,6 @@ export default function WebsiteAuditsPage() {
                   </div>
                 )) : <div className="audit-empty">No audits yet. Enter a URL to run your first test.</div>}
             </div>
-            <div style={{marginTop:24}}>
-              <h2><ShieldCheck size={16} style={{verticalAlign:"-3px",marginRight:7}}/>What gets checked</h2>
-              <div className="audit-history">
-                {[
-                  ["HTTP availability","Response status, redirects and reachable public pages."],
-                  ["Page metadata","HTML title and meta description presence."],
-                  ["Accessibility signals","Missing image alt attributes, unlabeled form controls and unnamed buttons."],
-                  ["Security headers","HTTPS and selected response-header presence."],
-                  ["Response timing","Server response duration and downloaded HTML size."],
-                  ["PDF evidence","Findings, recommendations and explicit test limitations."],
-                ].map(([title,description]) => <div className="audit-finding" key={title}><strong>{title}</strong><p>{description}</p></div>)}
-              </div>
-            </div>
             <div className="audit-footer">Tests run in an isolated Playwright Chromium browser. AUTONOMIQ captures actual page screenshots, safe click results, JavaScript and network diagnostics, responsive viewport measurements and a PDF evidence report. Form submissions, purchases, messages, account changes and destructive actions are never triggered.</div>
           </aside>
         </div>
@@ -618,6 +628,7 @@ export default function WebsiteAuditsPage() {
             <div className="audit-preview-controls">
               <label htmlFor="audit-device">Device profile</label>
               <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
+                <option value="custom">Custom · Enter your own screen size</option>
                 {(["Phones","Tablets","Laptops & desktops"] as const).map(group => (
                   <optgroup key={group} label={group}>
                     {devicePresets.filter(device => device.group === group).map(device => (
@@ -626,43 +637,45 @@ export default function WebsiteAuditsPage() {
                   </optgroup>
                 ))}
               </select>
-              <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
+              <span>{previewDevice.width} × {previewDevice.height} CSS pixels · true browser viewport</span>
+              <div className="audit-custom-device" aria-label="Custom viewport dimensions">
+                <label htmlFor="audit-custom-width">Width</label><input id="audit-custom-width" type="number" min="320" max="2560" value={customWidth} onChange={event => { setCustomWidth(Math.max(320, Math.min(2560, Number(event.target.value) || 320))); setSelectedDevice("custom"); }} />
+                <label htmlFor="audit-custom-height">Height</label><input id="audit-custom-height" type="number" min="568" max="3000" value={customHeight} onChange={event => { setCustomHeight(Math.max(568, Math.min(3000, Number(event.target.value) || 568))); setSelectedDevice("custom"); }} />
+              </div>
               {previewUrl && <div className="audit-preview-actions">
-                <button type="button" className="audit-button secondary" onClick={() => void reloadPreview()}><RefreshCw size={13}/> Refresh screenshot</button>
+                <button type="button" className="audit-button secondary" onClick={() => { setPreviewFrameError(false); void reloadPreview(); }}><RefreshCw size={13}/> Reload website</button>
+                <button type="button" className="audit-button secondary" onClick={() => setPreviewLandscape(value => !value)}><Activity size={13}/> {previewLandscape ? "Portrait" : "Landscape"}</button>
                 <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
               </div>}
             </div>
           </div>
           {previewUrl ? (
             <>
-              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(currentDevice).height * previewScale) + 44}}>
-                <div className={"audit-device-frame audit-device-" + frameMetrics(currentDevice).kind + (currentDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(currentDevice).width, height: frameMetrics(currentDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
-                  {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
-                  {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
-                  <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
-                    {previewEvidenceUrl ? (
-                      <img
-                        key={String(previewReloadKey) + ":" + previewEvidenceUrl}
-                        src={previewEvidenceUrl}
-                        alt="Screenshot captured by the real AUTONOMIQ Chromium browser session"
-                        className="audit-preview-evidence"
-                      />
-                    ) : (
-                      <div className="audit-preview-blocked">
-                        <Activity size={22}/>
-                        <strong>{active?.status === "queued" || active?.status === "running" ? "Waiting for the first real browser screenshot" : "No browser screenshot yet"}</strong>
-                        <span>Website Lab uses screenshots from its isolated Chromium session instead of embedding the target site. This avoids refused-to-connect and frame-blocking errors.</span>
-                      </div>
-                    )}
+              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(previewDevice).height * previewScale) + 44}}>
+                <button type="button" className="audit-preview-fullscreen-toggle" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else if (previewStageRef.current?.requestFullscreen) void previewStageRef.current.requestFullscreen(); }} aria-label={previewFullscreen ? "Exit full screen preview" : "Enter full screen preview"} title={previewFullscreen ? "Exit full screen" : "Full screen"}>
+                  {previewFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+                </button>
+                <div className={"audit-device-frame audit-device-" + frameMetrics(previewDevice).kind + (previewDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(previewDevice).width, height: frameMetrics(previewDevice).height, transform: (previewFullscreen ? "scale(" : "translateX(-50%) scale(") + previewScale + ")"}}>
+                  {frameMetrics(previewDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
+                  {frameMetrics(previewDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
+                  <div className="audit-device-screen" style={{width: previewDevice.width, height: previewDevice.height}}>
+                    <iframe key={String(previewReloadKey) + ":" + safePreviewUrl} src={safePreviewUrl || "about:blank"}
+                      title={"Live manual website preview — " + previewDevice.label}
+                      className="audit-live-preview-frame"
+                      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allow="fullscreen"
+                      onLoad={() => setPreviewFrameError(false)} onError={() => setPreviewFrameError(true)}/>
+                    {previewFrameError && <div className="audit-preview-blocked"><Activity size={22}/><strong>This website does not allow embedded previews</strong><span>Open it in a separate tab to interact. This is controlled by the website frame-security policy.</span></div>}
                   </div>
-                  {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
+                  {frameMetrics(previewDevice).kind === "desktop" && <div className="audit-device-stand"/>}
                 </div>
               </div>
               <div className="audit-preview-foot">
-                <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
+                <span>Live preview: {previewDevice.maker} {previewDevice.label} · {previewDevice.width} × {previewDevice.height}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This view displays real screenshots captured by the isolated Chromium audit runner. It does not iframe the target site, so websites that block embedding will no longer show a broken-page icon. Use Open in new tab for manual interaction; authenticated testing requires an explicit secure test-login profile.</p>
+              <p className="audit-preview-note">This is a live, interactive browser frame—not a screenshot. The selected width and height are the actual CSS viewport sent to the website. The embedded frame is isolated from website cookies and credentials. For authenticated testing, use Open in new tab and sign in directly in the target website. Never paste client passwords into chat or audit notes.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
@@ -671,6 +684,21 @@ export default function WebsiteAuditsPage() {
               <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
             </div>
           )}
+        </section>
+
+        <section className="audit-what-checked">
+          <div className="audit-kicker">Audit coverage</div>
+          <h2><ShieldCheck size={17} style={{verticalAlign:"-3px",marginRight:8}}/>What gets checked</h2>
+          <div className="audit-check-grid">
+            {[
+              ["HTTP availability","Response status, redirects and reachable public pages."],
+              ["Page metadata","HTML title and meta description presence."],
+              ["Accessibility signals","Missing image alt attributes, unlabeled form controls and unnamed buttons."],
+              ["Security headers","HTTPS and selected response-header presence."],
+              ["Response timing","Server response duration and downloaded HTML size."],
+              ["PDF evidence","Findings, recommendations and explicit test limitations."],
+            ].map(([title,description]) => <article className="audit-finding" key={title}><strong>{title}</strong><p>{description}</p></article>)}
+          </div>
         </section>
 
       </div>

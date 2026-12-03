@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -19,7 +20,7 @@ export default function LoginPage() {
  }
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError("");
-  try{const supabase=createClient();const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;await finishLogin();}
+  try{const supabase=createClient();const {data,error}=await supabase.functions.invoke("auth-login-guard",{body:{email:email.trim(),password}});if(error)throw error;if(!data?.ok||!data.session)throw new Error(data?.error||"Email or password is incorrect.");const {error:sessionError}=await supabase.auth.setSession({access_token:data.session.access_token,refresh_token:data.session.refresh_token});if(sessionError)throw sessionError;const {error:auditError}=await supabase.functions.invoke("session-audit",{body:{source:"password"}});if(auditError)console.warn("Session audit unavailable:",auditError.message);await finishLogin();}
   catch(e){setError(e instanceof Error?e.message:"Unable to sign in. Please try again.");}
   finally{setBusy(false);}
  }
@@ -29,7 +30,7 @@ export default function LoginPage() {
   catch(e){setError(e instanceof Error?e.message:"Google sign-in is unavailable.");setGoogleBusy(false);}
  }
  return <main className="auth-shell auth-shell-premium"><div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/><section className="auth-card auth-card-premium">
-  <Link href="/" className="auth-brand"><span>◈</span> AUTONOMIQ</Link>
+  <Link href="/" className="auth-brand"><Image src="/autonomiq-mark.svg" alt="" width={30} height={30} priority/> AUTONOMIQ</Link>
   <div className="auth-mark"><Sparkles size={18}/><span>YOUR AUTOMATION WORKSPACE</span></div>
   <p className="auth-eyebrow">WELCOME BACK</p><h1>Sign in to your workspace</h1>
   <p className="auth-muted">Build, orchestrate and scale intelligent workflows.</p>
