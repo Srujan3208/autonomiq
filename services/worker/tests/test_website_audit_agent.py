@@ -92,8 +92,8 @@ def test_ai_analysis_is_embedded_in_a_valid_pdf():
         "aiAnalysis": {
             "status": "passed",
             "executiveSummary": "The homepage rendered and two safe controls were exercised.",
-            "rootCauses": [],
-            "priorityActions": [],
+            "rootCauses": [{"issue": "Navigation menu is inaccessible", "evidence": "The menu button has no accessible name.", "impact": "Keyboard and screen-reader users may not discover the menu.", "confidence": "high"}],
+            "priorityActions": [{"priority": "P1", "title": "Add an accessible menu label", "why": "The menu button is currently unnamed.", "steps": ["Add an aria-label.", "Verify keyboard focus.", "Repeat the browser audit."], "expectedResult": "The menu is discoverable to assistive technology."}],
             "verifiedBehavior": ["The navigation link opened successfully."],
             "blockedOrSkipped": ["The contact form was not submitted."],
             "nextSteps": ["Review the remaining protected form actions."],
