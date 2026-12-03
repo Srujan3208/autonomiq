@@ -1,20 +1,23 @@
 name: AUTONOMIQ controlled load test
 
 on:
+  pull_request:
+    branches: [feature/autonomiq-universal-agent]
+    paths:
+      - "tests/load/**"
+      - ".github/workflows/load-test.yml"
   workflow_dispatch:
     inputs:
       base_url:
-        description: "Vercel PREVIEW URL only (do not use production)"
+        description: "Exact Vercel preview URL for the load-test branch"
         required: true
         type: string
       max_vus:
-        description: "Maximum virtual users (100 or 200)"
+        description: "Maximum virtual users"
         required: true
         default: "200"
         type: choice
-        options:
-          - "100"
-          - "200"
+        options: ["100", "200"]
 
 permissions:
   contents: read
@@ -28,21 +31,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Validate preview target
+      - name: Resolve and validate isolated preview target
+        id: target
         env:
-          BASE_URL: ${{ inputs.base_url }}
+          INPUT_URL: ${{ inputs.base_url }}
         run: |
-          node -e 'const u=new URL(process.env.BASE_URL); if(u.protocol!=="https:" || !u.hostname.endsWith(".vercel.app") || u.hostname==="autonomiq-nu.vercel.app" || u.hostname==="autonomiq-srujan3208-2877s-projects.vercel.app") process.exit(1); console.log("Target:",u.origin)'
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="$INPUT_URL"
+          else
+            TARGET="https://autonomiq-git-test-autonomiq-load-200-srujan3208-2877s-projects.vercel.app"
+          fi
+          node -e 'const u=new URL(process.argv[1]); if(u.protocol!=="https:" || u.hostname!=="autonomiq-git-test-autonomiq-load-200-srujan3208-2877s-projects.vercel.app") { console.error("Only the dedicated AUTONOMIQ load-test preview host is allowed."); process.exit(1); } console.log("Validated isolated preview:",u.origin)' "$TARGET"
+          echo "base_url=$TARGET" >> "$GITHUB_OUTPUT"
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install k6
         uses: grafana/setup-k6-action@v1
       - name: Run staged capacity test
         env:
-          BASE_URL: ${{ inputs.base_url }}
-          MAX_VUS: ${{ inputs.max_vus }}
-        run: |
-          k6 run --summary-export=load-test-summary.json tests/load/autonomiq-capacity.js
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+          MAX_VUS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_vus || '200' }}
+        run: k6 run --summary-export=load-test-summary.json tests/load/autonomiq-capacity.js
       - name: Upload load test report
         if: always()
         uses: actions/upload-artifact@v4
