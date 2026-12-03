@@ -25,7 +25,7 @@
 .audit-select:focus,.audit-input:focus{border-color:#5267ff;box-shadow:0 0 0 3px #283bff2b}
 .audit-preview-stage{position:relative;display:flex;justify-content:center;align-items:flex-start;width:100%;min-height:240px;margin-top:16px;padding-top:14px;overflow:hidden;border:1px solid #252d48;border-radius:14px;background:radial-gradient(ellipse at 50% 15%,#1a2140,#0a0d1b 78%)}
 .audit-device-frame{position:absolute;top:14px;left:50%;transform-origin:top center;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#080a11;box-shadow:0 24px 60px #0009;overflow:visible}
-.audit-device-screen{position:relative;flex:none;overflow:hidden;background:#fff}
+.audit-device-screen{position:relative;z-index:1;flex:none;overflow:hidden;background:#fff}
 .audit-device-screen iframe{display:block;width:100%;height:100%;border:0;background:#fff}
 .audit-device-phone{padding:0;border:8px solid #272a35;border-radius:43px;background:linear-gradient(145deg,#4a4d5a,#12141b 35%,#343744);box-shadow:inset 0 0 0 1px #ffffff30,0 25px 60px #000a}
 .audit-device-phone .audit-device-screen{border-radius:34px}
@@ -44,7 +44,7 @@
 .audit-device-laptop:after{content:"";position:absolute;left:-22px;right:-22px;bottom:-10px;height:10px;border-radius:0 0 14px 14px;background:linear-gradient(#aab1bd,#4c5361 65%,#272d38);box-shadow:0 4px 9px #0008}
 .audit-device-desktop{padding:13px 13px 0;border:2px solid #515b6e;border-radius:15px;background:linear-gradient(145deg,#586175,#161b27 45%,#333c4f);box-shadow:0 22px 50px #0009}
 .audit-device-desktop .audit-device-screen{border:1px solid #596171}
-.audit-device-stand{position:absolute;z-index:-1;left:50%;bottom:-55px;width:120px;height:56px;transform:translateX(-50%);background:linear-gradient(90deg,#252c39,#697386 48%,#252c39);clip-path:polygon(39% 0,61% 0,72% 78%,100% 90%,100% 100%,0 100%,0 90%,28% 78%)}
+.audit-device-stand{position:absolute;z-index:0;left:50%;bottom:-55px;width:120px;height:56px;transform:translateX(-50%);background:linear-gradient(90deg,#252c39,#697386 48%,#252c39);clip-path:polygon(39% 0,61% 0,72% 78%,100% 90%,100% 100%,0 100%,0 90%,28% 78%)}
 .audit-device-desktop:after{content:"";position:absolute;left:-25px;right:-25px;bottom:-62px;height:9px;border-radius:10px;background:linear-gradient(#788397,#303746);box-shadow:0 6px 12px #0008}
 .audit-preview-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;font-size:10px;color:#8591ad}
 .audit-preview-foot a{display:inline-flex;align-items:center;gap:6px;color:#35fee4;font-weight:750;text-decoration:none}
