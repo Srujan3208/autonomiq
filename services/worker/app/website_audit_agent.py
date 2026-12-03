@@ -217,8 +217,10 @@ def analyze_website_audit(
         if not report.get("pagesTested"):
             # A model cannot convert an unrendered page into a passing browser test.
             status = "not_testable"
-        elif status not in {"passed", "issues_found", "not_testable"}:
+        elif report.get("testability") != "testable" or findings or int((report.get("coverage") or {}).get("interactionFailures") or 0):
             status = "issues_found"
+        elif status not in {"passed", "issues_found"}:
+            status = "passed"
         def strings(key: str, limit: int = 8) -> list[str]:
             value = data.get(key)
             if not isinstance(value, list):
@@ -236,7 +238,7 @@ def analyze_website_audit(
             "executiveSummary": (
                 "Chromium could not render a usable page. No controls or responsive profiles were verified, so this audit is not testable and has no passing score."
                 if not report.get("pagesTested") else
-                str(data.get("executiveSummary") or report.get("summary") or "")[:1600]
+                (("Issues were found or browser coverage was incomplete. " if status == "issues_found" else "") + str(data.get("executiveSummary") or report.get("summary") or ""))[:1600]
             ),
             "rootCauses": objects("rootCauses"),
             "priorityActions": objects("priorityActions"),
