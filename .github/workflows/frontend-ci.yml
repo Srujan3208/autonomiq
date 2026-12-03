@@ -32,7 +32,7 @@ jobs:
       - name: Generate lockfile and apply compatible security fixes
         run: |
           npm install --package-lock-only
-          npm audit fix
+          npm audit fix || true
           npm audit --json > npm-audit.json || true
           node - <<'NODE'
           const fs = require("node:fs");
