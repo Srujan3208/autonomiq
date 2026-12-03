@@ -8,7 +8,9 @@ import "./website-audits.css";
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
 type AuditResult = {
   engine?: string;
-  score: number; pagesTested: number; targetUrl: string; summary: string;
+  score: number | null; pagesTested: number; pagesAttempted?: number; testability?: "testable" | "partial" | "not_testable"; targetUrl: string; summary: string;
+  aiAgent?: { name?: string; status?: string; plannedPages?: number; fallbackPages?: number; provider?: string | null; model?: string | null; errorCode?: string | null };
+  aiAnalysis?: { status?: string; executiveSummary?: string; rootCauses?: Record<string, unknown>[]; priorityActions?: Record<string, unknown>[]; verifiedBehavior?: string[]; blockedOrSkipped?: string[]; nextSteps?: string[]; provider?: string; model?: string };
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
   findings: Finding[];
@@ -86,6 +88,7 @@ type AuditJob = {
 
 const stageLabels: Record<string, string> = {
   queued: "Queued for the secure Chromium runner",
+  analyzing_results: "AI QA Agent is analyzing verified browser evidence",
   launching_browser: "Launching the secure Playwright Chromium browser",
   discovering_pages: "Crawling all discovered same-origin pages",
   testing_functionality: "Clicking safe controls and checking form validation",
@@ -125,6 +128,7 @@ export default function WebsiteAuditsPage() {
   const [previewReloadKey, setPreviewReloadKey] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const previewStageRef = useRef<HTMLDivElement>(null);
+  const activityFeedRef = useRef<HTMLDivElement>(null);
   const currentDevice = devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const active = jobs.find(job => job.id === activeId) || null;
   useEffect(() => {
@@ -215,7 +219,7 @@ export default function WebsiteAuditsPage() {
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
       }
-    }, 2200);
+    }, 850);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [activeId, jobs]);
 
@@ -315,6 +319,10 @@ export default function WebsiteAuditsPage() {
   const activeStage = active ? stageLabels[active.stage] || active.stage.replaceAll("_", " ") : "";
   const timeline: NonNullable<AuditJob["events"]> = active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at || active.created_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []);
   const isRunning = !!active && ["queued","running"].includes(active.status);
+  useEffect(() => {
+    const feed = activityFeedRef.current;
+    if (feed) feed.scrollTop = feed.scrollHeight;
+  }, [activeId, timeline.length]);
   const sortedFindings = useMemo(() => [...(result?.findings || [])].sort((a, b) => {
     const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
     return (rank[a.severity] ?? 5) - (rank[b.severity] ?? 5);
@@ -340,9 +348,9 @@ export default function WebsiteAuditsPage() {
         <section className="audit-preview-card">
           <div className="audit-preview-heading">
             <div>
-              <div className="audit-kicker">Live device preview</div>
-              <h2>Preview on realistic phone, tablet and desktop frames.</h2>
-              <p>Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
+              <div className="audit-kicker">Manual website preview</div>
+              <h2>Inspect the website on realistic phone, tablet and desktop frames.</h2>
+              <p>This embedded preview is for manual inspection. The separate AI-controlled Chromium session, live clicks and browser screenshots appear in the Live website audit panel below. Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
             </div>
             <div className="audit-preview-controls">
               <label htmlFor="audit-device">Device profile</label>
@@ -420,10 +428,10 @@ export default function WebsiteAuditsPage() {
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
-                  <div className="audit-action-feed">
-                    <div className="audit-feed-title"><Activity size={14}/> Live browser activity ({timeline.length})</div>
+                  <div className="audit-action-feed" ref={activityFeedRef}>
+                    <div className="audit-feed-title"><Activity size={14}/> AI QA Agent · live browser activity ({timeline.length})</div>
                     {timeline.map((event,index)=>{const completedAction=event.status==="done"||Boolean(event.detail?.startsWith("Clicked '")||event.detail?.startsWith("Loaded page "));return <div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(completedAction?"done":event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>})}
-                    {isRunning && <div className="audit-worker-wait">The browser runner clicks non-destructive controls at mobile, tablet and desktop sizes, tests all selected device viewports, and records timings and screenshots in your Supabase audit record.</div>}
+                    {isRunning && <div className="audit-worker-wait"><strong>AUTONOMIQ Website QA Agent is assigned to this session.</strong><br/>It analyzes visible controls, plans safe interactions, highlights the target before clicking, verifies the resulting page state, and streams real Chromium screenshots here. Payments, sends, submissions, account changes and destructive actions are held for your confirmation.</div>}
                   </div>
                 </div>
               </div>
@@ -435,7 +443,7 @@ export default function WebsiteAuditsPage() {
               <div className="audit-results">
                 <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className="audit-dot completed"/>Completed</span><button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download PDF with screenshots</button></div></div>
                 <div className="audit-score-row">
-                  <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Health score</span></div>
+                  <div className="audit-metric"><strong>{result.score === null || result.score === undefined ? "—" : result.score}<small style={{fontSize:11}}>{result.score === null || result.score === undefined ? "" : "/100"}</small></strong><span>{result.testability === "not_testable" ? "Not testable" : "Health score"}</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
                   <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls clicked</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
@@ -475,7 +483,26 @@ export default function WebsiteAuditsPage() {
                   </div>
                 </> : null}
                 <p className="audit-muted">{result.summary}</p>
-                <p className="audit-muted">The PDF includes full-page and individual section screenshots, a usage guide for each page, device previews, every recorded click outcome, timings and findings.</p>
+                {result.aiAgent && (
+                  <section className="audit-ai-report">
+                    <div className="audit-ai-report-head">
+                      <div><span className="audit-kicker">Assigned AI agent</span><h2>{result.aiAgent.name || "AUTONOMIQ Website QA Agent"}</h2></div>
+                      <span className={"audit-ai-status " + (result.aiAgent.status === "active" ? "active" : "fallback")}>{result.aiAgent.status || "fallback"}</span>
+                    </div>
+                    <p className="audit-ai-model">{result.aiAgent.provider && result.aiAgent.model ? "Model: " + result.aiAgent.provider + " / " + result.aiAgent.model : "Deterministic browser safety checks remain active when an AI provider is unavailable."}</p>
+                    {result.aiAnalysis ? (
+                      <>
+                        <p className="audit-ai-summary">{result.aiAnalysis.executiveSummary}</p>
+                        {!!result.aiAnalysis.rootCauses?.length && <div className="audit-ai-section"><h3>What caused the problems</h3>{result.aiAnalysis.rootCauses.map((item,index) => <article key={"root-"+index}><strong>{String(item.issue || item.title || "Observed issue")}</strong><p>{String(item.evidence || item.impact || "")}</p></article>)}</div>}
+                        {!!result.aiAnalysis.priorityActions?.length && <div className="audit-ai-section"><h3>Recommended repair plan</h3>{result.aiAnalysis.priorityActions.map((item,index) => <article key={"fix-"+index}><strong>{String(item.priority || "NEXT")} · {String(item.title || "Recommended action")}</strong><p>{String(item.why || "")}</p>{Array.isArray(item.steps) && <ol>{item.steps.map((step,stepIndex) => <li key={stepIndex}>{String(step)}</li>)}</ol>}{item.expectedResult ? <small>Expected result: {String(item.expectedResult)}</small> : null}</article>)}</div>}
+                        {!!result.aiAnalysis.verifiedBehavior?.length && <div className="audit-ai-section"><h3>Verified behavior</h3><ul>{result.aiAnalysis.verifiedBehavior.map((item,index) => <li key={index}>{item}</li>)}</ul></div>}
+                        {!!result.aiAnalysis.blockedOrSkipped?.length && <div className="audit-ai-section"><h3>Not tested / requires confirmation</h3><ul>{result.aiAnalysis.blockedOrSkipped.map((item,index) => <li key={index}>{item}</li>)}</ul></div>}
+                        {!!result.aiAnalysis.nextSteps?.length && <div className="audit-ai-section"><h3>Next steps</h3><ol>{result.aiAnalysis.nextSteps.map((item,index) => <li key={index}>{item}</li>)}</ol></div>}
+                      </>
+                    ) : <p className="audit-muted">The AI model was unavailable for this run. Browser actions and deterministic findings are still reported, but no AI conclusion is claimed.</p>}
+                  </section>
+                )}
+                <p className="audit-muted">The PDF includes full-page and section screenshots, a website usage guide, device results, individual interaction outcomes, timings, the AI agent's explanation and prioritized fixes.</p>
                 {Object.entries(result.screenshotUrls || {}).length > 0 && (
                   <section className="audit-evidence-gallery">
                     <div className="audit-evidence-heading"><h2>Captured website images</h2><span>{Object.entries(result.screenshotUrls || {}).length} screenshots</span></div>
