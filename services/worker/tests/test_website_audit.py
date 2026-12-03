@@ -46,6 +46,14 @@ def test_unknown_controls_require_manual_confirmation():
     assert not safe
     assert "manual confirmation" in reason.lower()
 
+def test_word_matching_does_not_mistake_database_for_a_tab():
+    safe, reason = _control_safety({
+        "tag": "button", "role": "", "label": "Database connection",
+        "type": "button", "visible": True, "disabled": False,
+    })
+    assert not safe
+    assert "manual confirmation" in reason.lower()
+
 
 def test_private_network_targets_are_rejected():
     for url in ("http://127.0.0.1", "http://10.0.0.1", "http://169.254.169.254"):
