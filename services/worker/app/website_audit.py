@@ -679,6 +679,26 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     screenshots[f"page-{len(pages)+1:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
+            # Capture the first visible content sections individually so the PDF guide
+            # shows how each part of a long page is arranged, not only a full-page image.
+            try:
+                section_headings = page.locator("main h1,main h2,main h3,article h1,article h2,article h3")
+                for section_index in range(min(section_headings.count(), 5)):
+                    if len(screenshots) >= 100:
+                        break
+                    heading = section_headings.nth(section_index)
+                    heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
+                    section_slug = re.sub(r"[^a-z0-9]+", "-", heading_text.lower()).strip("-")[:36] or f"section-{section_index+1}"
+                    section = heading.locator("xpath=ancestor-or-self::section[1]")
+                    if section.count() == 0:
+                        section = heading.locator("xpath=..")
+                    try:
+                        if section.is_visible(timeout=800):
+                            screenshots[f"section-{len(pages)+1:02d}-{section_index+1:02d}-{section_slug}.png"] = section.screenshot(type="png", timeout=6000)
+                    except Exception:
+                        continue
+            except Exception:
+                pass
             interaction_runs = []
             for interaction_profile in INTERACTION_BREAKPOINTS:
                 try:
