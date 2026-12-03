@@ -850,7 +850,7 @@ export default function AIBuilderPage() {
               </form>
               {speechError && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"#e9a89a"}}>{speechError}</div>}
               {listening && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Recording… speak your request, then tap the microphone again to transcribe it.</div>}
-              {transcribing && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Transcribing your voice… your recording is processed securely and is not saved.</div>}
+              {transcribing && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Transcribing your voice… the recording is sent securely to Groq and is not stored by AUTONOMIQ.</div>}
               <div className="builder-disclaimer">AUTONOMIQ prepares tasks for review. External actions require explicit approval before execution.</div>
             </div>
           </section>
