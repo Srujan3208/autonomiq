@@ -21,6 +21,9 @@ function validateUrl(value: unknown): string | null {
 export async function GET(request: Request) {
   const { supabase, user, workspaceId } = await getRequestContext();
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const rpcClient = supabase as unknown as { rpc: (name: string) => Promise<{ data: unknown; error: unknown }> };
+  const { data: rawRunner } = await rpcClient.rpc("get_website_audit_runner_status");
+  const runner = Array.isArray(rawRunner) ? rawRunner[0] as { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null } : null;
   const url = new URL(request.url);
   const id = url.searchParams.get("id");
   if (id) {
@@ -29,14 +32,14 @@ export async function GET(request: Request) {
       .eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
     if (error) return jsonError("Could not load this website audit.", 500);
     if (!data) return jsonError("Website audit not found.", 404);
-    return Response.json({ job: data }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ job: data, runner }, { headers: { "Cache-Control": "no-store" } });
   }
   const { data, error } = await supabase.from("website_audit_jobs")
     .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,events,created_at,updated_at,finished_at")
     .eq("workspace_id", workspaceId).eq("user_id", user.id)
     .order("created_at", { ascending: false }).limit(25);
   if (error) return jsonError("Could not load website audit history.", 500);
-  return Response.json({ jobs: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ jobs: data ?? [], runner }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
