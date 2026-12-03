@@ -16,8 +16,10 @@ type SpeechRecognitionLike = {
   lang: string; continuous: boolean; interimResults: boolean;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
+  onstart: (() => void) | null;
+  onnomatch: (() => void) | null;
   onend: (() => void) | null;
-  start(): void; stop(): void;
+  start(): void; stop(): void; abort(): void;
 };
 type SpeechWindow = Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
@@ -213,56 +215,83 @@ export default function AIBuilderPage() {
   useEffect(() => { scrollToLatest("auto"); }, [messages, busy, phase]);
   useEffect(() => { if (window.matchMedia("(max-width: 560px)").matches) setSidebarOpen(false); }, []);
   useEffect(() => () => { speechRef.current?.stop(); }, []);
-    function toggleVoiceInput() {
+    async function toggleVoiceInput() {
     if (listening) {
-      speechRef.current?.stop();
+      try { speechRef.current?.stop(); } catch { speechRef.current?.abort(); }
       setListening(false);
       return;
     }
     const speechWindow = window as SpeechWindow;
     const SpeechApi = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!SpeechApi) {
-      setSpeechError("Voice input is not supported here. Try Chrome or use the keyboard.");
+      setSpeechError("Voice typing is not supported by this browser. Open AUTONOMIQ in the latest Chrome or type your request.");
       return;
     }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setSpeechError("Microphone access requires HTTPS and a browser that supports audio capture. Open the secure AUTONOMIQ website in Chrome.");
+      return;
+    }
+
     setSpeechError(null);
-    const recognition = new SpeechApi();
-    recognition.lang = "en-IN";
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    const basePrompt = prompt.trimEnd();
-    let finalTranscript = "";
-    recognition.onresult = (event) => {
-      const chunks: string[] = [];
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const item = event.results[i];
-        const text = String(item[0]?.transcript || "").trim();
-        if (!text) continue;
-        if (item.isFinal) chunks.push(text);
-      }
-      if (chunks.length) {
-        finalTranscript = [finalTranscript, ...chunks].filter(Boolean).join(" ").trim();
-        setPrompt([basePrompt, finalTranscript].filter(Boolean).join(basePrompt ? " " : ""));
-      }
-    };
-    recognition.onerror = (event) => {
-      setSpeechError(event.error === "not-allowed"
-        ? "Allow microphone access to use voice input."
-        : "Voice input stopped. Continue typing or try again.");
-      setListening(false);
-    };
-    recognition.onend = () => {
-      setListening(false);
-      speechRef.current = null;
-    };
-    speechRef.current = recognition;
+    let permissionStream: MediaStream | null = null;
     try {
+      // Trigger the browser's microphone permission prompt before starting speech recognition.
+      permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      permissionStream.getTracks().forEach(track => track.stop());
+      permissionStream = null;
+
+      const recognition = new SpeechApi();
+      recognition.lang = "en-IN";
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      const basePrompt = prompt.trimEnd();
+      recognition.onstart = () => setListening(true);
+      recognition.onresult = (event) => {
+        const finalParts: string[] = [];
+        const interimParts: string[] = [];
+        for (let i = 0; i < event.results.length; i++) {
+          const item = event.results[i];
+          const text = String(item[0]?.transcript || "").trim();
+          if (!text) continue;
+          (item.isFinal ? finalParts : interimParts).push(text);
+        }
+        const transcript = [...finalParts, ...interimParts].join(" ").trim();
+        if (transcript) setPrompt([basePrompt, transcript].filter(Boolean).join(basePrompt ? " " : ""));
+      };
+      recognition.onerror = (event) => {
+        const messages: Record<string, string> = {
+          "not-allowed": "Microphone permission was denied. Allow microphone access for AUTONOMIQ in your browser's site settings, then try again.",
+          "service-not-allowed": "The browser speech service is blocked. Check browser permissions or use the latest Chrome.",
+          "audio-capture": "No working microphone was found. Connect or enable a microphone and try again.",
+          "network": "The browser speech service could not connect. Check your internet connection and retry.",
+          "no-speech": "No speech was detected. Tap the microphone and speak clearly.",
+          "language-not-supported": "English (India) speech recognition is unavailable in this browser.",
+          "aborted": "Voice input was stopped."
+        };
+        setSpeechError(messages[event.error] || "Voice input failed (" + event.error + "). Check microphone permissions and try again.");
+        setListening(false);
+      };
+      recognition.onnomatch = () => setSpeechError("Speech was not recognised. Please speak clearly and try again.");
+      recognition.onend = () => {
+        setListening(false);
+        if (speechRef.current === recognition) speechRef.current = null;
+      };
+      speechRef.current = recognition;
       recognition.start();
-      setListening(true);
-    } catch {
-      setListening(false);
+    } catch (error) {
+      permissionStream?.getTracks().forEach(track => track.stop());
       speechRef.current = null;
-      setSpeechError("The microphone could not start. Please try again.");
+      setListening(false);
+      const name = error instanceof Error ? error.name : "";
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setSpeechError("Microphone permission is blocked. Allow microphone access for AUTONOMIQ in the browser site settings.");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        setSpeechError("No microphone is available on this device.");
+      } else if (name === "NotReadableError" || name === "TrackStartError") {
+        setSpeechError("The microphone is busy in another app. Close other recording apps and retry.");
+      } else {
+        setSpeechError("The microphone could not start. Check browser permissions and try again.");
+      }
     }
   }
   async function exportArtifact(format: "pdf" | "docx") {
