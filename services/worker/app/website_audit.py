@@ -266,6 +266,11 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         return False, "Disabled"
     if button_type == "submit" or meta.get("insideForm") and tag in {"input", "select", "textarea"}:
         return False, "Form submission or form-state changes are never triggered automatically"
+    if tag == "input" and button_type in {"checkbox", "radio"} and not any(
+        re.search(r"\\b" + re.escape(word) + r"\\b", label)
+        for word in ("filter", "sort", "show", "hide", "expand", "collapse")
+    ):
+        return False, "Toggle semantics are unclear or may change account preferences; user confirmation required"
     if meta.get("download") or href.startswith(("mailto:", "tel:", "javascript:")):
         return False, "Download or external-protocol action is not triggered automatically"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in BLOCKED_CONTROL_WORDS):
@@ -282,7 +287,7 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         if not meta.get("insideForm") and re.search(r"\b(sort|filter|category|view|device)\b", label):
             return True, "Read-only sorting or filtering option"
         return False, "Dropdown selection can change page or account state; user confirmation required"
-    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaPressed") is not None:
+    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup"):
         return True, "Accessible UI toggle"
     if label in {"english", "kannada", "ಕನ್ನಡ", "hindi", "हिन्दी", "தமிழ்", "తెలుగు"}:
         return True, "Language selection control"
@@ -464,6 +469,12 @@ def _exercise_controls(
             continue
 
         before_url = page.url
+        original_checked = None
+        if meta.get("tag") == "input" and meta.get("type") in {"checkbox", "radio"}:
+            try:
+                original_checked = locator.is_checked(timeout=1000)
+            except Exception:
+                original_checked = None
         started = time.perf_counter()
         try:
             try:
@@ -546,9 +557,17 @@ def _exercise_controls(
             duration = round((settled_at - started) * 1000)
             after_url = str(after.get("url") or before_url)
             tested_control_count += 1
+            if original_checked is not None:
+                try:
+                    locator.set_checked(original_checked, timeout=1500)
+                    page.wait_for_timeout(120)
+                except Exception:
+                    if on_progress:
+                        on_progress(74, "testing_functionality",
+                                    f"Could not restore the original state of '{label}' after the isolated toggle check.")
             details.append({"label": label, "status": "passed", "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration,
-                            "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
+                            "reason": ("Clicked and restored the original toggle state" if original_checked is not None else ("Clicked; URL changed" if after_url != before_url else "Click completed and settled"))})
             if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
