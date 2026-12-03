@@ -31,6 +31,16 @@ async function consume(key: string, maximum: number) {
   return data === true;
 }
 
+async function resolveIdentity(email: string) {
+  const { data, error } = await admin.rpc("lookup_auth_user_workspace", { p_email: email });
+  if (error) {
+    console.error(JSON.stringify({ event: "login_audit_identity_lookup_failed", code: error.code }));
+    return { actor_id: null, workspace_id: null };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  return { actor_id: row?.user_id ?? null, workspace_id: row?.workspace_id ?? null };
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin");
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
@@ -67,9 +77,9 @@ Deno.serve(async (req) => {
       consume("login-account:" + email, 8),
     ]);
     if (!ipAllowed || !accountAllowed) {
+      const identity = await resolveIdentity(email);
       await admin.from("audit_events").insert({
-        actor_id: null,
-        workspace_id: null,
+        ...identity,
         action: "auth.login_rate_limited",
         resource_type: "authentication",
         outcome: "denied",
@@ -91,9 +101,9 @@ Deno.serve(async (req) => {
   const signInClient = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await signInClient.auth.signInWithPassword({ email, password });
   if (error || !data.session) {
+    const identity = await resolveIdentity(email);
     const { error: auditError } = await admin.from("audit_events").insert({
-      actor_id: null,
-      workspace_id: null,
+      ...identity,
       action: "auth.login_failed",
       resource_type: "authentication",
       outcome: "failure",
