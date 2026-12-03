@@ -54,7 +54,7 @@ def request_website_qa_json(
             "Authorization": f"Bearer {service_key}",
             "apikey": service_key,
             "Content-Type": "application/json",
-            "X-Request-ID": f"website-qa-{uuid.uuid4()}",
+            "X-Request-ID": str(uuid.uuid4()),
         },
         json={
             "workspaceId": workspace_id,
