@@ -224,8 +224,8 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         return True, "Language selection control"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in SAFE_CONTROL_WORDS):
         return True, "Non-destructive UI control"
-    if tag in {"button", "input"} and button_type in {"button", "checkbox", "radio"}:
-        return True, "Native non-submit control; isolated test state"
+    if tag == "input" and button_type in {"button", "checkbox", "radio"}:
+        return True, "Native non-submit input control; isolated test state"
     return False, "Action semantics are unclear; user confirmation required"
 
 
