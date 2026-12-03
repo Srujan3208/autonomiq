@@ -63,7 +63,8 @@ export default function Home() {
   const visibleWorkflows = workflows.filter(item=>workflowFilter==="draft"?item.status==="draft":workflowFilter==="projects"?item.status!=="draft":true);
   const [saving,setSaving] = useState(false);
   const [runs,setRuns] = useState<WorkflowRun[]>([]);
-  const [agents,setAgents] = useState<AgentRecord[]>([]);\n  const [showAgentEditor,setShowAgentEditor] = useState(false);\n  const [agentSaving,setAgentSaving] = useState(false);\n  const [agentForm,setAgentForm] = useState({id:"",name:"New AI agent",description:"Configure this agent with a clear task and approved tools.",provider:"openrouter",model:"gpt-4o-mini",systemPrompt:"You are an AUTONOMIQ workflow agent. Follow the task instructions and return concise structured results.",temperature:"0.2",maxTokens:"1200",isActive:true});
+  const [agents,setAgents] = useState<AgentRecord[]>([]);
+  const [showAgentEditor,setShowAgentEditor] = useState(false);\n  const [agentSaving,setAgentSaving] = useState(false);\n  const [agentForm,setAgentForm] = useState({id:"",name:"New AI agent",description:"Configure this agent with a clear task and approved tools.",provider:"openrouter",model:"gpt-4o-mini",systemPrompt:"You are an AUTONOMIQ workflow agent. Follow the task instructions and return concise structured results.",temperature:"0.2",maxTokens:"1200",isActive:true});
   const [integrationRecords,setIntegrationRecords] = useState<IntegrationRecord[]>([]);
   const [showProviderForm,setShowProviderForm] = useState(false);
   const [providerName,setProviderName] = useState("openrouter");
