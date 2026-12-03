@@ -606,8 +606,9 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         Paragraph(html.escape(report["summary"]), styles["AuditBody"]),
     ]
     summary = report["summaryCounts"]
+    score_label = f"{report['score']}/100" if isinstance(report.get("score"), (int, float)) else "Not testable"
     data = [["Health score", "Pages tested", "Passed checks", "Findings"],
-            [f"{report['score']}/100", str(report["pagesTested"]), str(summary["passed"]), str(summary["findings"])]]
+            [score_label, str(report["pagesTested"]), str(summary["passed"]), str(summary["findings"])]]
     table = Table(data, colWidths=[42*mm]*4)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#34205c")),
@@ -620,15 +621,57 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         ("TOPPADDING", (0,0), (-1,-1), 7), ("BOTTOMPADDING", (0,0), (-1,-1), 7),
     ]))
     story += [table]
+    agent = report.get("aiAgent") if isinstance(report.get("aiAgent"), dict) else {}
+    analysis = report.get("aiAnalysis") if isinstance(report.get("aiAnalysis"), dict) else {}
+    story.append(Paragraph("AI QA Agent assessment", styles["AuditH"]))
+    if agent:
+        agent_label = f"{agent.get('name', 'AUTONOMIQ Website QA Agent')} · status: {agent.get('status', 'fallback')} · AI-planned pages: {agent.get('plannedPages', 0)}"
+        if agent.get("provider") or agent.get("model"):
+            agent_label += f" · model: {agent.get('provider', 'auto')} / {agent.get('model', 'auto')}"
+        story.append(Paragraph(html.escape(agent_label), styles["AuditSmall"]))
+    if analysis:
+        story.append(Paragraph("<b>Executive explanation</b>", styles["AuditSmall"]))
+        story.append(Paragraph(html.escape(str(analysis.get("executiveSummary") or "")), styles["AuditBody"]))
+        for heading, key in [("Root-cause analysis", "rootCauses"), ("Prioritized repair plan", "priorityActions")]:
+            items = analysis.get(key) if isinstance(analysis.get(key), list) else []
+            if items:
+                story.append(Paragraph(f"<b>{heading}</b>", styles["AuditSmall"]))
+                for item in items[:8]:
+                    if not isinstance(item, dict):
+                        continue
+                    title = html.escape(str(item.get("issue") or item.get("title") or "Finding")[:180])
+                    detail = html.escape(str(item.get("evidence") or item.get("why") or item.get("impact") or "")[:600])
+                    priority = html.escape(str(item.get("priority") or item.get("confidence") or "")[:40])
+                    steps = item.get("steps") if isinstance(item.get("steps"), list) else []
+                    story.append(Paragraph(f"• <b>{priority} {title}</b> — {detail}", styles["AuditSmall"]))
+                    for step in steps[:6]:
+                        story.append(Paragraph("  – " + html.escape(str(step)[:400]), styles["AuditSmall"]))
+                    if item.get("expectedResult"):
+                        story.append(Paragraph("<i>Expected result:</i> " + html.escape(str(item.get("expectedResult"))[:400]), styles["AuditSmall"]))
+        for heading, key in [("Verified behavior", "verifiedBehavior"), ("Blocked or skipped checks", "blockedOrSkipped"), ("Next steps", "nextSteps")]:
+            items = analysis.get(key) if isinstance(analysis.get(key), list) else []
+            if items:
+                story.append(Paragraph(f"<b>{heading}</b>", styles["AuditSmall"]))
+                for item in items[:10]:
+                    story.append(Paragraph("• " + html.escape(str(item)[:500]), styles["AuditSmall"]))
+    else:
+        story.append(Paragraph("AI explanation was unavailable for this run. The browser evidence and deterministic findings below remain authoritative; no AI-generated conclusion is claimed.", styles["AuditBody"]))
     if screenshots:
         story.append(Paragraph("Browser evidence", styles["AuditH"]))
+        embedded = 0
         for name, image_bytes in screenshots.items():
-            story.append(Paragraph(html.escape(name), styles["AuditBody"]))
+            if embedded >= 36:
+                story.append(Paragraph("Additional screenshots are available from the private audit evidence store.", styles["AuditSmall"]))
+                break
             try:
+                story.append(Paragraph(html.escape(name), styles["AuditBody"]))
                 story.append(ReportImage(io.BytesIO(image_bytes), width=165*mm, height=90*mm, kind="proportional"))
                 story.append(Spacer(1, 3*mm))
+                embedded += 1
             except Exception:
-                story.append(Paragraph("Screenshot could not be embedded in the PDF.", styles["AuditSmall"]))
+                story.append(Paragraph(f"{html.escape(name)} — screenshot could not be embedded.", styles["AuditSmall"]))
+    else:
+        story.append(Paragraph("No browser screenshots were captured because Chromium could not render a usable page. This report contains navigation diagnostics only; it does not claim visual inspection or successful interactions.", styles["AuditBody"]))
     story.append(Paragraph("Website usage guide — observed page structure", styles["AuditH"]))
     story.append(Paragraph(
         "This guide is compiled from visible headings, navigation labels, controls and form labels observed by the browser. It documents what the crawler could see; it does not assume the business meaning of unlabeled actions or claim that protected actions were completed.",
@@ -855,7 +898,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 try:
                     section_headings = page.locator("h1,h2,h3")
                     for section_index in range(section_headings.count()):
-                        if len(screenshots) >= 100:
+                        if len(screenshots) >= 40:
                             break
                         heading = section_headings.nth(section_index)
                         heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
