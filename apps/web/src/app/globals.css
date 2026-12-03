@@ -1498,3 +1498,14 @@ body{
 .execution-modal pre{margin:0;padding:18px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d5ed;font:10px/1.7 ui-monospace,SFMono-Regular,monospace}
 .executions-spin{animation:executionsSpin .9s linear infinite}@keyframes executionsSpin{to{transform:rotate(360deg)}}
 @media(max-width:680px){.executions-heading{align-items:flex-start;padding:15px;flex-direction:column}.executions-refresh{align-self:flex-start}.executions-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.execution-row{align-items:flex-start;flex-wrap:wrap;padding:13px}.execution-main{flex-basis:100%}.execution-meta{justify-items:start;display:flex;align-items:center}.execution-actions{margin-left:auto}.executions-filters{gap:5px}.executions-filters button{padding:0 9px;font-size:9px}}
+
+
+/* AI agent cards: prevent browser-default white buttons and expose duplicate data safely. */
+.agent-card{min-width:0;overflow:hidden}
+.agent-card-top i{max-width:68%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-card-actions{margin-top:9px;padding-top:9px;border-top:1px solid #27304a}
+.agent-card-actions>button:first-child{min-width:0;min-height:34px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:1px solid #303b5a;border-radius:8px;background:#121a30;color:#c5ceea;font-size:10px;font-weight:650}
+.agent-card-actions>button:first-child:hover{border-color:#596aff;background:#1a2442;color:#fff}
+.agent-card-actions .agent-delete{flex:0 0 34px}
+@media(max-width:760px){.agent-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.agent-card,.create-agent-card{min-height:190px;padding:12px}.agent-card h3{font-size:11px}.agent-meta{gap:8px;flex-wrap:wrap}.agent-card-actions>button:first-child{font-size:9px;padding:0 7px}}
+@media(max-width:420px){.agent-grid{grid-template-columns:1fr}.agent-card,.create-agent-card{min-height:unset}}
