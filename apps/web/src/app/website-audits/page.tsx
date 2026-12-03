@@ -663,7 +663,7 @@ export default function WebsiteAuditsPage() {
                 <button type="button" className="audit-preview-fullscreen-toggle" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else if (previewStageRef.current?.requestFullscreen) void previewStageRef.current.requestFullscreen(); }} aria-label={previewFullscreen ? "Exit full screen preview" : "Enter full screen preview"} title={previewFullscreen ? "Exit full screen" : "Full screen"}>
                   {previewFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
                 </button>
-                <div className={"audit-device-frame audit-device-" + frameMetrics(previewDevice).kind + (previewDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(previewDevice).width, height: frameMetrics(previewDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
+                <div className={"audit-device-frame audit-device-" + frameMetrics(previewDevice).kind + (previewDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(previewDevice).width, height: frameMetrics(previewDevice).height, transform: (previewFullscreen ? "scale(" : "translateX(-50%) scale(") + previewScale + ")"}}>
                   {frameMetrics(previewDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
                   {frameMetrics(previewDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
                   <div className="audit-device-screen" style={{width: previewDevice.width, height: previewDevice.height}}>
