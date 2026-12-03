@@ -25,6 +25,7 @@ def local_site():
                   <button type='button'>Explore features</button>
                   <button type='button'>Read more</button>
                   <button type='button'>Delete account</button>
+                  <label for='sort'>Sort by</label><select id='sort' aria-label='Sort by'><option value='relevance'>Relevance</option><option value='price'>Price</option><option value='rating'>Rating</option></select>
                   <form method='post' action='/submit'><input required name='email' type='email'><button type='submit'>Submit</button></form>
                 </body></html>""",
                 "/about": """<!doctype html><html><head><title>About page</title></head><body>
@@ -120,6 +121,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     home_actions = report["pages"][0]["interactions"]["details"]
     assert any(item["label"] == "Explore features" and item["status"] == "passed" for item in home_actions)
     assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
+    assert any(item["label"].startswith("Sort by:") and item["status"] == "passed" for item in home_actions), "Safe sort dropdown options should be exercised and reported."
     assert {item.get("viewport") for item in home_actions if item["status"] == "passed"} >= {"Mobile 390×844", "Tablet 820×1180", "Desktop 1440×900"}
     assert any(item["label"] == "Delete account" and item["status"] == "needs_confirmation" for item in home_actions)
     assert any(name.startswith("page-01-") for name in screenshots)
