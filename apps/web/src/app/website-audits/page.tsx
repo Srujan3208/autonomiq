@@ -142,7 +142,7 @@ export default function WebsiteAuditsPage() {
     const stage = previewStageRef.current;
     if (!stage) return;
     const baseDevice: DevicePreset = selectedDevice === "custom"
-      ? { id: "custom-device", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
+      ? { id: customWidth >= 1800 ? "desktop-custom" : customWidth > 1100 ? "laptop-custom" : customWidth > 600 ? "tablet-custom" : "phone-custom", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
       : devicePresets.find(item => item.id === selectedDevice) || devicePresets[0];
     const device = previewLandscape ? { ...baseDevice, width: baseDevice.height, height: baseDevice.width } : baseDevice;
     const updateScale = () => {
