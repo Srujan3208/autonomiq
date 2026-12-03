@@ -504,7 +504,7 @@ def _exercise_controls(
                         on_progress(74, "testing_functionality",
                                     f"Selected '{option.get('label') or option['value']}' in '{label}' · {viewport_label}",
                                     _live_screenshot(page), page.url)
-                if original_value:
+                if original_value is not None:
                     try:
                         locator.select_option(original_value, timeout=2500)
                         page.wait_for_timeout(150)
