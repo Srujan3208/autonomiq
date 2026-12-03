@@ -273,6 +273,8 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
     if tag == "a" or role == "link":
         if not meta.get("sameOrigin"):
             return False, "External navigation is not followed automatically"
+        if str(meta.get("target") or "").lower() == "_blank":
+            return False, "New-tab navigation is not followed automatically"
         if re.search(r"/(logout|log-out|signout|sign-out|delete|remove|unsubscribe|checkout|payment|purchase)(?:/|$)", href):
             return False, "Protected or consequential navigation requires user confirmation"
         return True, "Same-origin navigation link"
