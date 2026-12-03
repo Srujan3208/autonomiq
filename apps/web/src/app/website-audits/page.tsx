@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
 import "./website-audits.css";
 
@@ -406,7 +407,7 @@ export default function WebsiteAuditsPage() {
     <main className="audit-page">
       <div className="audit-shell">
         <div className="audit-top">
-          <div className="audit-brand"><span className="audit-brand-mark"><img src="/autonomiq-mark.svg" alt="" width="22" height="22"/></span>AUTONOMIQ <span style={{fontWeight:500,color:"#8a8795"}}>· Website Lab</span></div>
+          <div className="audit-brand"><span className="audit-brand-mark"><Image src="/autonomiq-mark.svg" alt="" width={22} height={22} priority/></span>AUTONOMIQ <span style={{fontWeight:500,color:"#8a8795"}}>· Website Lab</span></div>
           <Link className="audit-back" href="/ai-builder"><ArrowLeft size={14}/> Back to AI Builder</Link>
         </div>
 
