@@ -358,3 +358,10 @@
  .audit-device-frame{left:50%}
 }
 @media(prefers-reduced-motion:reduce){.audit-preview-stage *{scroll-behavior:auto!important;transition:none!important}}
+
+
+.audit-preview-stage{position:relative;isolation:isolate}
+.audit-preview-fullscreen-toggle{position:absolute;z-index:20;top:10px;right:10px;width:36px;height:36px;display:grid;place-items:center;border:1px solid rgba(130,145,190,.28);border-radius:9px;background:rgba(7,11,23,.88);color:#eaf1ff;backdrop-filter:blur(12px);cursor:pointer}
+.audit-preview-fullscreen-toggle:hover{border-color:#35fee4;color:#35fee4}
+.audit-brand-mark img{display:block;width:22px;height:22px;object-fit:contain;filter:drop-shadow(0 0 7px rgba(53,254,228,.28))}
+.audit-preview-stage:fullscreen .audit-preview-fullscreen-toggle{position:fixed;top:16px;right:16px}
