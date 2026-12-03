@@ -452,7 +452,7 @@ export default function WebsiteAuditsPage() {
                     ) : <p className="audit-muted">The AI model was unavailable for this run. Browser actions and deterministic findings are still reported, but no AI conclusion is claimed.</p>}
                   </section>
                 )}
-                <p className="audit-muted">The PDF includes full-page and section screenshots, a website usage guide, device results, individual interaction outcomes, timings, the AI agent's explanation and prioritized fixes.</p>
+                <p className="audit-muted">The PDF includes full-page and section screenshots, a website usage guide, device results, individual interaction outcomes, timings, the AI agent explanation and prioritized fixes.</p>
                 {Object.entries(result.screenshotUrls || {}).length > 0 && (
                   <section className="audit-evidence-gallery">
                     <div className="audit-evidence-heading"><h2>Captured website images</h2><span>{Object.entries(result.screenshotUrls || {}).length} screenshots</span></div>
