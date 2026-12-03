@@ -10,18 +10,6 @@ import {
   ShieldCheck, Sparkles, Sun, Workflow, Zap, LogOut, Trash2, Mic, MicOff, FileText, FileDown
 } from "lucide-react";
 
-type SpeechRecognitionResultLike = { readonly length: number; readonly [index: number]: { transcript?: string }; readonly isFinal?: boolean };
-type SpeechRecognitionEventLike = { resultIndex: number; results: { readonly length: number; readonly [index: number]: SpeechRecognitionResultLike } };
-type SpeechRecognitionLike = {
-  lang: string; continuous: boolean; interimResults: boolean;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onstart: (() => void) | null;
-  onnomatch: (() => void) | null;
-  onend: (() => void) | null;
-  start(): void; stop(): void; abort(): void;
-};
-type SpeechWindow = Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
 type PlanStep = { id?: string; title?: string; description?: string; kind?: string; status?: string };
 type PlanResult = {
   title?: string; summary?: string; steps?: PlanStep[];
