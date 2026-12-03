@@ -213,11 +213,21 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         return False, "Form submission is intentionally not triggered"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in BLOCKED_CONTROL_WORDS):
         return False, "Potentially destructive or externally consequential action"
-    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup"):
+    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaPressed") is not None:
         return True, "Accessible UI toggle"
+    if label in {"english", "kannada", "ಕನ್ನಡ", "hindi", "हिन्दी", "தமிழ்", "తెలుగు"}:
+        return True, "Language selection control"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in SAFE_CONTROL_WORDS):
         return True, "Non-destructive UI control"
     return False, "Action semantics are unclear; manual confirmation required"
+
+
+def _is_expected_request_abort(failure: str | None) -> bool:
+    """Return true for browser cancellations caused by navigation or our request guard."""
+    normalized = str(failure or "").upper().replace(" ", "")
+    return any(marker in normalized for marker in (
+        "ERR_ABORTED", "ERR_BLOCKED_BY_CLIENT", "BLOCKEDBYCLIENT"
+    ))
 
 
 def _discover_sitemap_urls(page, target: str, origin: tuple) -> list[str]:
@@ -309,6 +319,7 @@ def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
               label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
               ariaExpanded: el.getAttribute('aria-expanded'),
               ariaHaspopup: el.getAttribute('aria-haspopup'),
+              ariaPressed: el.getAttribute('aria-pressed'),
               disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
               visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
             })""")
@@ -600,7 +611,13 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         queue.extend(url for url in sitemap_pages if url not in queue)
         page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text}") if msg.type == "error" else None)
         page.on("pageerror", lambda exc: page_errors.append(str(exc)))
-        page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url}: {req.failure}"))
+        def record_failed_request(req):
+            failure = str(req.failure or "")
+            if _is_expected_request_abort(failure):
+                return
+            failed_requests.append(f"{req.method} {req.url}: {failure}")
+
+        page.on("requestfailed", record_failed_request)
         page.on("response", lambda res: http_errors.append({"url": res.url, "status": res.status}) if res.status >= 400 else None)
 
         while queue and (max_pages == 0 or len(pages) < max_pages) and time.monotonic() - started < MAX_RUNTIME_SECONDS:
