@@ -398,3 +398,19 @@
  .audit-history-actions{flex-wrap:wrap;justify-content:flex-end}
  .audit-history{max-height:420px}
 }
+
+/* Hide AUTONOMIQ's host-panel scrollbars in Website Lab without disabling scrolling.
+   The target website runs inside its own frame and keeps its own native scroll behavior. */
+.audit-action-feed,
+.audit-history,
+.audit-preview-stage {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.audit-action-feed::-webkit-scrollbar,
+.audit-history::-webkit-scrollbar,
+.audit-preview-stage::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
