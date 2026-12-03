@@ -301,17 +301,25 @@ def _exercise_controls(page, page_url: str) -> dict:
             before_url = page.url
             started = time.perf_counter()
             locator.click(timeout=2500)
-            page.wait_for_timeout(120)
+            clicked_at = time.perf_counter()
+            try:
+                page.wait_for_load_state("networkidle", timeout=1200)
+            except Exception:
+                page.wait_for_timeout(250)
+            settled_at = time.perf_counter()
             after = page.evaluate("""() => ({
               url: location.href,
               title: document.title,
               expanded: document.activeElement?.getAttribute('aria-expanded') || null
             })""")
             revealed_links = page.locator("a[href]").evaluate_all("(els) => els.map(el => el.href)")
-            duration = round((time.perf_counter() - started) * 1000)
+            click_ms = round((clicked_at - started) * 1000)
+            settle_ms = round((settled_at - clicked_at) * 1000)
+            duration = round((settled_at - started) * 1000)
             after_url = str(after.get("url") or before_url)
-            details.append({"label": label, "status": "passed", "durationMs": duration,
-                            "reason": "Clicked; URL changed" if after_url != before_url else "Click completed"})
+            details.append({"label": label, "status": "passed", "clickMs": click_ms,
+                            "settleMs": settle_ms, "durationMs": duration,
+                            "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
             original = urlparse(page_url)
             candidates = [after_url] + [str(item) for item in revealed_links]
             for candidate in candidates:
