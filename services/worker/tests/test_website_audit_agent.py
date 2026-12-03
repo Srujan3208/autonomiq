@@ -1,0 +1,72 @@
+from app import website_audit_agent
+
+
+def test_parse_json_accepts_fenced_model_output():
+    parsed = website_audit_agent._parse_json('''```json
+{"orderedIndices":[2,1],"rationale":"menu first"}
+```''')
+    assert parsed == {"orderedIndices": [2, 1], "rationale": "menu first"}
+
+
+def test_control_planner_filters_untrusted_model_indices(monkeypatch):
+    monkeypatch.setattr(
+        website_audit_agent,
+        "request_website_qa_json",
+        lambda *_args, **_kwargs: {
+            "data": {"orderedIndices": [2, 999, 1, 2, "1"], "rationale": "Prioritize menu."},
+            "provider": "groq",
+            "model": "test-model",
+            "requestId": "test-request",
+        },
+    )
+    planner, state = website_audit_agent.build_control_planner("workspace", "user")
+    plan = planner({
+        "pageUrl": "https://example.com/?token=must-not-be-shared",
+        "viewport": "Mobile 390x844",
+        "controls": [
+            {"index": 1, "tag": "button", "label": "Open menu"},
+            {"index": 2, "tag": "a", "label": "About"},
+        ],
+    })
+    assert plan["orderedIndices"] == [2, 1]
+    assert state["plannedPages"] == 1
+    assert state["status"] == "active"
+    assert plan["provider"] == "groq"
+
+
+def test_ai_analysis_cannot_claim_pass_when_browser_never_rendered(monkeypatch):
+    monkeypatch.setattr(
+        website_audit_agent,
+        "request_website_qa_json",
+        lambda *_args, **_kwargs: {
+            "data": {
+                "overallStatus": "passed",
+                "executiveSummary": "Everything works.",
+                "verifiedBehavior": ["All controls work."],
+                "blockedOrSkipped": [],
+                "nextSteps": [],
+            },
+            "provider": "groq",
+            "model": "test-model",
+            "requestId": "test-request",
+        },
+    )
+    result = website_audit_agent.analyze_website_audit(
+        "workspace",
+        "user",
+        {
+            "targetUrl": "https://example.com",
+            "pagesAttempted": 1,
+            "pagesTested": 0,
+            "testability": "not_testable",
+            "summary": "Chromium could not load the page.",
+            "coverage": {"controlsTested": 0, "viewportProfilesTested": 0},
+            "pages": [],
+            "findings": [],
+        },
+    )
+    assert result is not None
+    assert result["status"] == "not_testable"
+    assert "not testable" in result["executiveSummary"].lower()
+    assert result["verifiedBehavior"] == []
+    assert any("no controls were clicked" in item for item in result["blockedOrSkipped"])
