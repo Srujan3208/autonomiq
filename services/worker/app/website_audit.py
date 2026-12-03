@@ -973,29 +973,33 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
 
         # Test the homepage at every selected physical device CSS viewport.
         viewport_results = []
-        try:
-            if not mobile_enabled:
-                viewport_results = [{"skipped": True}]
-                mobile = {"skipped": True}
-            else:
-                if on_progress:
-                    on_progress(82, "checking_responsive")
-                captured_groups = set()
-                for profile in viewport_profiles:
+        if not mobile_enabled:
+            mobile = {"skipped": True}
+        elif not pages or not pages[0].get("testable"):
+            mobile = {"skipped": True, "reason": "Homepage could not be verified by Chromium; responsive checks were not run."}
+            if on_progress:
+                on_progress(82, "checking_responsive",
+                            "Responsive checks skipped: the homepage did not pass browser navigation readiness.")
+        else:
+            if on_progress:
+                on_progress(82, "checking_responsive", "Testing the selected real-device viewport matrix.")
+            captured_groups = set()
+            for profile_index, profile in enumerate(viewport_profiles):
+                try:
                     page.set_viewport_size({"width": profile["width"], "height": profile["height"]})
                     page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                     page.wait_for_timeout(450)
                     metrics = _page_metrics(page)
-                    if on_progress:
-                        on_progress(82, "checking_responsive",
-                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px",
-                                    _live_screenshot(page), target)
                     item = {**profile, "metrics": metrics}
                     viewport_results.append(item)
                     if metrics.get("horizontalOverflow"):
                         _finding(findings, "Responsive layout overflows horizontally", "high" if profile["group"] == "Phones" else "medium", "Responsive",
                                  f"The page exceeds the {profile['width']}px viewport on {profile['device']}.",
                                  target, "Fix fixed-width containers, overflowing grids, long strings and media sizing at this viewport.")
+                    if on_progress:
+                        on_progress(82, "checking_responsive",
+                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px",
+                                    _live_screenshot(page), target)
                     group = profile["group"].lower()
                     screenshot_name = {"phones": "mobile-home.png", "tablets": "tablet-home.png", "laptops & desktops": "desktop-home.png"}.get(group)
                     if screenshot_name and group not in captured_groups:
@@ -1004,12 +1008,18 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                             captured_groups.add(group)
                         except Exception:
                             pass
-                mobile = next((x["metrics"] for x in viewport_results if x.get("group") == "Phones"), {})
-        except Exception as exc:
-            mobile = {"error": str(exc)[:200]}
-            _finding(findings, "Responsive viewport testing could not complete", "medium", "Responsive",
-                     "The browser could not complete the requested device profile checks.", str(exc)[:220],
-                     "Verify that the site can render at mobile, tablet and desktop CSS viewport sizes.")
+                except Exception as exc:
+                    viewport_results.append({**profile, "error": str(exc)[:180]})
+                    if on_progress:
+                        on_progress(82, "checking_responsive",
+                                    f"{profile['device']} viewport could not be verified: {str(exc)[:140]}")
+            mobile = next((x["metrics"] for x in viewport_results if x.get("group") == "Phones" and x.get("metrics")), {})
+            if not mobile:
+                mobile = {"error": "No phone viewport completed successfully."}
+                _finding(findings, "Responsive viewport testing could not complete", "medium", "Responsive",
+                         "Chromium could not complete any requested device profile checks.",
+                         "; ".join(str(x.get("error") or "") for x in viewport_results if x.get("error"))[:300],
+                         "Verify that the site can render at mobile, tablet and desktop CSS viewport sizes.")
         browser.close()
 
     for item in http_errors:
@@ -1039,10 +1049,12 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                  " | ".join(blocked_requests[:3]), "Check whether the site references private-network resources; these are intentionally not fetched.")
 
     counts = defaultdict(int)
-    for f in findings:
-        counts[f["severity"]] += 1
+    for finding in findings:
+        counts[finding["severity"]] += 1
     penalties = {"critical": 24, "high": 12, "medium": 5, "low": 2}
-    score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items())))
+    testable_pages = [page for page in pages if page.get("testable")]
+    pages_tested = len(testable_pages)
+    score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items()))) if pages_tested else None
     controls_found = sum(int((p.get("interactions") or {}).get("found") or 0) for p in pages)
     controls_tested = sum(int((p.get("interactions") or {}).get("tested") or 0) for p in pages)
     controls_skipped = sum(int((p.get("interactions") or {}).get("skipped") or 0) for p in pages)
@@ -1050,25 +1062,35 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     interaction_failures = sum(int((p.get("interactions") or {}).get("failures") or 0) for p in pages)
     forms_checked = sum(int((p.get("interactions") or {}).get("formsChecked") or 0) for p in pages)
     crawl_complete = not queue and (max_pages == 0 or len(pages) < max_pages)
+    test_complete = crawl_complete and pages_tested == len(pages) and pages_tested > 0
+    testability = "not_testable" if pages_tested == 0 else ("testable" if test_complete else "partial")
     if queue:
         _finding(findings, "Website crawl did not reach every discovered page", "medium", "Coverage",
                  "The crawl stopped before the discovered same-origin URL queue was empty.",
-                 f"{len(queue)} URL(s) remained in the queue after {len(pages)} page(s).",
+                 f"{len(queue)} URL(s) remained in the queue after {len(pages)} attempted page(s).",
                  "Run the audit again or inspect the remaining URL queue and site crawl behavior.")
-    passed = max(0, len(pages) * 5 + controls_tested + len(viewport_results) - len(findings))
+    passed = max(0, pages_tested * 5 + controls_tested + sum(1 for x in viewport_results if x.get("metrics")) - len(findings))
+    summary = (
+        f"Browser could not complete a testable session. {len(pages)} page(s) attempted, 0 successfully verified, "
+        f"0 controls clicked and no responsive profile was counted as passed. This result is NOT TESTABLE, not a passing audit."
+        if pages_tested == 0 else
+        f"Browser-tested {pages_tested} of {len(pages)} attempted discoverable same-origin page(s); {controls_tested} safe control actions exercised and {forms_checked} unique forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s)."
+    )
     report = {
         "engine": "playwright-chromium-v2",
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-        "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
+        "score": score, "testability": testability, "pagesAttempted": len(pages), "pagesTested": pages_tested,
+        "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
         "mobile": mobile, "viewportResults": viewport_results,
         "device": {"name": device_name, "width": viewport_width, "height": viewport_height}, "findings": findings,
         "summaryCounts": {"passed": passed, "findings": len(findings), "critical": counts["critical"],
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
-        "summary": f"Browser-tested {len(pages)} discoverable same-origin page(s) at mobile, tablet and desktop interaction sizes; {controls_tested} control actions exercised and {forms_checked} unique forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s).",
-        "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesTested": len(pages), "maxPages": max_pages,
-                     "sitemapPagesDiscovered": len(sitemap_pages), "crawlComplete": crawl_complete, "controlsFound": controls_found, "controlsTested": controls_tested,
+        "summary": summary,
+        "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesAttempted": len(pages), "pagesTested": pages_tested,
+                     "maxPages": max_pages, "crawlComplete": crawl_complete, "testComplete": test_complete,
+                     "sitemapPagesDiscovered": len(sitemap_pages), "controlsFound": controls_found, "controlsTested": controls_tested,
                      "controlsSkipped": controls_skipped, "controlsNeedConfirmation": controls_need_confirmation, "interactionFailures": interaction_failures,
-                     "formsChecked": forms_checked, "viewportProfilesTested": len(viewport_results),
+                     "formsChecked": forms_checked, "viewportProfilesTested": sum(1 for x in viewport_results if x.get("metrics")),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
                      "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name},
         "diagnostics": {
