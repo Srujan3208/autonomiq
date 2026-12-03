@@ -347,58 +347,6 @@ export default function WebsiteAuditsPage() {
           <div className="audit-hero-stat"><strong>Full-site crawl</strong><span>All discoverable pages · {devicePresets.length} device profiles · browser-level checks</span></div>
         </section>
 
-        <section className="audit-preview-card">
-          <div className="audit-preview-heading">
-            <div>
-              <div className="audit-kicker">Manual website preview</div>
-              <h2>Inspect the website on realistic phone, tablet and desktop frames.</h2>
-              <p>This embedded preview is for manual inspection. The separate AI-controlled Chromium session, live clicks and browser screenshots appear in the Live website audit panel below. Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
-            </div>
-            <div className="audit-preview-controls">
-              <label htmlFor="audit-device">Device profile</label>
-              <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
-                {(["Phones","Tablets","Laptops & desktops"] as const).map(group => (
-                  <optgroup key={group} label={group}>
-                    {devicePresets.filter(device => device.group === group).map(device => (
-                      <option key={device.id} value={device.id}>{device.maker} · {device.label} ({device.width} × {device.height})</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
-              {previewUrl && <div className="audit-preview-actions">
-                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
-                <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
-              </div>}
-            </div>
-          </div>
-          {previewUrl ? (
-            <>
-              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(currentDevice).height * previewScale) + 44}}>
-                <div className={"audit-device-frame audit-device-" + frameMetrics(currentDevice).kind + (currentDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(currentDevice).width, height: frameMetrics(currentDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
-                  {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
-                  {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
-                  <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
-                    <iframe key={previewReloadKey} title={"Live interactive preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
-                  </div>
-                  {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
-                </div>
-              </div>
-              <div className="audit-preview-foot">
-                <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
-                <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
-              </div>
-              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login yet; protected routes are reported as untested rather than falsely passed.</p>
-            </>
-          ) : (
-            <div className="audit-preview-empty">
-              <Globe2 size={24}/>
-              <strong>Start an audit to load your website preview</strong>
-              <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
-            </div>
-          )}
-        </section>
-
         <div className="audit-layout">
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a live website test</h2>
@@ -602,6 +550,59 @@ export default function WebsiteAuditsPage() {
             <div className="audit-footer">Tests run in an isolated Playwright Chromium browser. AUTONOMIQ captures actual page screenshots, safe click results, JavaScript and network diagnostics, responsive viewport measurements and a PDF evidence report. Form submissions, purchases, messages, account changes and destructive actions are never triggered.</div>
           </aside>
         </div>
+
+        <section className="audit-preview-card">
+          <div className="audit-preview-heading">
+            <div>
+              <div className="audit-kicker">Manual website preview</div>
+              <h2>Inspect the website on realistic phone, tablet and desktop frames.</h2>
+              <p>This embedded preview is for manual inspection. The separate AI-controlled Chromium session, live clicks and browser screenshots appear in the Live website audit panel below. Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
+            </div>
+            <div className="audit-preview-controls">
+              <label htmlFor="audit-device">Device profile</label>
+              <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
+                {(["Phones","Tablets","Laptops & desktops"] as const).map(group => (
+                  <optgroup key={group} label={group}>
+                    {devicePresets.filter(device => device.group === group).map(device => (
+                      <option key={device.id} value={device.id}>{device.maker} · {device.label} ({device.width} × {device.height})</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
+              {previewUrl && <div className="audit-preview-actions">
+                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
+                <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
+              </div>}
+            </div>
+          </div>
+          {previewUrl ? (
+            <>
+              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(currentDevice).height * previewScale) + 44}}>
+                <div className={"audit-device-frame audit-device-" + frameMetrics(currentDevice).kind + (currentDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(currentDevice).width, height: frameMetrics(currentDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
+                  {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
+                  {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
+                  <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
+                    <iframe key={previewReloadKey} title={"Live interactive preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
+                  </div>
+                  {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
+                </div>
+              </div>
+              <div className="audit-preview-foot">
+                <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
+                <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
+              </div>
+              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login yet; protected routes are reported as untested rather than falsely passed.</p>
+            </>
+          ) : (
+            <div className="audit-preview-empty">
+              <Globe2 size={24}/>
+              <strong>Start an audit to load your website preview</strong>
+              <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
+            </div>
+          )}
+        </section>
+
       </div>
     </main>
   );
