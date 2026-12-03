@@ -28,11 +28,24 @@ export async function GET(request: Request) {
   const id = url.searchParams.get("id");
   if (id) {
     const { data, error } = await supabase.from("website_audit_jobs")
-      .select("id,target_url,status,progress,stage,options,result,error,report_path,report_file_name,events,created_at,updated_at,started_at,finished_at")
+      .select("id,target_url,status,progress,stage,options,result,error,report_path,report_file_name,events,live_screenshot_path,live_page_url,live_action,live_updated_at,created_at,updated_at,started_at,finished_at")
       .eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
     if (error) return jsonError("Could not load this website audit.", 500);
     if (!data) return jsonError("Website audit not found.", 404);
-    return Response.json({ job: data, runner }, { headers: { "Cache-Control": "no-store" } });
+    let liveScreenshotUrl: string | null = null;
+    if (data.live_screenshot_path) {
+      const { data: signed } = await supabase.storage.from("autonomiq-artifacts")
+        .createSignedUrl(data.live_screenshot_path, 90);
+      liveScreenshotUrl = signed?.signedUrl ?? null;
+    }
+    const job = {
+      ...data,
+      liveScreenshotUrl,
+      liveAction: data.live_action,
+      livePageUrl: data.live_page_url,
+      liveUpdatedAt: data.live_updated_at,
+    };
+    return Response.json({ job, runner }, { headers: { "Cache-Control": "no-store" } });
   }
   const { data, error } = await supabase.from("website_audit_jobs")
     .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,events,created_at,updated_at,finished_at")
