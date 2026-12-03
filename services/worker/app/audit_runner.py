@@ -27,6 +27,8 @@ def main() -> None:
     client = create_client(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"))
     deadline = time.monotonic() + 5 * 60 * 60
     completed = 0
+    poll_seconds = max(5, min(60, int(os.getenv("AUDIT_IDLE_POLL_SECONDS", "15"))))
+    idle_polls = 0
     stop_heartbeat = Event()
 
     def write_heartbeat() -> None:
@@ -43,9 +45,8 @@ def main() -> None:
         while not stop_heartbeat.wait(60):
             write_heartbeat()
 
-    # Write synchronously before claiming work. Otherwise a short empty-queue
-    # run can exit before the heartbeat thread gets scheduled, leaving the UI
-    # to display a healthy runner as offline.
+    # Keep the hosted browser worker alive while idle so newly queued customer
+    # audits are claimed within seconds rather than waiting for another cron run.
     write_heartbeat()
     thread = Thread(target=heartbeat, name="website-audit-heartbeat", daemon=True)
     thread.start()
@@ -53,8 +54,16 @@ def main() -> None:
         while time.monotonic() < deadline:
             row = claim_website_audit(client)
             if not row:
-                log.info("No queued website audits; completed %s job(s) in this runner session.", completed)
-                return
+                idle_polls += 1
+                if idle_polls == 1 or idle_polls % 20 == 0:
+                    log.info("Browser runner is healthy and waiting for queued audits; completed %s job(s).", completed)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if stop_heartbeat.wait(min(poll_seconds, remaining)):
+                    break
+                continue
+            idle_polls = 0
             log.info("Claimed website audit id=%s target=%s attempt=%s",
                      row.get("id"), row.get("target_url"), row.get("attempt_count"))
             try:
