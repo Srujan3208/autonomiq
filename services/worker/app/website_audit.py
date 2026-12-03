@@ -127,52 +127,97 @@ def _page_metrics(page) -> dict:
 def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     response_status = None
     response_headers = {}
+    navigation_error = None
     started = time.monotonic()
     try:
         response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
         response_status = response.status if response else None
         response_headers = dict(response.headers) if response else {}
-        page.wait_for_timeout(900)
-    except PlaywrightTimeoutError:
-        _finding(findings, "Page navigation timed out", "high", "Reliability",
-                 "The page did not reach DOM content loaded within the configured timeout.", url,
-                 "Reduce blocking scripts and server response time; inspect slow third-party resources.")
+        page.wait_for_timeout(650)
+    except PlaywrightTimeoutError as exc:
+        navigation_error = f"Navigation timed out: {str(exc)[:180]}"
+        # A slow page can still commit its document. Give it one bounded recovery attempt.
+        try:
+            response = page.goto(url, wait_until="commit", timeout=12000)
+            response_status = response.status if response else response_status
+            response_headers = dict(response.headers) if response else response_headers
+            page.wait_for_load_state("domcontentloaded", timeout=7000)
+            page.wait_for_timeout(450)
+            navigation_error = None
+        except Exception as retry_exc:
+            navigation_error = f"{navigation_error}; retry failed: {str(retry_exc)[:150]}"
     except Exception as exc:
-        _finding(findings, "Page could not be loaded", "high", "Reliability",
-                 "The browser could not complete navigation to this page.", f"{url}: {str(exc)[:220]}",
-                 "Check DNS, TLS, redirects, server availability and browser console errors.")
+        navigation_error = str(exc)[:260]
+        # Retry once using the committed-document milestone before classifying a network failure.
+        try:
+            response = page.goto(url, wait_until="commit", timeout=12000)
+            response_status = response.status if response else response_status
+            response_headers = dict(response.headers) if response else response_headers
+            page.wait_for_load_state("domcontentloaded", timeout=7000)
+            page.wait_for_timeout(450)
+            navigation_error = None
+        except Exception as retry_exc:
+            navigation_error = f"{navigation_error}; retry failed: {str(retry_exc)[:150]}"
+
+    try:
+        info = page.evaluate("""() => {
+          const body = document.body;
+          const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+          const visibleText = (body?.innerText || '').trim();
+          const visual = [...document.querySelectorAll('img,canvas,video,svg,iframe')].some(visible);
+          const meaningful = !!document.querySelector('main,header,nav,h1,h2,p,button,a[href],input,section,[role=main]');
+          return {
+            title: document.title || '',
+            url: location.href,
+            rendered: !!body && (visibleText.length > 12 || visual || meaningful),
+            lang: document.documentElement.getAttribute('lang') || '',
+            imagesWithoutAlt: [...document.images].filter(x => !x.hasAttribute('alt')).length,
+            buttonsWithoutName: [...document.querySelectorAll('button,[role=button]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || x.getAttribute('title') || '').trim()).length,
+            inputsWithoutLabel: [...document.querySelectorAll('input,select,textarea')].filter(x => {
+              if (x.type === 'hidden' || x.type === 'submit' || x.type === 'button') return false;
+              return !(x.labels?.length || x.getAttribute('aria-label') || x.getAttribute('aria-labelledby'));
+            }).length,
+            linksWithoutName: [...document.querySelectorAll('a[href]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || '').trim()).length,
+            forms: document.forms.length,
+            buttons: document.querySelectorAll('button,[role=button]').length,
+            links: [...document.querySelectorAll('a[href]')].map(x => x.href),
+            guide: {
+              headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(el => (el.innerText || '').trim()).filter(Boolean).slice(0,18),
+              navigation: [...document.querySelectorAll('nav a[href],header a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,24),
+              controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary,a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || ''})).filter(x => x.label).slice(0,40),
+              forms: [...document.forms].slice(0,12).map(form => ({method:(form.method || 'get').toUpperCase(), fields:[...form.querySelectorAll('input:not([type=hidden]),select,textarea')].slice(0,16).map(field => ({label:(field.labels?.[0]?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || field.id || 'Unlabelled field').trim().slice(0,90), required:!!field.required, type:field.type || field.tagName.toLowerCase()}))}))
+            },
+            insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
+            mixedContent: [...document.querySelectorAll('img[src],script[src],iframe[src],link[href]')].filter(x => {
+              const v = x.src || x.href || ''; return location.protocol === 'https:' && v.startsWith('http:');
+            }).length
+          };
+        }""")
+    except Exception:
+        info = {"title": "", "url": url, "links": [], "rendered": False}
+
+    rendered = bool(info.get("rendered"))
+    if not rendered:
+        if not navigation_error:
+            navigation_error = "The browser received no visible page content after navigation."
+        _finding(findings, "Page could not be rendered in the browser", "high", "Reliability",
+                 "The browser did not receive enough visible content to run meaningful interaction tests.",
+                 f"{url}: {navigation_error}",
+                 "Verify that the site is reachable from a standard Chromium browser and that its edge/CDN permits automated browser navigation.")
+        metrics = {"ttfbMs": None, "domContentLoadedMs": None, "loadMs": None,
+                   "fcpMs": None, "lcpMs": None, "cls": None,
+                   "transferBytes": None, "resourceCount": 0, "domNodes": 0,
+                   "horizontalOverflow": None, "elapsedMs": round((time.monotonic() - started) * 1000),
+                   "httpStatus": response_status}
+        return {"url": url, "title": info.get("title", ""), "httpStatus": response_status,
+                "headers": response_headers, "metrics": metrics, "forms": 0, "buttons": 0,
+                "guide": {}, "links": [], "rendered": False, "testable": False,
+                "navigationError": navigation_error}
+
     if response_status and response_status >= 400:
         _finding(findings, "Page returned an HTTP error", "high" if response_status >= 500 else "medium",
                  "HTTP", f"The page returned HTTP {response_status}.", url,
                  "Fix the route or server response and verify the page with a normal browser session.")
-    try:
-        info = page.evaluate("""() => ({
-          title: document.title || '',
-          url: location.href,
-          lang: document.documentElement.getAttribute('lang') || '',
-          imagesWithoutAlt: [...document.images].filter(x => !x.hasAttribute('alt')).length,
-          buttonsWithoutName: [...document.querySelectorAll('button,[role=button]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || x.getAttribute('title') || '').trim()).length,
-          inputsWithoutLabel: [...document.querySelectorAll('input,select,textarea')].filter(x => {
-            if (x.type === 'hidden' || x.type === 'submit' || x.type === 'button') return false;
-            return !(x.labels?.length || x.getAttribute('aria-label') || x.getAttribute('aria-labelledby'));
-          }).length,
-          linksWithoutName: [...document.querySelectorAll('a[href]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || '').trim()).length,
-          forms: document.forms.length,
-          buttons: document.querySelectorAll('button,[role=button]').length,
-          links: [...document.querySelectorAll('a[href]')].map(x => x.href),
-          guide: {
-            headings: [...document.querySelectorAll('h1,h2,h3')].filter(el => el.getClientRects().length).map(el => (el.innerText || '').trim()).filter(Boolean).slice(0,18),
-            navigation: [...document.querySelectorAll('nav a[href],header a[href]')].filter(el => el.getClientRects().length).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,24),
-            controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary')].filter(el => el.getClientRects().length).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || ''})).filter(x => x.label).slice(0,30),
-            forms: [...document.forms].slice(0,12).map(form => ({method:(form.method || 'get').toUpperCase(), fields:[...form.querySelectorAll('input:not([type=hidden]),select,textarea')].slice(0,16).map(field => ({label:(field.labels?.[0]?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || field.id || 'Unlabelled field').trim().slice(0,90), required:!!field.required, type:field.type || field.tagName.toLowerCase()}))}))
-          },
-          insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
-          mixedContent: [...document.querySelectorAll('img[src],script[src],iframe[src],link[href]')].filter(x => {
-            const v = x.src || x.href || ''; return location.protocol === 'https:' && v.startsWith('http:');
-          }).length
-        })""")
-    except Exception:
-        info = {"title": "", "url": url, "links": []}
     metrics = _page_metrics(page)
     metrics["elapsedMs"] = round((time.monotonic() - started) * 1000)
     metrics["httpStatus"] = response_status
@@ -188,8 +233,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
         if count:
             _finding(findings, title, "medium" if key not in {"insecureForms", "mixedContent"} else "high",
                      "Accessibility" if "label" in key.lower() or "name" in key.lower() or "alt" in key.lower() else "Security",
-                     f"{count} issue(s) were detected on this page.", info.get("url", url),
-                     rec)
+                     f"{count} issue(s) were detected on this page.", info.get("url", url), rec)
     if not info.get("lang"):
         _finding(findings, "Document language is not declared", "low", "Accessibility",
                  "The root HTML element does not declare a language.", info.get("url", url),
@@ -201,8 +245,9 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     return {"url": info.get("url", url), "title": info.get("title", ""),
             "httpStatus": response_status, "headers": response_headers, "metrics": metrics,
             "forms": info.get("forms", 0), "buttons": info.get("buttons", 0),
-            "guide": info.get("guide", {}),
-            "links": info.get("links", [])}
+            "guide": info.get("guide", {}), "links": info.get("links", []),
+            "rendered": True, "testable": not bool(response_status and response_status >= 400),
+            "navigationError": navigation_error}
 
 
 def _control_safety(meta: dict) -> tuple[bool, str]:
@@ -210,21 +255,32 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
     role = str(meta.get("role") or "").lower()
     tag = str(meta.get("tag") or "").lower()
     button_type = str(meta.get("type") or "").lower()
+    href = str(meta.get("href") or "").strip().lower()
     if not meta.get("visible", True):
         return False, "Not visible"
     if meta.get("disabled"):
         return False, "Disabled"
-    if button_type == "submit":
-        return False, "Form submission is intentionally not triggered"
+    if button_type == "submit" or meta.get("insideForm") and tag in {"input", "select", "textarea"}:
+        return False, "Form submission or form-state changes are never triggered automatically"
+    if meta.get("download") or href.startswith(("mailto:", "tel:", "javascript:")):
+        return False, "Download or external-protocol action is not triggered automatically"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in BLOCKED_CONTROL_WORDS):
         return False, "Potentially destructive or externally consequential action; user confirmation required"
+    if tag == "a" or role == "link":
+        if not meta.get("sameOrigin"):
+            return False, "External navigation is not followed automatically"
+        if re.search(r"/(logout|log-out|signout|sign-out|delete|remove|unsubscribe|checkout|payment|purchase)(?:/|$)", href):
+            return False, "Protected or consequential navigation requires user confirmation"
+        return True, "Same-origin navigation link"
+    if tag == "select":
+        return False, "Dropdown selection can change page or account state; user confirmation required"
     if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaPressed") is not None:
         return True, "Accessible UI toggle"
     if label in {"english", "kannada", "ಕನ್ನಡ", "hindi", "हिन्दी", "தமிழ்", "తెలుగు"}:
         return True, "Language selection control"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in SAFE_CONTROL_WORDS):
         return True, "Non-destructive UI control"
-    if tag == "input" and button_type in {"button", "checkbox", "radio"}:
+    if tag == "input" and button_type in {"button", "checkbox", "radio"} and not meta.get("insideForm"):
         return True, "Native non-submit input control; isolated test state"
     return False, "Action semantics are unclear; manual confirmation required"
 
