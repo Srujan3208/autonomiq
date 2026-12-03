@@ -609,19 +609,6 @@ export default function WebsiteAuditsPage() {
                   </div>
                 )) : <div className="audit-empty">No audits yet. Enter a URL to run your first test.</div>}
             </div>
-            <div style={{marginTop:24}}>
-              <h2><ShieldCheck size={16} style={{verticalAlign:"-3px",marginRight:7}}/>What gets checked</h2>
-              <div className="audit-history">
-                {[
-                  ["HTTP availability","Response status, redirects and reachable public pages."],
-                  ["Page metadata","HTML title and meta description presence."],
-                  ["Accessibility signals","Missing image alt attributes, unlabeled form controls and unnamed buttons."],
-                  ["Security headers","HTTPS and selected response-header presence."],
-                  ["Response timing","Server response duration and downloaded HTML size."],
-                  ["PDF evidence","Findings, recommendations and explicit test limitations."],
-                ].map(([title,description]) => <div className="audit-finding" key={title}><strong>{title}</strong><p>{description}</p></div>)}
-              </div>
-            </div>
             <div className="audit-footer">Tests run in an isolated Playwright Chromium browser. AUTONOMIQ captures actual page screenshots, safe click results, JavaScript and network diagnostics, responsive viewport measurements and a PDF evidence report. Form submissions, purchases, messages, account changes and destructive actions are never triggered.</div>
           </aside>
         </div>
@@ -692,6 +679,21 @@ export default function WebsiteAuditsPage() {
               <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
             </div>
           )}
+        </section>
+
+        <section className="audit-what-checked">
+          <div className="audit-kicker">Audit coverage</div>
+          <h2><ShieldCheck size={17} style={{verticalAlign:"-3px",marginRight:8}}/>What gets checked</h2>
+          <div className="audit-check-grid">
+            {[
+              ["HTTP availability","Response status, redirects and reachable public pages."],
+              ["Page metadata","HTML title and meta description presence."],
+              ["Accessibility signals","Missing image alt attributes, unlabeled form controls and unnamed buttons."],
+              ["Security headers","HTTPS and selected response-header presence."],
+              ["Response timing","Server response duration and downloaded HTML size."],
+              ["PDF evidence","Findings, recommendations and explicit test limitations."],
+            ].map(([title,description]) => <article className="audit-finding" key={title}><strong>{title}</strong><p>{description}</p></article>)}
+          </div>
         </section>
 
       </div>
