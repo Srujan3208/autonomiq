@@ -1509,3 +1509,58 @@ body{
 .agent-card-actions .agent-delete{flex:0 0 34px}
 @media(max-width:760px){.agent-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.agent-card,.create-agent-card{min-height:190px;padding:12px}.agent-card h3{font-size:11px}.agent-meta{gap:8px;flex-wrap:wrap}.agent-card-actions>button:first-child{font-size:9px;padding:0 7px}}
 @media(max-width:420px){.agent-grid{grid-template-columns:1fr}.agent-card,.create-agent-card{min-height:unset}}
+
+
+/* Fix browser-default buttons in the agent cards and keep execution controls legible
+   on mobile browsers that apply native button appearance. */
+.agent-card-actions > button:first-child{
+  min-height:34px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 10px;
+  border:1px solid #303b5d;
+  border-radius:8px;
+  background:#11182a;
+  color:#dce5ff;
+  font:600 10px/1.2 inherit;
+  text-align:left;
+  appearance:none;
+  -webkit-appearance:none;
+}
+.agent-card-actions > button:first-child:hover{
+  border-color:rgba(53,254,228,.48);
+  background:#152139;
+  color:#fff;
+}
+.executions-filters button{
+  appearance:none;
+  -webkit-appearance:none;
+  min-height:34px;
+  border:1px solid #303b58 !important;
+  border-radius:8px !important;
+  background:#11182a !important;
+  color:#c2cce4 !important;
+  font:650 10px/1.2 inherit !important;
+  box-shadow:none;
+}
+.executions-filters button.is-active{
+  border-color:#596aff !important;
+  background:#2635a8 !important;
+  color:#fff !important;
+}
+.executions-refresh,.execution-details,.execution-retry{
+  appearance:none;
+  -webkit-appearance:none;
+}
+@media(max-width:760px){
+  .executions-heading{align-items:flex-start;flex-direction:column}
+  .executions-refresh{width:100%}
+  .executions-toolbar{align-items:flex-start;flex-direction:column;gap:9px}
+  .executions-filters{width:100%;overflow-x:auto;flex-wrap:nowrap;padding-bottom:3px}
+  .executions-filters button{flex:0 0 auto}
+  .execution-row{align-items:flex-start;flex-direction:column}
+  .execution-meta,.execution-actions{width:100%;justify-content:space-between}
+  .agent-card-actions > button:first-child{min-height:38px;font-size:11px}
+}
