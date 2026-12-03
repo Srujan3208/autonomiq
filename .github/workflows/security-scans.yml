@@ -57,12 +57,17 @@ jobs:
                       level = result.get("level", "warning")
                       print("- **{}** {} — {}:{} — {}".format(level, result.get("ruleId"), artifact, line, message))
           PY
+      - name: Stage SARIF evidence
+        if: always()
+        run: |
+          mkdir -p codeql-results
+          cp ../results/*.sarif codeql-results/ 2>/dev/null || true
       - name: Upload SARIF evidence
         if: always()
         uses: actions/upload-artifact@v5
         with:
           name: codeql-sarif-${{ matrix.language }}
-          path: ../results/*.sarif
+          path: codeql-results/*.sarif
           if-no-files-found: ignore
 
   python-validation:
