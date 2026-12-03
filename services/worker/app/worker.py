@@ -56,11 +56,12 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
     workspace_id = str(uuid.UUID(str(row["workspace_id"])))
     job_id = str(uuid.UUID(str(row["id"])))
     try:
-        def progress(value: int, stage: str) -> None:
+        def progress(value: int, stage: str, detail: str | None = None) -> None:
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-            event = {'at': stamp, 'label': stage.replace('_', ' ').title(), 'detail': f'Browser test progress: {value}%', 'status': 'running'}
+            event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
+                     'detail': (detail or f'Browser test progress: {value}%')[:500], 'status': 'running'}
             old_events = row.get('events') if isinstance(row.get('events'), list) else []
-            events = (old_events + [event])[-40:]
+            events = (old_events + [event])[-300:]
             client.table('website_audit_jobs').update({
                 'progress': value, 'stage': stage, 'events': events,
                 'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
