@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -29,7 +30,7 @@ export default function LoginPage() {
   catch(e){setError(e instanceof Error?e.message:"Google sign-in is unavailable.");setGoogleBusy(false);}
  }
  return <main className="auth-shell auth-shell-premium"><div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/><section className="auth-card auth-card-premium">
-  <Link href="/" className="auth-brand"><img src="/autonomiq-mark.svg" alt="" width="30" height="30"/> AUTONOMIQ</Link>
+  <Link href="/" className="auth-brand"><Image src="/autonomiq-mark.svg" alt="" width={30} height={30} priority/> AUTONOMIQ</Link>
   <div className="auth-mark"><Sparkles size={18}/><span>YOUR AUTOMATION WORKSPACE</span></div>
   <p className="auth-eyebrow">WELCOME BACK</p><h1>Sign in to your workspace</h1>
   <p className="auth-muted">Build, orchestrate and scale intelligent workflows.</p>
