@@ -107,8 +107,8 @@ function shortUrl(value: string) {
   try { const u = new URL(value); return u.hostname + u.pathname; } catch { return value; }
 }
 function frameMetrics(device: DevicePreset) {
-  if (device.group === "Phones") return { kind: "phone", width: device.width + 20, height: device.height + 20 };
-  if (device.group === "Tablets") return { kind: "tablet", width: device.width + 28, height: device.height + 28 };
+  if (device.width <= 600) return { kind: "phone", width: device.width + 20, height: device.height + 20 };
+  if (device.width <= 1100) return { kind: "tablet", width: device.width + 28, height: device.height + 28 };
   if (device.id.startsWith("desktop")) return { kind: "desktop", width: device.width + 32, height: device.height + 78 };
   return { kind: "laptop", width: device.width + 24, height: device.height + 42 };
 }
@@ -134,7 +134,7 @@ export default function WebsiteAuditsPage() {
   const previewStageRef = useRef<HTMLDivElement>(null);
   const activityFeedRef = useRef<HTMLDivElement>(null);
   const currentDevice: DevicePreset = selectedDevice === "custom"
-    ? { id: "custom-device", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
+    ? { id: customWidth >= 1800 ? "desktop-custom" : customWidth > 1100 ? "laptop-custom" : customWidth > 600 ? "tablet-custom" : "phone-custom", label: "Custom viewport", maker: "Custom", group: customWidth <= 600 ? "Phones" : customWidth <= 1100 ? "Tablets" : "Laptops & desktops", width: customWidth, height: customHeight }
     : devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const previewDevice: DevicePreset = previewLandscape ? { ...currentDevice, width: currentDevice.height, height: currentDevice.width } : currentDevice;
   const active = jobs.find(job => job.id === activeId) || null;
