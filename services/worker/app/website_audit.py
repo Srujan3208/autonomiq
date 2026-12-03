@@ -501,7 +501,7 @@ def _exercise_controls(
                                     "settleMs": round((settled_at - clicked_at) * 1000),
                                     "durationMs": round((settled_at - started_option) * 1000),
                                     "reason": "Read-only filter/sort option selected"})
-                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 12:
+                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                         try:
                             screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
                             screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
@@ -549,7 +549,7 @@ def _exercise_controls(
             details.append({"label": label, "status": "passed", "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration,
                             "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
-            if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 12:
+            if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
                     screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
@@ -718,7 +718,11 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     if screenshots:
         story.append(Paragraph("Browser evidence", styles["AuditH"]))
         embedded = 0
-        for name, image_bytes in screenshots.items():
+        prioritized_screenshots = sorted(
+            screenshots.items(),
+            key=lambda item: (0 if item[0].startswith("interaction-") else 1, item[0])
+        )
+        for name, image_bytes in prioritized_screenshots:
             if embedded >= 36:
                 story.append(Paragraph("Additional screenshots are available from the private audit evidence store.", styles["AuditSmall"]))
                 break
