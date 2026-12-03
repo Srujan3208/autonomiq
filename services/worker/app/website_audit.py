@@ -155,6 +155,12 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
           forms: document.forms.length,
           buttons: document.querySelectorAll('button,[role=button]').length,
           links: [...document.querySelectorAll('a[href]')].map(x => x.href),
+          guide: {
+            headings: [...document.querySelectorAll('h1,h2,h3')].filter(el => el.getClientRects().length).map(el => (el.innerText || '').trim()).filter(Boolean).slice(0,18),
+            navigation: [...document.querySelectorAll('nav a[href],header a[href]')].filter(el => el.getClientRects().length).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,24),
+            controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary')].filter(el => el.getClientRects().length).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || ''})).filter(x => x.label).slice(0,30),
+            forms: [...document.forms].slice(0,12).map(form => ({method:(form.method || 'get').toUpperCase(), fields:[...form.querySelectorAll('input:not([type=hidden]),select,textarea')].slice(0,16).map(field => ({label:(field.labels?.[0]?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || field.id || 'Unlabelled field').trim().slice(0,90), required:!!field.required, type:field.type || field.tagName.toLowerCase()}))}))
+          },
           insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
           mixedContent: [...document.querySelectorAll('img[src],script[src],iframe[src],link[href]')].filter(x => {
             const v = x.src || x.href || ''; return location.protocol === 'https:' && v.startsWith('http:');
@@ -190,6 +196,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     return {"url": info.get("url", url), "title": info.get("title", ""),
             "httpStatus": response_status, "headers": response_headers, "metrics": metrics,
             "forms": info.get("forms", 0), "buttons": info.get("buttons", 0),
+            "guide": info.get("guide", {}),
             "links": info.get("links", [])}
 
 
@@ -433,6 +440,29 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
                 story.append(Spacer(1, 3*mm))
             except Exception:
                 story.append(Paragraph("Screenshot could not be embedded in the PDF.", styles["AuditSmall"]))
+    story.append(Paragraph("Website usage guide — observed page structure", styles["AuditH"]))
+    story.append(Paragraph(
+        "This guide is compiled from visible headings, navigation labels, controls and form labels observed by the browser. It documents what the crawler could see; it does not assume the business meaning of unlabeled actions or claim that protected actions were completed.",
+        styles["AuditBody"]))
+    for page in report["pages"]:
+        guide = page.get("guide", {}) or {}
+        story.append(Paragraph(html.escape(page.get("title") or page.get("url", "Page")), styles["Heading3"]))
+        headings = guide.get("headings", [])
+        if headings:
+            story.append(Paragraph("<b>Page sections:</b> " + html.escape(" · ".join(str(x) for x in headings[:12])), styles["AuditSmall"]))
+        navigation = guide.get("navigation", [])
+        if navigation:
+            story.append(Paragraph("<b>Navigation:</b>", styles["AuditSmall"]))
+            for item in navigation[:20]:
+                story.append(Paragraph("• " + html.escape(str(item.get("label") or "Link")) + " — " + html.escape(str(item.get("href") or "")), styles["AuditSmall"]))
+        controls = guide.get("controls", [])
+        if controls:
+            story.append(Paragraph("<b>Visible controls:</b> " + html.escape(" · ".join(str(x.get("label") or "Control") for x in controls[:24])), styles["AuditSmall"]))
+        for form_index, form in enumerate(guide.get("forms", [])[:8], start=1):
+            fields = form.get("fields", [])
+            if fields:
+                story.append(Paragraph(f"<b>Form {form_index} ({html.escape(str(form.get('method') or 'GET'))}):</b> " + html.escape(" · ".join(str(field.get("label") or "Field") + (" (required)" if field.get("required") else "") for field in fields[:12])), styles["AuditSmall"]))
+        story.append(Spacer(1, 2*mm))
     story.append(Paragraph("Interaction coverage", styles["AuditH"]))
     story.append(Paragraph(
         f"Safe controls found: {report.get('coverage', {}).get('controlsFound', 0)} · clicked: {report.get('coverage', {}).get('controlsTested', 0)} · skipped for safety: {report.get('coverage', {}).get('controlsSkipped', 0)} · failures: {report.get('coverage', {}).get('interactionFailures', 0)} · forms inspected without submission: {report.get('coverage', {}).get('formsChecked', 0)}",
