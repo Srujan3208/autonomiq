@@ -10,7 +10,7 @@ type AuditResult = {
   engine?: string;
   score: number; pagesTested: number; targetUrl: string; summary: string;
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
-  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
+  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
@@ -151,6 +151,9 @@ export default function WebsiteAuditsPage() {
 
   const result = active?.result;
   const isFullBrowserAudit = result?.engine === "playwright-chromium-v2";
+  const finalScreenshotUrl = active?.liveScreenshotUrl ||
+    result?.screenshotUrls?.["desktop-home.png"] ||
+    Object.values(result?.screenshotUrls || {})[0] || null;
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/website-audits", { cache: "no-store" });
@@ -299,7 +302,8 @@ export default function WebsiteAuditsPage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      // Keep the object URL alive long enough for mobile browsers to start the download.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not download the PDF.");
     } finally {
@@ -412,7 +416,7 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" && active.liveScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Final browser screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Final browser view"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Final screenshot from the completed browser session"}</small></div></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Preparing your live browser session</strong><p>Your audit is queued securely. Chromium will open the website automatically and stream its real page screenshots and click activity here.</p></> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
+                      {active.status==="completed" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Final real Chromium browser screenshot captured during the website audit"/><div><strong>{active.liveAction || "Final browser view captured by Chromium"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Saved browser evidence from the completed test session"}</small></div><div className="audit-browser-complete"><CheckCircle2 size={20}/><strong>{isFullBrowserAudit ? "Real browser session completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls clicked" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Preparing your live browser session</strong><p>Your audit is queued securely. Chromium will open the website automatically and stream its real page screenshots and click activity here.</p></> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
@@ -486,6 +490,23 @@ export default function WebsiteAuditsPage() {
                     </div>
                   </section>
                 )}
+                {isFullBrowserAudit && result.pages.some(page => page.guide?.headings?.length || page.guide?.navigation?.length || page.guide?.controls?.length || page.guide?.forms?.length) && (
+                  <section className="audit-usage-guide">
+                    <h2 style={{marginTop:24}}>How to use each website section</h2>
+                    <p className="audit-muted">This guide is generated from headings, navigation, visible controls and form labels actually observed by Chromium. It describes the site structure without inventing actions or submitting forms.</p>
+                    {result.pages.map(page => {
+                      const guide = page.guide;
+                      if (!guide || !(guide.headings?.length || guide.navigation?.length || guide.controls?.length || guide.forms?.length)) return null;
+                      return <article className="audit-finding" key={"guide-" + page.url}>
+                        <div className="audit-finding-top"><strong>{page.title || shortUrl(page.url)}</strong><span className="audit-status">{shortUrl(page.url)}</span></div>
+                        {guide.headings?.length ? <p><b>Sections:</b> {guide.headings.join(" · ")}</p> : null}
+                        {guide.navigation?.length ? <div className="audit-guide-list"><b>Navigation</b>{guide.navigation.slice(0,16).map((item,index)=><a key={index} href={item.href} target="_blank" rel="noreferrer">{item.label || "Open page"} <small>{shortUrl(item.href)}</small></a>)}</div> : null}
+                        {guide.controls?.length ? <div className="audit-guide-list"><b>Visible controls</b><p>{guide.controls.slice(0,24).map(item => item.label).filter(Boolean).join(" · ")}</p></div> : null}
+                        {guide.forms?.length ? <div className="audit-guide-list"><b>Forms (not submitted)</b>{guide.forms.slice(0,8).map((form,index)=><p key={index}>Form {index+1} · {form.method || "GET"} · {(form.fields || []).map(field => field.label + (field.required ? " (required)" : "")).join(" · ")}</p>)}</div> : null}
+                      </article>;
+                    })}
+                  </section>
+                )}
                 <h2 style={{marginTop:24}}>Issues to review</h2>
                 {sortedFindings.length ? sortedFindings.map((finding,index) => (
                   <article className="audit-finding" key={finding.title + index}>
@@ -549,7 +570,7 @@ export default function WebsiteAuditsPage() {
                 ].map(([title,description]) => <div className="audit-finding" key={title}><strong>{title}</strong><p>{description}</p></div>)}
               </div>
             </div>
-            <div className="audit-footer">Tests are bounded and non-destructive. Results depend on public pages reachable by the Supabase HTTP audit worker at the time of execution. This mode does not render a browser or execute JavaScript.</div>
+            <div className="audit-footer">Tests run in an isolated Playwright Chromium browser. AUTONOMIQ captures actual page screenshots, safe click results, JavaScript and network diagnostics, responsive viewport measurements and a PDF evidence report. Form submissions, purchases, messages, account changes and destructive actions are never triggered.</div>
           </aside>
         </div>
       </div>
