@@ -280,6 +280,22 @@ export default function WebsiteAuditsPage() {
     }
   }
 
+  async function reloadPreview() {
+    setPreviewReloadKey(value => value + 1);
+    if (!active) return;
+    try {
+      const response = await fetch("/api/website-audits?id=" + encodeURIComponent(active.id), {
+        cache: "no-store",
+        headers: { "Cache-Control": "no-cache" },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not refresh browser evidence.");
+      if (data.job) setJobs(old => old.map(job => job.id === active.id ? { ...job, ...data.job } : job));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh browser evidence.");
+    }
+  }
+
   async function startAudit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
@@ -612,7 +628,7 @@ export default function WebsiteAuditsPage() {
               </select>
               <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
               {previewUrl && <div className="audit-preview-actions">
-                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
+                <button type="button" className="audit-button secondary" onClick={() => void reloadPreview()}><RefreshCw size={13}/> Refresh screenshot</button>
                 <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
               </div>}
             </div>
