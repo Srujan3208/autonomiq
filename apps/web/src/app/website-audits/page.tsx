@@ -39,6 +39,12 @@ const devicePresets: DevicePreset[] = [
   { id:"poco-f7-ultra",label:"POCO F7 Ultra",maker:"POCO",group:"Phones",width:393,height:873 },
   { id:"sony-xperia-1",label:"Sony Xperia 1 VI",maker:"Sony",group:"Phones",width:402,height:874 },
   { id:"nokia-x30",label:"Nokia X30",maker:"Nokia",group:"Phones",width:393,height:873 },
+  { id:"tecno-phantom-v-fold2",label:"TECNO Phantom V Fold2",maker:"TECNO",group:"Phones",width:768,height:1912 },
+  { id:"infinix-zero-40",label:"Infinix ZERO 40",maker:"Infinix",group:"Phones",width:393,height:873 },
+  { id:"itel-s25-ultra",label:"itel S25 Ultra",maker:"itel",group:"Phones",width:393,height:873 },
+  { id:"zte-nubia-z70",label:"ZTE nubia Z70 Ultra",maker:"ZTE",group:"Phones",width:400,height:900 },
+  { id:"fairphone-5",label:"Fairphone 5",maker:"Fairphone",group:"Phones",width:412,height:915 },
+  { id:"tcl-50-pro",label:"TCL 50 Pro",maker:"TCL",group:"Phones",width:393,height:873 },
   { id:"ipad-pro-11",label:"iPad Pro 11-inch",maker:"Apple",group:"Tablets",width:834,height:1194 },
   { id:"ipad-air-11",label:"iPad Air 11-inch",maker:"Apple",group:"Tablets",width:820,height:1180 },
   { id:"galaxy-tab-s10",label:"Galaxy Tab S10",maker:"Samsung",group:"Tablets",width:800,height:1280 },
@@ -357,7 +363,7 @@ export default function WebsiteAuditsPage() {
         <div className="audit-layout">
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a website audit</h2>
-            <div className="audit-muted">Only test websites you own or are authorized to assess. Forms are inspected but never submitted; no purchases, account changes or exploit payloads are performed.</div>
+            <div className="audit-muted">Only test websites you own or are authorized to assess. Forms are inspected but never submitted; no purchases, account changes or exploit payloads are performed. Login-protected routes are not authenticated by this runner yet. Do not enter passwords here; use the public test account only after a dedicated secure test-session feature is enabled.</div>
             <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
               <span className="audit-runner-indicator"/>
               <div>
@@ -449,6 +455,7 @@ export default function WebsiteAuditsPage() {
                 <button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>
                   {downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download detailed PDF report
                 </button>
+                <p className="audit-muted">The PDF includes page screenshots, observed navigation and controls, form labels, response timings, device checks and findings. Usage guidance is based on what the browser actually observed.</p>
                 <h2 style={{marginTop:24}}>Issues to review</h2>
                 {sortedFindings.length ? sortedFindings.map((finding,index) => (
                   <article className="audit-finding" key={finding.title + index}>
