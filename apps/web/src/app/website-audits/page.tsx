@@ -15,7 +15,7 @@ type AuditResult = {
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
-  viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
+  viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
@@ -479,7 +479,7 @@ export default function WebsiteAuditsPage() {
                           <span><b>{device.metrics?.fcpMs ?? "—"} ms</b><small>FCP</small></span>
                           <span><b>{device.metrics?.lcpMs ?? "—"} ms</b><small>LCP</small></span>
                         </div>
-                        <div className={device.metrics?.horizontalOverflow ? "audit-device-overflow warn" : "audit-device-overflow"}>{device.metrics?.horizontalOverflow ? "Horizontal overflow detected" : "No horizontal overflow"}</div>
+                        <div className={device.error || device.metrics?.horizontalOverflow ? "audit-device-overflow warn" : "audit-device-overflow"}>{device.error ? "Not tested: " + device.error : device.metrics?.horizontalOverflow ? "Horizontal overflow detected" : "No horizontal overflow"}</div>
                       </article>
                     ))}
                   </div>
