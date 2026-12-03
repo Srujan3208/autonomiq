@@ -51,8 +51,6 @@ export default function () {
       timeout: "15s",
     });
     pageLatency.add(Date.now() - started, { path });
-    healthStatuses.add(1, { status: String(response.status) });
-    if (response.status !== 401) console.error("Unexpected anonymous /api/health status: " + response.status + " body=" + String(response.body).slice(0, 180));
     const ok = check(response, {
       [path + " returns HTTP 200"]: (r) => r.status === 200,
     });
@@ -65,6 +63,8 @@ export default function () {
       timeout: "15s",
       responseCallback: http.expectedStatuses(401),
     });
+    healthStatuses.add(1, { status: String(response.status) });
+    if (response.status !== 401) console.error("Unexpected anonymous /api/health status: " + response.status + " body=" + String(response.body).slice(0, 180));
     const ok = check(response, {
       "health endpoint rejects anonymous requests": (r) => r.status === 401,
     });
