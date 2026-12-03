@@ -207,6 +207,58 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
     return False, "Action semantics are unclear; manual confirmation required"
 
 
+def _discover_sitemap_urls(page, target: str, origin: tuple) -> list[str]:
+    sitemap_queue = [urljoin(target, "/robots.txt"), urljoin(target, "/sitemap.xml")]
+    visited_sitemaps: set[str] = set()
+    discovered_pages: list[str] = []
+    discovered_set: set[str] = set()
+    while sitemap_queue:
+        sitemap_url = sitemap_queue.pop(0)
+        if sitemap_url in visited_sitemaps or not _safe_request_url(sitemap_url):
+            continue
+        visited_sitemaps.add(sitemap_url)
+        try:
+            response = page.request.get(sitemap_url, timeout=8000, max_redirects=0)
+            if response.status in (301, 302, 303, 307, 308):
+                location = response.headers.get("location", "")
+                redirected = urljoin(sitemap_url, location)
+                parsed_redirect = urlparse(redirected)
+                if (parsed_redirect.scheme, parsed_redirect.hostname, parsed_redirect.port) == origin:
+                    sitemap_queue.append(redirected)
+                continue
+            if not response.ok:
+                continue
+            body = response.text()
+            if sitemap_url.endswith("/robots.txt") or sitemap_url.endswith("robots.txt"):
+                for line in body.splitlines():
+                    if line.strip().lower().startswith("sitemap:"):
+                        candidate = line.split(":", 1)[1].strip()
+                        parsed = urlparse(candidate)
+                        if (parsed.scheme, parsed.hostname, parsed.port) == origin:
+                            sitemap_queue.append(candidate)
+                continue
+            locations = []
+            for segment in body.split("<loc>")[1:]:
+                candidate = html.unescape(segment.split("</loc>", 1)[0].strip())
+                if not candidate:
+                    continue
+                parsed = urlparse(candidate)
+                if (parsed.scheme, parsed.hostname, parsed.port) != origin or not _safe_request_url(candidate):
+                    continue
+                locations.append(candidate)
+            if "<sitemapindex" in body.lower():
+                sitemap_queue.extend(item for item in locations if item not in visited_sitemaps)
+            else:
+                for candidate in locations:
+                    normalized = urldefrag(candidate)[0]
+                    if normalized not in discovered_set:
+                        discovered_set.add(normalized)
+                        discovered_pages.append(normalized)
+        except Exception:
+            continue
+    return discovered_pages
+
+
 def _exercise_controls(page, page_url: str) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
@@ -468,6 +520,8 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
 
         context.route("**/*", guard)
         page = context.new_page()
+        sitemap_pages = _discover_sitemap_urls(page, target, origin)
+        queue.extend(url for url in sitemap_pages if url not in queue)
         page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text[:220]}") if msg.type == "error" and len(console_errors) < 60 else None)
         page.on("pageerror", lambda exc: page_errors.append(str(exc)[:300]) if len(page_errors) < 60 else None)
         page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url[:220]}: {req.failure}") if len(failed_requests) < 60 else None)
@@ -594,7 +648,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
         "summary": f"Browser-tested {len(pages)} discoverable same-origin page(s); {controls_tested} safe controls clicked and {forms_checked} forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s).",
         "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesTested": len(pages), "maxPages": max_pages,
-                     "crawlComplete": crawl_complete, "controlsFound": controls_found, "controlsTested": controls_tested,
+                     "sitemapPagesDiscovered": len(sitemap_pages), "crawlComplete": crawl_complete, "controlsFound": controls_found, "controlsTested": controls_tested,
                      "controlsSkipped": controls_skipped, "interactionFailures": interaction_failures,
                      "formsChecked": forms_checked, "viewportProfilesTested": len(viewport_results),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
