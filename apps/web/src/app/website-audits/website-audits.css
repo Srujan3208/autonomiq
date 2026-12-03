@@ -241,6 +241,7 @@
 .audit-ai-report{margin:18px 0;padding:16px;border:1px solid #293a62;border-radius:13px;background:linear-gradient(145deg,#101a32,#0b1120);color:#dce7ff}
 .audit-ai-report-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .audit-ai-report-head h2{margin:4px 0 0;font-size:17px;color:#f4f7ff}
+.audit-ai-status-group{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .audit-ai-status{padding:5px 9px;border:1px solid #5d4a2b;border-radius:99px;color:#f2c97a;font-size:9px;font-weight:800;text-transform:uppercase}
 .audit-ai-status.active{border-color:#1b695e;background:#0e2a29;color:#65e7cf}
 .audit-ai-model{margin:7px 0;color:#8293b5;font-size:10px}
