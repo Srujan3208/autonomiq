@@ -10,7 +10,7 @@ type AuditResult = {
   engine?: string;
   score: number; pagesTested: number; targetUrl: string; summary: string;
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
-  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string }[] } }[];
+  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string }[] } }[];
   findings: Finding[];
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
@@ -414,6 +414,7 @@ export default function WebsiteAuditsPage() {
                         <span><b>{page.metrics.elapsedMs ?? "—"} ms</b><small>Browser navigation</small></span>
                       </div>
                       <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
+                      {page.responsiveChecks?.length ? <div className="audit-page-responsive">{page.responsiveChecks.map((check,index)=><span key={index}><b>{check.device} {check.width}px</b><small>{check.error ? "Check failed" : check.metrics?.horizontalOverflow ? "Overflow" : "Fits"} · {check.metrics?.loadMs ?? "—"} ms load</small></span>)}</div> : null}
                       {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
                     </> : <small>Legacy HTTP response time {page.metrics.responseMs ?? "—"} ms · HTML size {page.metrics.htmlBytes ?? "—"} bytes</small>}
                   </article>
