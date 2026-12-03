@@ -380,7 +380,7 @@ export default function WebsiteAuditsPage() {
 
   const counts = result?.summaryCounts;
   const activeStage = active ? stageLabels[active.stage] || active.stage.replaceAll("_", " ") : "";
-  const timeline: NonNullable<AuditJob["events"]> = active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at || active.created_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []);
+  const timeline: NonNullable<AuditJob["events"]> = useMemo(() => active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at || active.created_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []), [active, activeStage]);
   const isRunning = !!active && ["queued","running"].includes(active.status);
   const latestEvent = timeline[timeline.length - 1];
   const navigationBlocked = !!latestEvent?.detail && /navigation failed|not testable|could not be verified|could not render/i.test(latestEvent.detail);
