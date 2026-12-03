@@ -45,14 +45,14 @@ type AuditJob = {
 };
 
 const stageLabels: Record<string, string> = {
-  queued: "Waiting for the Supabase audit worker",
-  launching_browser: "Starting the Supabase audit worker",
-  discovering_pages: "Discovering public pages",
-  testing_functionality: "Inspecting HTML and metadata",
-  measuring_performance: "Measuring browser navigation and rendering time",
-  checking_responsive: "Checking mobile, tablet and desktop layouts",
+  queued: "Queued for the secure Chromium runner",
+  launching_browser: "Launching the secure Playwright Chromium browser",
+  discovering_pages: "Crawling all discovered same-origin pages",
+  testing_functionality: "Clicking safe controls and checking form validation",
+  measuring_performance: "Recording per-page browser and rendering timings",
+  checking_responsive: "Testing the complete device viewport matrix",
   checking_security: "Reviewing passive security indicators",
-  generating_report: "Generating the detailed PDF report",
+  generating_report: "Saving screenshots and the full PDF evidence report",
   completed: "Audit completed",
   failed: "Audit failed",
 };
