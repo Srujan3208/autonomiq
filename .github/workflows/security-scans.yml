@@ -99,3 +99,5 @@ jobs:
           deno check --no-lock supabase/functions/auth-login-guard/index.ts
           deno check --no-lock supabase/functions/session-audit/index.ts
           deno check --no-lock supabase/functions/password-guard/index.ts
+          deno check --no-lock supabase/functions/workflow-worker/index.ts
+          deno check --no-lock supabase/functions/website-audit-worker/index.ts
