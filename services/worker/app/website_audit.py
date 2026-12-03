@@ -23,6 +23,11 @@ from reportlab.platypus import (
 
 NAV_TIMEOUT_MS = 22000
 MAX_RUNTIME_SECONDS = 5 * 60 * 60
+RESPONSIVE_BREAKPOINTS = [
+    {"device": "Mobile", "width": 390, "height": 844},
+    {"device": "Tablet", "width": 820, "height": 1180},
+    {"device": "Desktop", "width": 1440, "height": 900},
+]
 SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view all", "see all", "help", "faq", "settings", "search", "select", "profile", "preview")
 BLOCKED_CONTROL_WORDS = ("delete", "remove", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
@@ -437,6 +442,11 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         story.append(Paragraph(
             f"{html.escape(p.get('title') or p['url'])}: {interaction.get('tested', 0)} controls clicked, {interaction.get('skipped', 0)} protected actions skipped, {interaction.get('failures', 0)} failures.",
             styles["AuditSmall"]))
+        for check in p.get("responsiveChecks", []):
+            metrics = check.get("metrics", {})
+            story.append(Paragraph(
+                f"{html.escape(check.get('device', 'Viewport'))} {check.get('width')} × {check.get('height')} on {html.escape(p.get('title') or p['url'])}: load {metrics.get('loadMs', '—')} ms · FCP {metrics.get('fcpMs', '—')} ms · LCP {metrics.get('lcpMs', '—')} ms · overflow {metrics.get('horizontalOverflow', 'unknown')}",
+                styles["AuditSmall"]))
     story.append(Paragraph("Responsive device matrix", styles["AuditH"]))
     for profile in report.get("viewportResults", []):
         if profile.get("metrics"):
@@ -577,6 +587,29 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             interactions = _exercise_controls(page, current, on_progress)
             result["interactions"] = {k: v for k, v in interactions.items() if k not in {"navigationUrls", "formValidation"}}
             result["formValidation"] = interactions["formValidation"]
+            responsive_checks = []
+            for breakpoint in RESPONSIVE_BREAKPOINTS:
+                try:
+                    page.set_viewport_size({"width": breakpoint["width"], "height": breakpoint["height"]})
+                    page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(300)
+                    breakpoint_metrics = _page_metrics(page)
+                    check = {**breakpoint, "metrics": breakpoint_metrics}
+                    responsive_checks.append(check)
+                    if breakpoint_metrics.get("horizontalOverflow"):
+                        _finding(findings, "Responsive layout overflows on a discovered page", "high" if breakpoint["device"] == "Mobile" else "medium", "Responsive",
+                                 f"{current} overflows at {breakpoint['device']} ({breakpoint['width']}px).",
+                                 current, "Fix fixed-width elements, wide tables, overflowing grids and unwrapped text.")
+                    if on_progress:
+                        on_progress(73, "checking_responsive",
+                                    f"{result.get('title') or current} · {breakpoint['device']} {breakpoint['width']} × {breakpoint['height']} · load {breakpoint_metrics.get('loadMs')} ms",
+                                    _live_screenshot(page), current)
+                except Exception as exc:
+                    responsive_checks.append({**breakpoint, "error": str(exc)[:180]})
+                    if on_progress:
+                        on_progress(73, "checking_responsive",
+                                    f"{breakpoint['device']} responsive check failed on {current}: {str(exc)[:140]}")
+            result["responsiveChecks"] = responsive_checks
             if interactions["failures"]:
                 _finding(findings, "Interactive controls failed to activate", "medium", "Functionality",
                          f"{interactions['failures']} safe control(s) could not be activated on this page.",
