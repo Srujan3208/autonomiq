@@ -26,20 +26,35 @@ jobs:
     steps:
       - name: Checkout AUTONOMIQ
         uses: actions/checkout@v4
+      - name: Check secure runner credentials
+        id: credentials
+        shell: bash
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Full browser audits are queued but not executed. Add the SUPABASE_SERVICE_ROLE_KEY repository Actions secret to enable the secure Supabase queue worker."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Python
+        if: steps.credentials.outputs.ready == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: services/worker/requirements.browser.txt
       - name: Install browser worker dependencies
+        if: steps.credentials.outputs.ready == 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r services/worker/requirements.browser.txt
       - name: Install Chromium
+        if: steps.credentials.outputs.ready == 'true'
         run: python -m playwright install --with-deps chromium
       - name: Validate worker modules
+        if: steps.credentials.outputs.ready == 'true'
         run: python -m compileall -q services/worker/app
       - name: Drain queued website audits
+        if: steps.credentials.outputs.ready == 'true'
         working-directory: services/worker
         run: python -m app.audit_runner
