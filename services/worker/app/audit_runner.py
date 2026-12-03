@@ -29,18 +29,24 @@ def main() -> None:
     completed = 0
     stop_heartbeat = Event()
 
-    def heartbeat() -> None:
-        while not stop_heartbeat.is_set():
-            try:
-                client.table("website_audit_runner_status").upsert({
-                    "id": "primary",
-                    "last_seen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "runner_version": "website-audit-playwright-v2",
-                }, on_conflict="id").execute()
-            except Exception:
-                log.exception("Could not update browser runner heartbeat.")
-            stop_heartbeat.wait(60)
+    def write_heartbeat() -> None:
+        try:
+            client.table("website_audit_runner_status").upsert({
+                "id": "primary",
+                "last_seen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "runner_version": "website-audit-playwright-v2",
+            }, on_conflict="id").execute()
+        except Exception:
+            log.exception("Could not update browser runner heartbeat.")
 
+    def heartbeat() -> None:
+        while not stop_heartbeat.wait(60):
+            write_heartbeat()
+
+    # Write synchronously before claiming work. Otherwise a short empty-queue
+    # run can exit before the heartbeat thread gets scheduled, leaving the UI
+    # to display a healthy runner as offline.
+    write_heartbeat()
     thread = Thread(target=heartbeat, name="website-audit-heartbeat", daemon=True)
     thread.start()
     try:
