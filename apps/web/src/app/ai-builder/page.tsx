@@ -197,6 +197,8 @@ export default function AIBuilderPage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const voiceMonitorRef = useRef<number | null>(null);
+  const voiceAudioContextRef = useRef<AudioContext | null>(null);
   const shouldAutoScrollRef = useRef(true);
   const submitLockRef = useRef(false);
   const scrollToLatest = (behavior: ScrollBehavior = "smooth") => {
@@ -207,6 +209,11 @@ export default function AIBuilderPage() {
   useEffect(() => { if (window.matchMedia("(max-width: 560px)").matches) setSidebarOpen(false); }, []);
   useEffect(() => () => {
     try { mediaRecorderRef.current?.stop(); } catch { /* recorder may already be stopped */ }
+    if (voiceMonitorRef.current !== null) window.clearInterval(voiceMonitorRef.current);
+    voiceMonitorRef.current = null;
+    const context = voiceAudioContextRef.current;
+    voiceAudioContextRef.current = null;
+    if (context && context.state !== "closed") void context.close().catch(() => undefined);
     mediaStreamRef.current?.getTracks().forEach(track => track.stop());
   }, []);
   async function toggleVoiceInput() {
@@ -234,12 +241,22 @@ export default function AIBuilderPage() {
       recorder.onerror = () => {
         setSpeechError("Audio recording failed. Check microphone permissions and try again.");
         setListening(false);
+        if (voiceMonitorRef.current !== null) window.clearInterval(voiceMonitorRef.current);
+        voiceMonitorRef.current = null;
+        const context = voiceAudioContextRef.current;
+        voiceAudioContextRef.current = null;
+        if (context && context.state !== "closed") void context.close().catch(() => undefined);
         stream.getTracks().forEach(track => track.stop());
         mediaStreamRef.current = null;
         mediaRecorderRef.current = null;
       };
       recorder.onstop = async () => {
         setListening(false);
+        if (voiceMonitorRef.current !== null) window.clearInterval(voiceMonitorRef.current);
+        voiceMonitorRef.current = null;
+        const context = voiceAudioContextRef.current;
+        voiceAudioContextRef.current = null;
+        if (context && context.state !== "closed") void context.close().catch(() => undefined);
         stream.getTracks().forEach(track => track.stop());
         mediaStreamRef.current = null;
         mediaRecorderRef.current = null;
@@ -266,6 +283,41 @@ export default function AIBuilderPage() {
         }
       };
       recorder.start(250);
+      // Automatically stop after speech pauses, so users do not have to tap twice.
+      // Manual stop remains available if the browser does not expose AudioContext.
+      if (typeof window.AudioContext !== "undefined") {
+        try {
+          const context = new AudioContext();
+          await context.resume();
+          const analyser = context.createAnalyser();
+          analyser.fftSize = 512;
+          context.createMediaStreamSource(stream).connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          const startedAt = Date.now();
+          let detectedSpeech = false;
+          let lastSpeechAt = 0;
+          voiceAudioContextRef.current = context;
+          voiceMonitorRef.current = window.setInterval(() => {
+            analyser.getByteTimeDomainData(samples);
+            let energy = 0;
+            for (const sample of samples) {
+              const normalized = (sample - 128) / 128;
+              energy += normalized * normalized;
+            }
+            const rms = Math.sqrt(energy / samples.length);
+            const now = Date.now();
+            if (rms > 0.014) {
+              detectedSpeech = true;
+              lastSpeechAt = now;
+            }
+            if ((detectedSpeech && now - lastSpeechAt > 2000) || now - startedAt > 60000) {
+              if (recorder.state === "recording") recorder.stop();
+            }
+          }, 200);
+        } catch {
+          // The user can still tap the microphone again to stop recording manually.
+        }
+      }
       setListening(true);
     } catch (error) {
       mediaStreamRef.current?.getTracks().forEach(track => track.stop());
@@ -849,7 +901,7 @@ export default function AIBuilderPage() {
                 </div>
               </form>
               {speechError && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"#e9a89a"}}>{speechError}</div>}
-              {listening && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Recording… speak your request, then tap the microphone again to transcribe it.</div>}
+              {listening && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Listening… speak naturally. AUTONOMIQ will stop after a short pause, or tap the microphone to stop now.</div>}
               {transcribing && <div role="status" style={{maxWidth:860,margin:"7px auto 0",fontSize:11,color:"var(--b-mint)"}}>Transcribing your voice… the recording is sent securely to Groq and is not stored by AUTONOMIQ.</div>}
               <div className="builder-disclaimer">AUTONOMIQ prepares tasks for review. External actions require explicit approval before execution.</div>
             </div>
