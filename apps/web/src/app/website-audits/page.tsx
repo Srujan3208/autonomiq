@@ -661,7 +661,7 @@ export default function WebsiteAuditsPage() {
                       referrerPolicy="strict-origin-when-cross-origin"
                       allow="clipboard-read; clipboard-write; fullscreen"
                       onLoad={() => setPreviewFrameError(false)} onError={() => setPreviewFrameError(true)}/>
-                    {previewFrameError && <div className="audit-preview-blocked"><Activity size={22}/><strong>This website does not allow embedded previews</strong><span>Open it in a separate tab to interact. This is controlled by the website's own frame-security policy.</span></div>}
+                    {previewFrameError && <div className="audit-preview-blocked"><Activity size={22}/><strong>This website does not allow embedded previews</strong><span>Open it in a separate tab to interact. This is controlled by the website frame-security policy.</span></div>}
                   </div>
                   {frameMetrics(previewDevice).kind === "desktop" && <div className="audit-device-stand"/>}
                 </div>
