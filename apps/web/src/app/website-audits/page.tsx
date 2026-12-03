@@ -349,7 +349,7 @@ export default function WebsiteAuditsPage() {
                 <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is an interactive viewport preview when the target permits embedding. Full-screen mode expands the preview. If the website blocks embedding, use Open in new tab; browser automation remains separate from this manual session.</p>
+              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login; protected routes and actions are reported as requiring an authenticated test session, never marked as passed.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
@@ -363,7 +363,7 @@ export default function WebsiteAuditsPage() {
         <div className="audit-layout">
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a website audit</h2>
-            <div className="audit-muted">Only test websites you own or are authorized to assess. Forms are inspected but never submitted; no purchases, account changes or exploit payloads are performed. Login-protected routes are not authenticated by this runner yet. Do not enter passwords in Website Lab; authenticated testing needs a separate isolated test-session feature.</div>
+            <div className="audit-muted">Only test websites you own or are authorized to assess. The runner clicks every visible control it can classify as non-destructive, records skipped controls and click/settle timings, and inspects forms without submitting them. It never purchases, sends messages, changes accounts or deletes data. If sign-in is required, open the site in a new tab and sign in manually; the isolated audit worker cannot reuse that browser session, so authenticated-only actions remain clearly marked as untested.</div>
             <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
               <span className="audit-runner-indicator"/>
               <div>
@@ -416,7 +416,7 @@ export default function WebsiteAuditsPage() {
                 <div className="audit-score-row">
                   <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Health score</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
-                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls tested</span></div>
+                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls clicked</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
                 </div>
                 {isFullBrowserAudit ? <>
@@ -424,7 +424,8 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
                     <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
                     <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
-                    <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Protected actions skipped</span></div>
+                    <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span>
+                    <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Skipped for safety</span></div>
                     <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
                     <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
                     <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
