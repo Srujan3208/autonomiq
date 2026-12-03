@@ -740,7 +740,7 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     return output.getvalue()
 
 
-def run_website_audit(target_url: str, options: dict | None = None, on_progress=None) -> tuple[dict, bytes, dict[str, bytes]]:
+def run_website_audit(target_url: str, options: dict | None = None, on_progress=None, ai_planner=None) -> tuple[dict, bytes, dict[str, bytes]]:
     options = options if isinstance(options, dict) else {}
     raw_max_pages = int(options.get("maxPages") or 0)
     max_pages = max(0, raw_max_pages)
@@ -791,7 +791,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, args=[
             "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
-            "--disable-features=IsolateOrigins,site-per-process",
+            "--disable-features=IsolateOrigins,site-per-process", "--disable-http2",
         ])
         context = browser.new_context(viewport={"width": 1440, "height": 900},
                                       ignore_https_errors=False, service_workers="block")
@@ -835,45 +835,76 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 continue
             seen.add(current)
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
+            page_number = len(pages) + 1
             if on_progress:
-                on_progress(70, "discovering_pages", f"Loaded page {len(pages) + 1}: {result.get('title') or current} · {current}", _live_screenshot(page), current)
-            # Preserve a page-level screenshot before interactions so the PDF contains
-            # visual evidence for more than just the homepage/device matrix.
-            if len(screenshots) < 60:
+                if result.get("rendered"):
+                    on_progress(18 if page_number == 1 else 70, "discovering_pages",
+                                f"Browser opened {result.get('title') or current} · {current}",
+                                _live_screenshot(page), current)
+                else:
+                    on_progress(18 if page_number == 1 else 70, "discovering_pages",
+                                f"Browser navigation failed on {current}; interaction tests are paused until the page can render.")
+            # Never save a blank Chromium canvas as screenshot evidence.
+            if result.get("rendered") and len(screenshots) < 60:
                 try:
-                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{len(pages)+1}").lower()).strip("-")[:42] or f"page-{len(pages)+1}"
-                    screenshots[f"page-{len(pages)+1:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
+                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{page_number}").lower()).strip("-")[:42] or f"page-{page_number}"
+                    screenshots[f"page-{page_number:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
-            # Capture the first visible content sections individually so the PDF guide
-            # shows how each part of a long page is arranged, not only a full-page image.
-            try:
-                section_headings = page.locator("h1,h2,h3")
-                for section_index in range(section_headings.count()):
-                    if len(screenshots) >= 100:
-                        break
-                    heading = section_headings.nth(section_index)
-                    heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
-                    section_slug = re.sub(r"[^a-z0-9]+", "-", heading_text.lower()).strip("-")[:36] or f"section-{section_index+1}"
-                    section = heading.locator("xpath=ancestor-or-self::section[1]")
-                    if section.count() == 0:
-                        section = heading.locator("xpath=..")
-                    try:
-                        if section.is_visible(timeout=800):
-                            screenshots[f"section-{len(pages)+1:02d}-{section_index+1:02d}-{section_slug}.png"] = section.screenshot(type="png", timeout=6000)
-                    except Exception:
-                        continue
-            except Exception:
-                pass
+            if result.get("rendered"):
+                try:
+                    section_headings = page.locator("h1,h2,h3")
+                    for section_index in range(section_headings.count()):
+                        if len(screenshots) >= 100:
+                            break
+                        heading = section_headings.nth(section_index)
+                        heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
+                        section_slug = re.sub(r"[^a-z0-9]+", "-", heading_text.lower()).strip("-")[:36] or f"section-{section_index+1}"
+                        section = heading.locator("xpath=ancestor-or-self::section[1]")
+                        if section.count() == 0:
+                            section = heading.locator("xpath=..")
+                        try:
+                            if section.is_visible(timeout=800):
+                                screenshots[f"section-{page_number:02d}-{section_index+1:02d}-{section_slug}.png"] = section.screenshot(type="png", timeout=6000)
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
+
+            if not result.get("testable"):
+                reason = result.get("navigationError") or (
+                    f"The site returned HTTP {result.get('httpStatus')}." if result.get("httpStatus") else
+                    "The page did not pass browser-render readiness checks."
+                )
+                result["interactions"] = {
+                    "tested": 0, "skipped": 0, "needsConfirmation": 0, "failures": 0,
+                    "found": 0, "formsChecked": 0, "formFieldsChecked": 0,
+                    "details": [], "navigationUrls": []
+                }
+                result["responsiveChecks"] = [
+                    {**breakpoint, "error": f"Not tested: browser could not verify page navigation ({str(reason)[:150]})."}
+                    for breakpoint in RESPONSIVE_BREAKPOINTS
+                ]
+                pages.append(result)
+                if on_progress:
+                    on_progress(74, "discovering_pages",
+                                f"Not testable: {current} · no controls were clicked because the browser could not verify a usable page.")
+                continue
+
             interaction_runs = []
-            for interaction_profile in INTERACTION_BREAKPOINTS:
+            for interaction_index, interaction_profile in enumerate(INTERACTION_BREAKPOINTS):
                 try:
                     page.set_viewport_size({"width": interaction_profile["width"], "height": interaction_profile["height"]})
-                    page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-                    page.wait_for_timeout(250)
+                    # _inspect_page already opened this page. Avoid a redundant first reload.
+                    if interaction_index > 0:
+                        page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                        page.wait_for_timeout(250)
                     interaction_runs.append(_exercise_controls(
                         page, current, on_progress,
-                        viewport_label=f"{interaction_profile['device']} {interaction_profile['width']}×{interaction_profile['height']}"
+                        viewport_label=f"{interaction_profile['device']} {interaction_profile['width']}×{interaction_profile['height']}",
+                        ai_planner=ai_planner if interaction_index == 0 else None,
+                        screenshots=screenshots,
+                        page_number=page_number,
                     ))
                 except Exception as exc:
                     interaction_runs.append({
@@ -892,19 +923,20 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 "formFieldsChecked": max((run["formFieldsChecked"] for run in interaction_runs), default=0),
                 "formValidation": next((run["formValidation"] for run in interaction_runs if run["formValidation"]), []),
                 "details": [detail for run in interaction_runs for detail in run["details"]],
-                "navigationUrls": list(dict.fromkeys(url for run in interaction_runs for url in run["navigationUrls"]))
+                "navigationUrls": list(dict.fromkeys(url for run in interaction_runs for url in run["navigationUrls"])),
+                "aiRationale": next((run.get("aiRationale") for run in interaction_runs if run.get("aiRationale")), ""),
             }
             result["interactions"] = {k: v for k, v in interactions.items() if k not in {"navigationUrls", "formValidation"}}
             result["formValidation"] = interactions["formValidation"]
             responsive_checks = []
-            for breakpoint in RESPONSIVE_BREAKPOINTS:
+            for breakpoint_index, breakpoint in enumerate(RESPONSIVE_BREAKPOINTS):
                 try:
                     page.set_viewport_size({"width": breakpoint["width"], "height": breakpoint["height"]})
-                    page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-                    page.wait_for_timeout(300)
+                    if breakpoint_index > 0:
+                        page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                        page.wait_for_timeout(300)
                     breakpoint_metrics = _page_metrics(page)
-                    check = {**breakpoint, "metrics": breakpoint_metrics}
-                    responsive_checks.append(check)
+                    responsive_checks.append({**breakpoint, "metrics": breakpoint_metrics})
                     if breakpoint_metrics.get("horizontalOverflow"):
                         _finding(findings, "Responsive layout overflows on a discovered page", "high" if breakpoint["device"] == "Mobile" else "medium", "Responsive",
                                  f"{current} overflows at {breakpoint['device']} ({breakpoint['width']}px).",
