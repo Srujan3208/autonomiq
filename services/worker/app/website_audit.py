@@ -5,7 +5,8 @@ import ipaddress
 import io
 import json
 import re
-import socket
+import dns.exception
+import dns.resolver
 import time
 from collections import defaultdict
 from urllib.parse import urljoin, urlparse, urldefrag
@@ -53,10 +54,27 @@ def _public_host(host: str) -> bool:
     cached = RESOLUTION_CACHE.get(host)
     if cached and cached[0] > time.time():
         return cached[1]
+    # DNS resolution is part of the SSRF boundary. Never let an unbounded
+    # system resolver stall a browser worker and its leased audit job.
     try:
-        addresses = {item[4][0] for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)}
+        resolver = dns.resolver.Resolver(configure=True)
+        resolver.timeout = 0.75
+        resolver.lifetime = 1.5
+        addresses: set[str] = set()
+        for record_type in ("A", "AAAA"):
+            try:
+                answers = resolver.resolve(
+                    host, record_type, lifetime=1.5, raise_on_no_answer=False
+                )
+                if answers.rrset:
+                    addresses.update(str(item.address) for item in answers)
+            except (dns.resolver.NoAnswer,):
+                continue
+            except (dns.resolver.NXDOMAIN, dns.resolver.NoNameservers, dns.exception.Timeout, OSError, ValueError):
+                addresses.clear()
+                break
         safe = bool(addresses) and all(ipaddress.ip_address(value).is_global for value in addresses)
-    except (OSError, ValueError):
+    except (dns.exception.DNSException, OSError, ValueError):
         safe = False
     RESOLUTION_CACHE[host] = (time.time() + 45, safe)
     return safe

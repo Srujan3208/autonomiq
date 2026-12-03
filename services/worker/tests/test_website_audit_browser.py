@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from types import SimpleNamespace
 
 import pytest
 
@@ -187,3 +188,42 @@ def test_blank_or_blocked_page_is_not_reported_as_a_passing_browser_audit(monkey
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_public_host_uses_bounded_dns_and_rejects_private_addresses(monkeypatch):
+    class Answer(list):
+        @property
+        def rrset(self):
+            return self if self else None
+
+    class Resolver:
+        def __init__(self, configure=True):
+            self.timeout = None
+            self.lifetime = None
+
+        def resolve(self, host, record_type, lifetime, raise_on_no_answer):
+            assert lifetime <= 1.5
+            if host == "public.example" and record_type == "A":
+                return Answer([SimpleNamespace(address="8.8.8.8")])
+            if host == "private.example" and record_type == "A":
+                return Answer([SimpleNamespace(address="10.0.0.8")])
+            return Answer()
+
+    monkeypatch.setattr(website_audit.dns.resolver, "Resolver", Resolver)
+    website_audit.RESOLUTION_CACHE.clear()
+    assert website_audit._public_host("public.example")
+    assert not website_audit._public_host("private.example")
+
+
+def test_public_host_fails_closed_when_dns_times_out(monkeypatch):
+    class Resolver:
+        def __init__(self, configure=True):
+            self.timeout = None
+            self.lifetime = None
+
+        def resolve(self, *_args, **_kwargs):
+            raise OSError("DNS resolver timeout")
+
+    monkeypatch.setattr(website_audit.dns.resolver, "Resolver", Resolver)
+    website_audit.RESOLUTION_CACHE.clear()
+    assert not website_audit._public_host("slow.example")
