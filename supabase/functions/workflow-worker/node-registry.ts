@@ -1,0 +1,120 @@
+// AUTONOMIQ strict node registry.
+// Rule: a node either resolves to a known, enabled kind or the run fails with a clear
+// error BEFORE any node executes. Nothing silently passes through.
+
+export type NodeKind = "trigger" | "condition" | "transform" | "database" | "agent" | "integration" | "document";
+
+export type RegistryNode = {
+  id: string | number;
+  type?: string;
+  data?: Record<string, any>;
+};
+
+// Exact-match aliases only. No substring matching ("wait" must never match "ai").
+const KIND_ALIASES: Record<string, NodeKind> = {
+  trigger: "trigger", manual: "trigger", webhook: "trigger", schedule: "trigger",
+  condition: "condition", if: "condition",
+  transform: "transform", set: "transform", mapping: "transform",
+  database: "database",
+  agent: "agent", ai: "agent", ai_agent: "agent", "ai-agent": "agent",
+  integration: "integration", document: "document", "document.generate": "document",
+};
+
+// Recognised but deliberately disabled until allowlists / sandboxing exist.
+const DISABLED_ALIASES = new Set(["http", "http_request", "code", "script"]);
+
+export const CONDITION_OPERATORS = ["equals", "not_equals", "contains", "greater_than", "less_than"] as const;
+
+export const SUPPORTED_NODE_TYPES = [...Object.keys(KIND_ALIASES)].sort();
+
+export class NodeValidationError extends Error {
+  readonly issues: string[];
+  constructor(issues: string[]) {
+    super("Workflow validation failed: " + issues.join("; "));
+    this.name = "NodeValidationError";
+    this.issues = issues;
+  }
+}
+
+/** Same precedence the worker always used: icon, then category, then type. */
+export function rawNodeType(node: RegistryNode): string {
+  const d = node.data || {};
+  return String(d.category || node.type || d.icon || "").trim().toLowerCase();
+}
+
+export type Resolution =
+  | { ok: true; kind: NodeKind; key: string }
+  | { ok: false; reason: string };
+
+export function resolveNode(node: RegistryNode): Resolution {
+  const key = rawNodeType(node);
+  const id = String(node.id);
+  if (!key) return { ok: false, reason: `Node "${id}" has no type` };
+  if (DISABLED_ALIASES.has(key)) {
+    return { ok: false, reason: `Node "${id}" (${key}) is disabled until connector allowlists and sandboxing are configured` };
+  }
+  const kind = KIND_ALIASES[key];
+  if (!kind) {
+    return { ok: false, reason: `Node "${id}" has unsupported type "${key}" (supported: ${SUPPORTED_NODE_TYPES.join(", ")})` };
+  }
+  return { ok: true, kind, key };
+}
+
+/** Pre-flight: validate EVERY node before the first one runs. Throws NodeValidationError. */
+export function validateNodes(nodes: RegistryNode[]): void {
+  const issues: string[] = [];
+  for (const node of nodes) {
+    const r = resolveNode(node);
+    if (!r.ok) { issues.push(r.reason); continue; }
+    const cfg = node.data?.config || {};
+    const id = String(node.id);
+    if (r.kind === "integration") {
+      const action = String(cfg.action || "");
+      const allowed = ["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","chat.postMessage","issues.create","mail.send","whatsapp.send"];
+      if (!cfg.integrationId) issues.push(`Node "${id}" (integration) requires integrationId`);
+      if (!allowed.includes(action)) issues.push(`Node "${id}" (integration) action is not allowlisted`);
+    }
+    if (r.kind === "agent" && !(node.data?.agentId || cfg.agentId || (typeof cfg.systemPrompt === "string" && cfg.systemPrompt.trim()))) {
+      issues.push(`Node "${id}" (agent) requires an active agent or a built-in systemPrompt`);
+    }
+    if (r.kind === "document") {
+      if (!(["pdf","docx"].includes(String(cfg.format || "").toLowerCase()))) issues.push(`Node "${id}" (document) format must be pdf or docx`);
+      if (!String(cfg.title || "").trim()) issues.push(`Node "${id}" (document) requires a title`);
+    }
+    if (r.kind === "condition") {
+      const op = cfg.operator ?? "equals";
+      if (!(CONDITION_OPERATORS as readonly string[]).includes(op)) {
+        issues.push(`Node "${id}" (condition) has unsupported operator "${String(op)}" (supported: ${CONDITION_OPERATORS.join(", ")})`);
+      }
+    }
+    if ((r.kind === "transform" || r.kind === "database") && cfg.mapping !== undefined &&
+        (typeof cfg.mapping !== "object" || cfg.mapping === null || Array.isArray(cfg.mapping))) {
+      issues.push(`Node "${id}" (${r.kind}) mapping must be an object`);
+    }
+  }
+  if (issues.length) throw new NodeValidationError(issues);
+}
+
+const getPath = (input: any, path: string) => path.split(".").reduce((v: any, k: string) => v?.[k], input);
+
+export function evalCondition(cfg: Record<string, any>, input: any): boolean {
+  const actual = getPath(input, String(cfg.path || "value"));
+  const expected = cfg.value;
+  switch (cfg.operator ?? "equals") {
+    case "equals": return actual === expected;
+    case "not_equals": return actual !== expected;
+    case "contains": return String(actual ?? "").includes(String(expected ?? ""));
+    case "greater_than": return Number(actual) > Number(expected);
+    case "less_than": return Number(actual) < Number(expected);
+    default: throw new Error(`Unsupported condition operator "${String(cfg.operator)}"`);
+  }
+}
+
+export function applyMapping(cfg: Record<string, any>, input: any): any {
+  const mapping = cfg.mapping && typeof cfg.mapping === "object" ? cfg.mapping : {};
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(mapping)) {
+    output[key] = typeof value === "string" && value.startsWith("$.") ? getPath(input, value.slice(2)) : value;
+  }
+  return Object.keys(output).length ? output : input;
+}
