@@ -7,6 +7,7 @@ import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
 type AuditResult = {
+  engine?: string;
   score: number; pagesTested: number; targetUrl: string; summary: string;
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string }[] } }[];
@@ -104,6 +105,7 @@ export default function WebsiteAuditsPage() {
   }, [selectedDevice]);
 
   const result = active?.result;
+  const isFullBrowserAudit = result?.engine === "playwright-chromium-v2";
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/website-audits", { cache: "no-store" });
@@ -320,7 +322,7 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>Full browser audit completed</strong><span>{result?.pagesTested ?? 0} pages inspected · {result?.coverage?.controlsTested ?? 0} safe controls tested · {result?.summaryCounts?.findings ?? 0} findings</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
+                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
@@ -344,19 +346,21 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls tested</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
                 </div>
-                <div className="audit-coverage-grid">
-                  <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
-                  <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
-                  <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
-                  <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Protected actions skipped</span></div>
-                  <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
-                  <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
-                  <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
-                </div>
-                <div className={"audit-crawl-status " + (result.coverage?.crawlComplete ? "complete" : "partial")}>
-                  {result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
-                </div>
-                {result.viewportResults?.length ? <>
+                {isFullBrowserAudit ? <>
+                  <div className="audit-coverage-grid">
+                    <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
+                    <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
+                    <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
+                    <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Protected actions skipped</span></div>
+                    <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
+                    <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
+                    <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
+                  </div>
+                  <div className={"audit-crawl-status " + (result.coverage?.crawlComplete ? "complete" : "partial")}>
+                    {result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
+                  </div>
+                </> : <div className="audit-legacy-note">This saved report was generated by the previous HTTP/HTML-only engine. It does not contain browser clicks, complete sitemap crawling, device-matrix results or per-tab rendering timings. Re-run the audit after the secure Chromium runner is online.</div>}
+                {isFullBrowserAudit && result.viewportResults?.length ? <>
                   <h2 style={{marginTop:22}}>Device compatibility matrix</h2>
                   <p className="audit-muted">Responsive checks on {result.viewportResults.length} real CSS viewport profiles. These are browser viewport dimensions, not scaled preview dimensions.</p>
                   <div className="audit-device-results">
@@ -392,16 +396,18 @@ export default function WebsiteAuditsPage() {
                   <article className="audit-finding audit-page-result" key={page.url}>
                     <div className="audit-finding-top"><strong>{page.title || shortUrl(page.url)}</strong><span className="audit-status">HTTP {page.httpStatus ?? "—"}</span></div>
                     <p>{shortUrl(page.url)}</p>
-                    <div className="audit-timing-grid">
-                      <span><b>{page.metrics.ttfbMs ?? "—"} ms</b><small>Server response (TTFB)</small></span>
-                      <span><b>{page.metrics.domContentLoadedMs ?? "—"} ms</b><small>DOM ready</small></span>
-                      <span><b>{page.metrics.fcpMs ?? "—"} ms</b><small>First contentful paint</small></span>
-                      <span><b>{page.metrics.lcpMs ?? "—"} ms</b><small>Largest contentful paint</small></span>
-                      <span><b>{page.metrics.loadMs ?? "—"} ms</b><small>Full page load</small></span>
-                      <span><b>{page.metrics.elapsedMs ?? "—"} ms</b><small>Browser navigation</small></span>
-                    </div>
-                    <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
-                    {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
+                    {isFullBrowserAudit ? <>
+                      <div className="audit-timing-grid">
+                        <span><b>{page.metrics.ttfbMs ?? "—"} ms</b><small>Server response (TTFB)</small></span>
+                        <span><b>{page.metrics.domContentLoadedMs ?? "—"} ms</b><small>DOM ready</small></span>
+                        <span><b>{page.metrics.fcpMs ?? "—"} ms</b><small>First contentful paint</small></span>
+                        <span><b>{page.metrics.lcpMs ?? "—"} ms</b><small>Largest contentful paint</small></span>
+                        <span><b>{page.metrics.loadMs ?? "—"} ms</b><small>Full page load</small></span>
+                        <span><b>{page.metrics.elapsedMs ?? "—"} ms</b><small>Browser navigation</small></span>
+                      </div>
+                      <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
+                      {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
+                    </> : <small>Legacy HTTP response time {page.metrics.responseMs ?? "—"} ms · HTML size {page.metrics.htmlBytes ?? "—"} bytes</small>}
                   </article>
                 ))}
                 <div className="audit-footer">The crawler visits every discovered same-origin page. Safe tabs, accordions, menus and non-destructive controls are clicked. Form validation is inspected without sending messages, placing orders, changing accounts or deleting data. Protected actions are explicitly reported as skipped, not passed.</div>
