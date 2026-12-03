@@ -25,6 +25,8 @@ def local_site():
                   <button type='button'>Explore features</button>
                   <button type='button'>Read more</button>
                   <button type='button'>Delete account</button>
+                  <label for='sort'>Sort by</label><select id='sort' aria-label='Sort by'><option value='relevance'>Relevance</option><option value='price'>Price</option><option value='rating'>Rating</option></select>
+                  <label><input type='checkbox' aria-label='Show available'> Show available</label>
                   <form method='post' action='/submit'><input required name='email' type='email'><button type='submit'>Submit</button></form>
                 </body></html>""",
                 "/about": """<!doctype html><html><head><title>About page</title></head><body>
@@ -79,6 +81,17 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     monkeypatch.setattr(website_audit, "_safe_request_url", lambda _value: True)
 
     live_events = []
+    ai_plans = []
+
+    def ai_planner(context):
+        ai_plans.append(context)
+        return {
+            "orderedIndices": [item["index"] for item in reversed(context["controls"])],
+            "rationale": "Prioritized navigation and reversible interface controls.",
+            "status": "active",
+            "provider": "test-provider",
+            "model": "test-model",
+        }
 
     def on_progress(value, stage, detail=None, screenshot=None, page_url=None):
         live_events.append({
@@ -99,6 +112,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
             ],
         },
         on_progress=on_progress,
+        ai_planner=ai_planner,
     )
 
     assert report["pagesTested"] == 3
@@ -111,6 +125,8 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     home_actions = report["pages"][0]["interactions"]["details"]
     assert any(item["label"] == "Explore features" and item["status"] == "passed" for item in home_actions)
     assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
+    assert any(item["label"].startswith("Sort by:") and item["status"] == "passed" for item in home_actions), "Safe sort dropdown options should be exercised and reported."
+    assert any(item["label"] == "Show available" and item["status"] == "passed" and "restored" in item["reason"] for item in home_actions), "Reversible display toggles should be clicked and restored."
     assert {item.get("viewport") for item in home_actions if item["status"] == "passed"} >= {"Mobile 390×844", "Tablet 820×1180", "Desktop 1440×900"}
     assert any(item["label"] == "Delete account" and item["status"] == "needs_confirmation" for item in home_actions)
     assert any(name.startswith("page-01-") for name in screenshots)
@@ -125,4 +141,49 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert any(event.get("screenshot") for event in live_events), "The UI must receive live Chromium screenshots."
     assert any("Clicked" in (event.get("detail") or "") for event in live_events), "Live activity must show actual control clicks."
     assert any(event.get("page_url") for event in live_events if event.get("screenshot")), "Live screenshots must identify the current page."
+    assert ai_plans, "The AI QA Agent should receive the pre-screened safe control list."
+    assert all(item.get("index") is not None for plan in ai_plans for item in plan["controls"])
+    assert any("AI QA Agent prioritized" in (event.get("detail") or "") for event in live_events)
+    assert any(name.startswith("interaction-") for name in screenshots), "The PDF should include click-level proof screenshots."
     assert state["posts"] == 0, "The browser audit must never submit forms."
+
+
+
+def test_blank_or_blocked_page_is_not_reported_as_a_passing_browser_audit(monkeypatch):
+    class BlankHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/robots.txt":
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"<!doctype html><html><head><title>Empty fixture</title></head><body></body></html>")
+
+        def log_message(self, *_args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BlankHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        target = f"http://127.0.0.1:{server.server_port}/"
+        monkeypatch.setattr(website_audit, "validate_target_url", lambda value: value)
+        monkeypatch.setattr(website_audit, "_safe_request_url", lambda _value: True)
+        report, pdf, screenshots = website_audit.run_website_audit(
+            target, {"maxPages": 1, "mobile": True}
+        )
+        assert report["testability"] == "not_testable"
+        assert report["score"] is None
+        assert report["pagesAttempted"] == 1
+        assert report["pagesTested"] == 0
+        assert report["coverage"]["controlsTested"] == 0
+        assert report["coverage"]["viewportProfilesTested"] == 0
+        assert screenshots == {}
+        assert pdf.startswith(b"%PDF")
+        assert "NOT TESTABLE" in report["summary"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

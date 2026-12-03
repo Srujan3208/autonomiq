@@ -4,11 +4,13 @@ on:
   push:
     branches:
       - feature/autonomiq-universal-agent
+      - feature/website-lab-ai-browser-agent
       - feature/website-lab-live-qa-upgrade
       - fix/website-audit-request-abort-classification
   pull_request:
     branches:
       - main
+      - feature/autonomiq-universal-agent
   workflow_dispatch:
 
 jobs:

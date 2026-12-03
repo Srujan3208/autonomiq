@@ -13,7 +13,9 @@ on:
 
 concurrency:
   group: autonomiq-website-audit-runner
-  cancel-in-progress: false
+  # A code push or manual restart must replace the long-lived runner so it
+  # loads the newly deployed worker. Scheduled polls never cancel an active audit.
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   browser-audits:

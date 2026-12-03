@@ -53,7 +53,8 @@ def process(client: Client, job: dict[str, Any]) -> dict[str, Any]:
 
 
 def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]:
-    from .website_audit import run_website_audit
+    from .website_audit import _make_pdf, run_website_audit
+    from .website_audit_agent import analyze_website_audit, build_control_planner
     workspace_id = str(uuid.UUID(str(row["workspace_id"])))
     job_id = str(uuid.UUID(str(row["id"])))
     try:
@@ -67,11 +68,12 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             nonlocal live_screenshot_path
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             event_detail = (detail or f'Browser test progress: {value}%')[:500]
-            event_status = 'done' if event_detail.startswith(("Clicked '", "Loaded page ")) else 'running'
+            event_status = 'done' if event_detail.startswith(("Clicked '", "Selected '", "Loaded page ", "Browser opened ")) else 'running'
             event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
                      'detail': event_detail, 'status': event_status}
             old_events = row.get('events') if isinstance(row.get('events'), list) else []
             events = (old_events + [event])[-300:]
+            previous_screenshot_to_remove = None
             update_data = {
                 'progress': value, 'stage': stage, 'events': events,
                 'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
@@ -83,7 +85,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                     storage.upload(new_path, screenshot, {
                         "content-type": "image/jpeg", "cache-control": "0", "upsert": "true"
                     })
-                    previous_path = live_screenshot_path
+                    previous_screenshot_to_remove = live_screenshot_path
                     live_screenshot_path = new_path
                     update_data.update({
                         "live_screenshot_path": new_path,
@@ -91,22 +93,47 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                         "live_action": (detail or "Live browser preview")[:500],
                         "live_updated_at": datetime.now(timezone.utc).isoformat(),
                     })
-                    if previous_path and previous_path != new_path:
-                        try:
-                            storage.remove([previous_path])
-                        except Exception:
-                            log.warning("Could not remove previous live screenshot for audit %s", job_id)
                 except Exception:
                     log.exception("Could not upload live browser screenshot for audit %s", job_id)
             client.table('website_audit_jobs').update(update_data).eq('id', job_id).eq('workspace_id', workspace_id).execute()
+            # Publish the new signed-image path before removing the previous one so
+            # the mobile UI never races a deleted screenshot while refreshing.
+            if previous_screenshot_to_remove and previous_screenshot_to_remove != live_screenshot_path:
+                try:
+                    storage.remove([previous_screenshot_to_remove])
+                except Exception:
+                    log.warning("Could not remove previous live screenshot for audit %s", job_id)
             row['events'] = events
             if live_screenshot_path:
                 row['live_screenshot_path'] = live_screenshot_path
 
         progress(8, 'launching_browser', 'Starting Chromium and preparing the real website browser session.')
+        ai_planner, ai_agent_state = build_control_planner(workspace_id, user_id)
         report, pdf, screenshots = run_website_audit(
-            row['target_url'], row.get('options') or {}, on_progress=progress
+            row['target_url'], row.get('options') or {}, on_progress=progress,
+            ai_planner=ai_planner,
         )
+        progress(90, 'analyzing_results', 'AUTONOMIQ AI QA Agent is reviewing verified browser evidence and preparing a prioritized explanation.')
+        ai_analysis = analyze_website_audit(workspace_id, user_id, report)
+        if ai_analysis:
+            report['aiAnalysis'] = ai_analysis
+            ai_agent_state['status'] = 'hybrid' if ai_agent_state.get('fallbackPages', 0) else 'active'
+            ai_agent_state['provider'] = ai_analysis.get('provider') or ai_agent_state.get('provider')
+            ai_agent_state['model'] = ai_analysis.get('model') or ai_agent_state.get('model')
+        elif ai_agent_state.get('status') == 'waiting':
+            ai_agent_state['status'] = 'unavailable'
+        report['aiAgent'] = {
+            'name': 'AUTONOMIQ Website QA Agent',
+            'status': ai_agent_state.get('status') or 'fallback',
+            'plannedPages': ai_agent_state.get('plannedPages', 0),
+            'fallbackPages': ai_agent_state.get('fallbackPages', 0),
+            'provider': ai_agent_state.get('provider'),
+            'model': ai_agent_state.get('model'),
+            'errorCode': ai_agent_state.get('errorCode'),
+        }
+        # Rebuild after the AI explanation is attached so the downloadable PDF
+        # contains the same verified evidence and agent analysis as the live UI.
+        pdf = _make_pdf(report, screenshots)
         report_path = f"{base}/website-audit-report.pdf"
         storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "true"})
         screenshot_paths = {}

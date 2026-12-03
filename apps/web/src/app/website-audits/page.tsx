@@ -8,13 +8,15 @@ import "./website-audits.css";
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
 type AuditResult = {
   engine?: string;
-  score: number; pagesTested: number; targetUrl: string; summary: string;
+  score: number | null; pagesTested: number; pagesAttempted?: number; testability?: "testable" | "partial" | "not_testable"; targetUrl: string; summary: string;
+  aiAgent?: { name?: string; status?: string; plannedPages?: number; fallbackPages?: number; provider?: string | null; model?: string | null; errorCode?: string | null };
+  aiAnalysis?: { status?: string; executiveSummary?: string; rootCauses?: { issue?: string; title?: string; evidence?: string; impact?: string; confidence?: string }[]; priorityActions?: { priority?: string; title?: string; why?: string; steps?: string[]; expectedResult?: string }[]; verifiedBehavior?: string[]; blockedOrSkipped?: string[]; nextSteps?: string[]; provider?: string; model?: string };
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
-  viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
-  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
+  viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[];
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
@@ -86,6 +88,7 @@ type AuditJob = {
 
 const stageLabels: Record<string, string> = {
   queued: "Queued for the secure Chromium runner",
+  analyzing_results: "AI QA Agent is analyzing verified browser evidence",
   launching_browser: "Launching the secure Playwright Chromium browser",
   discovering_pages: "Crawling all discovered same-origin pages",
   testing_functionality: "Clicking safe controls and checking form validation",
@@ -125,6 +128,7 @@ export default function WebsiteAuditsPage() {
   const [previewReloadKey, setPreviewReloadKey] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const previewStageRef = useRef<HTMLDivElement>(null);
+  const activityFeedRef = useRef<HTMLDivElement>(null);
   const currentDevice = devicePresets.find(device => device.id === selectedDevice) || devicePresets[0];
   const active = jobs.find(job => job.id === activeId) || null;
   useEffect(() => {
@@ -215,7 +219,7 @@ export default function WebsiteAuditsPage() {
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
       }
-    }, 2200);
+    }, 850);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [activeId, jobs]);
 
@@ -315,6 +319,12 @@ export default function WebsiteAuditsPage() {
   const activeStage = active ? stageLabels[active.stage] || active.stage.replaceAll("_", " ") : "";
   const timeline: NonNullable<AuditJob["events"]> = active?.events?.length ? active.events : (active ? [{at:active.created_at,label:"Audit request accepted",detail:"Job stored in the workspace queue",status:"done"},{at:active.updated_at || active.created_at,label:activeStage,detail:active.status==="queued"?"Waiting for a browser runner to claim this job":"Audit progress is being reported by the worker",status:active.status}] : []);
   const isRunning = !!active && ["queued","running"].includes(active.status);
+  const latestEvent = timeline[timeline.length - 1];
+  const navigationBlocked = !!latestEvent?.detail && /navigation failed|not testable|could not be verified|could not render/i.test(latestEvent.detail);
+  useEffect(() => {
+    const feed = activityFeedRef.current;
+    if (feed) feed.scrollTop = feed.scrollHeight;
+  }, [activeId, timeline.length]);
   const sortedFindings = useMemo(() => [...(result?.findings || [])].sort((a, b) => {
     const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
     return (rank[a.severity] ?? 5) - (rank[b.severity] ?? 5);
@@ -335,58 +345,6 @@ export default function WebsiteAuditsPage() {
             <p>Run a real Chromium audit across every discoverable same-origin page. AUTONOMIQ records navigation and rendering timings, JavaScript and network errors, responsive layouts, accessible controls, and safe interactive behavior—with screenshots and a detailed report.</p>
           </div>
           <div className="audit-hero-stat"><strong>Full-site crawl</strong><span>All discoverable pages · {devicePresets.length} device profiles · browser-level checks</span></div>
-        </section>
-
-        <section className="audit-preview-card">
-          <div className="audit-preview-heading">
-            <div>
-              <div className="audit-kicker">Live device preview</div>
-              <h2>Preview on realistic phone, tablet and desktop frames.</h2>
-              <p>Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
-            </div>
-            <div className="audit-preview-controls">
-              <label htmlFor="audit-device">Device profile</label>
-              <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
-                {(["Phones","Tablets","Laptops & desktops"] as const).map(group => (
-                  <optgroup key={group} label={group}>
-                    {devicePresets.filter(device => device.group === group).map(device => (
-                      <option key={device.id} value={device.id}>{device.maker} · {device.label} ({device.width} × {device.height})</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
-              {previewUrl && <div className="audit-preview-actions">
-                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
-                <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
-              </div>}
-            </div>
-          </div>
-          {previewUrl ? (
-            <>
-              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(currentDevice).height * previewScale) + 44}}>
-                <div className={"audit-device-frame audit-device-" + frameMetrics(currentDevice).kind + (currentDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(currentDevice).width, height: frameMetrics(currentDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
-                  {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
-                  {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
-                  <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
-                    <iframe key={previewReloadKey} title={"Live interactive preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
-                  </div>
-                  {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
-                </div>
-              </div>
-              <div className="audit-preview-foot">
-                <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
-                <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
-              </div>
-              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login yet; protected routes are reported as untested rather than falsely passed.</p>
-            </>
-          ) : (
-            <div className="audit-preview-empty">
-              <Globe2 size={24}/>
-              <strong>Start an audit to load your website preview</strong>
-              <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
-            </div>
-          )}
         </section>
 
         <div className="audit-layout">
@@ -416,14 +374,14 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Final real Chromium browser screenshot captured during the website audit"/><div><strong>{active.liveAction || "Final browser view captured by Chromium"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Saved browser evidence from the completed test session"}</small></div><div className="audit-browser-complete"><CheckCircle2 size={20}/><strong>{isFullBrowserAudit ? "Real browser session completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls clicked" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Preparing your live browser session</strong><p>Your audit is queued securely. Chromium will open the website automatically and stream its real page screenshots and click activity here.</p></> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
+                      {active.status==="completed" && result?.testability!=="not_testable" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Final real Chromium browser screenshot captured during the website audit"/><div><strong>{active.liveAction || "Final browser view captured by Chromium"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Saved browser evidence from the completed test session"}</small></div><div className="audit-browser-complete"><CheckCircle2 size={20}/><strong>{isFullBrowserAudit ? "Real browser session completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls clicked" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></div> : active.status==="completed" && result?.testability==="not_testable" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Chromium screenshot of the page that blocked browser testing"/><div><strong>Page rendered, but interaction testing was blocked</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Navigation or HTTP status prevented safe testing"}</small></div><div className="audit-browser-complete error"><CircleAlert size={20}/><strong>Not testable</strong><span>{result.summary}</span></div></div> : active.status==="completed" && result?.testability==="not_testable" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website could not be tested</strong><span>{result.summary}</span></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Preparing your live browser session</strong><p>Your audit is queued securely. Chromium will open the website automatically and stream its real page screenshots and click activity here.</p></> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : navigationBlocked ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Browser could not render this page</strong><span>{latestEvent?.detail}</span><small>No controls will be marked as passed until Chromium can load the website.</small></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
-                  <div className="audit-action-feed">
-                    <div className="audit-feed-title"><Activity size={14}/> Live browser activity ({timeline.length})</div>
-                    {timeline.map((event,index)=>{const completedAction=event.status==="done"||Boolean(event.detail?.startsWith("Clicked '")||event.detail?.startsWith("Loaded page "));return <div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(completedAction?"done":event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>})}
-                    {isRunning && <div className="audit-worker-wait">The browser runner clicks non-destructive controls at mobile, tablet and desktop sizes, tests all selected device viewports, and records timings and screenshots in your Supabase audit record.</div>}
+                  <div className="audit-action-feed" ref={activityFeedRef}>
+                    <div className="audit-feed-title"><Activity size={14}/> AI QA Agent · live browser activity ({timeline.length})</div>
+                    {timeline.map((event,index)=>{const completedAction=event.status==="done"||Boolean(event.detail?.startsWith("Clicked '")||event.detail?.startsWith("Selected '")||event.detail?.startsWith("Loaded page ")||event.detail?.startsWith("Browser opened "));return <div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(completedAction?"done":event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>})}
+                    {isRunning && <div className="audit-worker-wait"><strong>AUTONOMIQ Website QA Agent is assigned to this session.</strong><br/>It analyzes visible controls, plans safe interactions, highlights the target before clicking, verifies the resulting page state, and streams real Chromium screenshots here. Payments, sends, submissions, account changes and destructive actions are held for your confirmation.</div>}
                   </div>
                 </div>
               </div>
@@ -433,11 +391,11 @@ export default function WebsiteAuditsPage() {
 
             {result && active?.status === "completed" && (
               <div className="audit-results">
-                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className="audit-dot completed"/>Completed</span><button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download PDF with screenshots</button></div></div>
+                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className={"audit-dot " + (result.testability === "not_testable" ? "failed" : "completed")}/>{result.testability === "not_testable" ? "Not testable" : result.testability === "partial" ? "Partial test" : "Completed"}</span><button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download PDF with screenshots</button></div></div>
                 <div className="audit-score-row">
-                  <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Health score</span></div>
+                  <div className="audit-metric"><strong>{result.score === null || result.score === undefined ? "—" : result.score}<small style={{fontSize:11}}>{result.score === null || result.score === undefined ? "" : "/100"}</small></strong><span>{result.testability === "not_testable" ? "Not testable" : "Health score"}</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
-                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls clicked</span></div>
+                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls interacted</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
                 </div>
                 {isFullBrowserAudit ? <>
@@ -446,6 +404,7 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
                     <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
                     <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span></div>
+                    <div><strong>{result.coverage?.dropdownOptionsTested ?? 0}</strong><span>Dropdown options tested</span></div>
                     <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Skipped for safety</span></div>
                     <div><strong>{result.coverage?.controlsNeedConfirmation ?? 0}</strong><span>Needs your confirmation</span></div>
                     <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
@@ -453,7 +412,7 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
                   </div>
                   <div className={"audit-crawl-status " + (result.coverage?.crawlComplete ? "complete" : "partial")}>
-                    {result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
+                    {result.testability === "not_testable" ? "The crawl finished, but Chromium could not verify a usable page. No passing score or successful interactions are claimed." : result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
                   </div>
                 </> : <div className="audit-legacy-note">This saved report was generated by the previous HTTP/HTML-only engine. It does not contain browser clicks, complete sitemap crawling, device-matrix results or per-tab rendering timings. Re-run the audit after the secure Chromium runner is online.</div>}
                 {isFullBrowserAudit && result.viewportResults?.length ? <>
@@ -469,13 +428,32 @@ export default function WebsiteAuditsPage() {
                           <span><b>{device.metrics?.fcpMs ?? "—"} ms</b><small>FCP</small></span>
                           <span><b>{device.metrics?.lcpMs ?? "—"} ms</b><small>LCP</small></span>
                         </div>
-                        <div className={device.metrics?.horizontalOverflow ? "audit-device-overflow warn" : "audit-device-overflow"}>{device.metrics?.horizontalOverflow ? "Horizontal overflow detected" : "No horizontal overflow"}</div>
+                        <div className={device.error || device.metrics?.horizontalOverflow ? "audit-device-overflow warn" : "audit-device-overflow"}>{device.error ? "Not tested: " + device.error : device.metrics?.horizontalOverflow ? "Horizontal overflow detected" : "No horizontal overflow"}</div>
                       </article>
                     ))}
                   </div>
                 </> : null}
                 <p className="audit-muted">{result.summary}</p>
-                <p className="audit-muted">The PDF includes full-page and individual section screenshots, a usage guide for each page, device previews, every recorded click outcome, timings and findings.</p>
+                {result.aiAgent && (
+                  <section className="audit-ai-report">
+                    <div className="audit-ai-report-head">
+                      <div><span className="audit-kicker">Assigned AI agent</span><h2>{result.aiAgent.name || "AUTONOMIQ Website QA Agent"}</h2></div>
+                      <div className="audit-ai-status-group"><span className={"audit-ai-status " + (result.aiAgent.status === "active" ? "active" : "fallback")}>Agent {result.aiAgent.status || "fallback"}</span>{result.aiAnalysis?.status ? <span className={"audit-ai-status " + (result.aiAnalysis.status === "passed" ? "active" : "fallback")}>{result.aiAnalysis.status.replaceAll("_"," ")}</span> : null}</div>
+                    </div>
+                    <p className="audit-ai-model">{result.aiAgent.provider && result.aiAgent.model ? "Model: " + result.aiAgent.provider + " / " + result.aiAgent.model : "Deterministic browser safety checks remain active when an AI provider is unavailable."}</p>
+                    {result.aiAnalysis ? (
+                      <>
+                        <p className="audit-ai-summary">{result.aiAnalysis.executiveSummary}</p>
+                        {!!result.aiAnalysis.rootCauses?.length && <div className="audit-ai-section"><h3>What caused the problems</h3>{result.aiAnalysis.rootCauses.map((item,index) => <article key={"root-"+index}><strong>{String(item.issue || item.title || "Observed issue")}</strong><p>{String(item.evidence || item.impact || "")}</p></article>)}</div>}
+                        {!!result.aiAnalysis.priorityActions?.length && <div className="audit-ai-section"><h3>Recommended repair plan</h3>{result.aiAnalysis.priorityActions.map((item,index) => <article key={"fix-"+index}><strong>{String(item.priority || "NEXT")} · {String(item.title || "Recommended action")}</strong><p>{String(item.why || "")}</p>{Array.isArray(item.steps) && <ol>{item.steps.map((step,stepIndex) => <li key={stepIndex}>{String(step)}</li>)}</ol>}{item.expectedResult ? <small>Expected result: {String(item.expectedResult)}</small> : null}</article>)}</div>}
+                        {!!result.aiAnalysis.verifiedBehavior?.length && <div className="audit-ai-section"><h3>Verified behavior</h3><ul>{result.aiAnalysis.verifiedBehavior.map((item,index) => <li key={index}>{item}</li>)}</ul></div>}
+                        {!!result.aiAnalysis.blockedOrSkipped?.length && <div className="audit-ai-section"><h3>Not tested / requires confirmation</h3><ul>{result.aiAnalysis.blockedOrSkipped.map((item,index) => <li key={index}>{item}</li>)}</ul></div>}
+                        {!!result.aiAnalysis.nextSteps?.length && <div className="audit-ai-section"><h3>Next steps</h3><ol>{result.aiAnalysis.nextSteps.map((item,index) => <li key={index}>{item}</li>)}</ol></div>}
+                      </>
+                    ) : <p className="audit-muted">The AI model was unavailable for this run. Browser actions and deterministic findings are still reported, but no AI conclusion is claimed.</p>}
+                  </section>
+                )}
+                <p className="audit-muted">The PDF includes full-page and section screenshots, a website usage guide, device results, individual interaction outcomes, timings, the AI agent explanation and prioritized fixes.</p>
                 {Object.entries(result.screenshotUrls || {}).length > 0 && (
                   <section className="audit-evidence-gallery">
                     <div className="audit-evidence-heading"><h2>Captured website images</h2><span>{Object.entries(result.screenshotUrls || {}).length} screenshots</span></div>
@@ -573,6 +551,59 @@ export default function WebsiteAuditsPage() {
             <div className="audit-footer">Tests run in an isolated Playwright Chromium browser. AUTONOMIQ captures actual page screenshots, safe click results, JavaScript and network diagnostics, responsive viewport measurements and a PDF evidence report. Form submissions, purchases, messages, account changes and destructive actions are never triggered.</div>
           </aside>
         </div>
+
+        <section className="audit-preview-card">
+          <div className="audit-preview-heading">
+            <div>
+              <div className="audit-kicker">Manual website preview</div>
+              <h2>Inspect the website on realistic phone, tablet and desktop frames.</h2>
+              <p>This embedded preview is for manual inspection. The separate AI-controlled Chromium session, live clicks and browser screenshots appear in the Live website audit panel below. Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
+            </div>
+            <div className="audit-preview-controls">
+              <label htmlFor="audit-device">Device profile</label>
+              <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
+                {(["Phones","Tablets","Laptops & desktops"] as const).map(group => (
+                  <optgroup key={group} label={group}>
+                    {devicePresets.filter(device => device.group === group).map(device => (
+                      <option key={device.id} value={device.id}>{device.maker} · {device.label} ({device.width} × {device.height})</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <span>{currentDevice.width} × {currentDevice.height} CSS pixels</span>
+              {previewUrl && <div className="audit-preview-actions">
+                <button type="button" className="audit-button secondary" onClick={() => setPreviewReloadKey(value => value + 1)}><RefreshCw size={13}/> Reload</button>
+                <button type="button" className="audit-button secondary" onClick={togglePreviewFullscreen}>{previewFullscreen ? <Minimize2 size={13}/> : <Maximize2 size={13}/>} {previewFullscreen ? "Exit full screen" : "Full screen"}</button>
+              </div>}
+            </div>
+          </div>
+          {previewUrl ? (
+            <>
+              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(currentDevice).height * previewScale) + 44}}>
+                <div className={"audit-device-frame audit-device-" + frameMetrics(currentDevice).kind + (currentDevice.maker === "Apple" ? " apple" : " android")} style={{width: frameMetrics(currentDevice).width, height: frameMetrics(currentDevice).height, transform: "translateX(-50%) scale(" + previewScale + ")"}}>
+                  {frameMetrics(currentDevice).kind === "phone" && <><div className="audit-device-status"><span>9:41</span><span>● ︱ Wi-Fi ▰</span></div><div className="audit-device-camera"/></>}
+                  {frameMetrics(currentDevice).kind === "tablet" && <div className="audit-tablet-camera"/>}
+                  <div className="audit-device-screen" style={{width: currentDevice.width, height: currentDevice.height}}>
+                    <iframe key={previewReloadKey} title={"Live interactive preview at " + currentDevice.label} src={previewUrl} width={currentDevice.width} height={currentDevice.height} loading="eager" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-popups allow-same-origin allow-downloads"/>
+                  </div>
+                  {frameMetrics(currentDevice).kind === "desktop" && <div className="audit-device-stand"/>}
+                </div>
+              </div>
+              <div className="audit-preview-foot">
+                <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
+                <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
+              </div>
+              <p className="audit-preview-note">This is a live, manually interactive preview. Use Full screen to expand it. If the target requires sign-in or blocks embedding, open it in a new tab and sign in there. The automated Chromium audit runs in a separate isolated session and cannot reuse that manual login yet; protected routes are reported as untested rather than falsely passed.</p>
+            </>
+          ) : (
+            <div className="audit-preview-empty">
+              <Globe2 size={24}/>
+              <strong>Start an audit to load your website preview</strong>
+              <span>After entering a public URL, the page will appear here. You can switch between Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, tablet and desktop profiles.</span>
+            </div>
+          )}
+        </section>
+
       </div>
     </main>
   );

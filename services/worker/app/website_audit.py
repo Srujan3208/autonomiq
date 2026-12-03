@@ -127,52 +127,101 @@ def _page_metrics(page) -> dict:
 def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     response_status = None
     response_headers = {}
+    navigation_error = None
+    navigation_completed = False
     started = time.monotonic()
     try:
         response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+        navigation_completed = True
         response_status = response.status if response else None
         response_headers = dict(response.headers) if response else {}
-        page.wait_for_timeout(900)
-    except PlaywrightTimeoutError:
-        _finding(findings, "Page navigation timed out", "high", "Reliability",
-                 "The page did not reach DOM content loaded within the configured timeout.", url,
-                 "Reduce blocking scripts and server response time; inspect slow third-party resources.")
+        page.wait_for_timeout(650)
+    except PlaywrightTimeoutError as exc:
+        navigation_error = f"Navigation timed out: {str(exc)[:180]}"
+        # A slow page can still commit its document. Give it one bounded recovery attempt.
+        try:
+            response = page.goto(url, wait_until="commit", timeout=12000)
+            navigation_completed = True
+            response_status = response.status if response else response_status
+            response_headers = dict(response.headers) if response else response_headers
+            page.wait_for_load_state("domcontentloaded", timeout=7000)
+            page.wait_for_timeout(450)
+            navigation_error = None
+        except Exception as retry_exc:
+            navigation_error = f"{navigation_error}; retry failed: {str(retry_exc)[:150]}"
     except Exception as exc:
-        _finding(findings, "Page could not be loaded", "high", "Reliability",
-                 "The browser could not complete navigation to this page.", f"{url}: {str(exc)[:220]}",
-                 "Check DNS, TLS, redirects, server availability and browser console errors.")
+        navigation_error = str(exc)[:260]
+        # Retry once using the committed-document milestone before classifying a network failure.
+        try:
+            response = page.goto(url, wait_until="commit", timeout=12000)
+            navigation_completed = True
+            response_status = response.status if response else response_status
+            response_headers = dict(response.headers) if response else response_headers
+            page.wait_for_load_state("domcontentloaded", timeout=7000)
+            page.wait_for_timeout(450)
+            navigation_error = None
+        except Exception as retry_exc:
+            navigation_error = f"{navigation_error}; retry failed: {str(retry_exc)[:150]}"
+
+    try:
+        info = page.evaluate("""() => {
+          const body = document.body;
+          const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+          const visibleText = (body?.innerText || '').trim();
+          const visual = [...document.querySelectorAll('img,canvas,video,svg,iframe')].some(visible);
+          const meaningful = !!document.querySelector('main,header,nav,h1,h2,p,button,a[href],input,section,[role=main]');
+          return {
+            title: document.title || '',
+            url: location.href,
+            rendered: !!body && (visibleText.length > 12 || visual || meaningful),
+            lang: document.documentElement.getAttribute('lang') || '',
+            imagesWithoutAlt: [...document.images].filter(x => !x.hasAttribute('alt')).length,
+            buttonsWithoutName: [...document.querySelectorAll('button,[role=button]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || x.getAttribute('title') || '').trim()).length,
+            inputsWithoutLabel: [...document.querySelectorAll('input,select,textarea')].filter(x => {
+              if (x.type === 'hidden' || x.type === 'submit' || x.type === 'button') return false;
+              return !(x.labels?.length || x.getAttribute('aria-label') || x.getAttribute('aria-labelledby'));
+            }).length,
+            linksWithoutName: [...document.querySelectorAll('a[href]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || '').trim()).length,
+            forms: document.forms.length,
+            buttons: document.querySelectorAll('button,[role=button]').length,
+            links: [...document.querySelectorAll('a[href]')].map(x => x.href),
+            guide: {
+              headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(el => (el.innerText || '').trim()).filter(Boolean).slice(0,18),
+              navigation: [...document.querySelectorAll('nav a[href],header a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,24),
+              controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary,a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || ''})).filter(x => x.label).slice(0,40),
+              forms: [...document.forms].slice(0,12).map(form => ({method:(form.method || 'get').toUpperCase(), fields:[...form.querySelectorAll('input:not([type=hidden]),select,textarea')].slice(0,16).map(field => ({label:(field.labels?.[0]?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || field.id || 'Unlabelled field').trim().slice(0,90), required:!!field.required, type:field.type || field.tagName.toLowerCase()}))}))
+            },
+            insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
+            mixedContent: [...document.querySelectorAll('img[src],script[src],iframe[src],link[href]')].filter(x => {
+              const v = x.src || x.href || ''; return location.protocol === 'https:' && v.startsWith('http:');
+            }).length
+          };
+        }""")
+    except Exception:
+        info = {"title": "", "url": url, "links": [], "rendered": False}
+
+    rendered = bool(info.get("rendered") and navigation_completed)
+    if not rendered:
+        if not navigation_error:
+            navigation_error = "The browser received no visible page content after navigation."
+        _finding(findings, "Page could not be rendered in the browser", "high", "Reliability",
+                 "The browser did not receive enough visible content to run meaningful interaction tests.",
+                 f"{url}: {navigation_error}",
+                 "Verify that the site is reachable from a standard Chromium browser and that its edge/CDN permits automated browser navigation.")
+        metrics = {"ttfbMs": None, "domContentLoadedMs": None, "loadMs": None,
+                   "fcpMs": None, "lcpMs": None, "cls": None,
+                   "transferBytes": None, "resourceCount": 0, "domNodes": 0,
+                   "horizontalOverflow": None, "elapsedMs": round((time.monotonic() - started) * 1000),
+                   "httpStatus": response_status}
+        return {"url": url, "title": info.get("title", ""), "httpStatus": response_status,
+                "headers": response_headers, "metrics": metrics, "forms": 0, "buttons": 0,
+                "guide": {}, "links": [], "rendered": False, "testable": False,
+                "navigationError": navigation_error}
+
     if response_status and response_status >= 400:
         _finding(findings, "Page returned an HTTP error", "high" if response_status >= 500 else "medium",
                  "HTTP", f"The page returned HTTP {response_status}.", url,
                  "Fix the route or server response and verify the page with a normal browser session.")
-    try:
-        info = page.evaluate("""() => ({
-          title: document.title || '',
-          url: location.href,
-          lang: document.documentElement.getAttribute('lang') || '',
-          imagesWithoutAlt: [...document.images].filter(x => !x.hasAttribute('alt')).length,
-          buttonsWithoutName: [...document.querySelectorAll('button,[role=button]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || x.getAttribute('title') || '').trim()).length,
-          inputsWithoutLabel: [...document.querySelectorAll('input,select,textarea')].filter(x => {
-            if (x.type === 'hidden' || x.type === 'submit' || x.type === 'button') return false;
-            return !(x.labels?.length || x.getAttribute('aria-label') || x.getAttribute('aria-labelledby'));
-          }).length,
-          linksWithoutName: [...document.querySelectorAll('a[href]')].filter(x => !(x.innerText || x.getAttribute('aria-label') || '').trim()).length,
-          forms: document.forms.length,
-          buttons: document.querySelectorAll('button,[role=button]').length,
-          links: [...document.querySelectorAll('a[href]')].map(x => x.href),
-          guide: {
-            headings: [...document.querySelectorAll('h1,h2,h3')].filter(el => el.getClientRects().length).map(el => (el.innerText || '').trim()).filter(Boolean).slice(0,18),
-            navigation: [...document.querySelectorAll('nav a[href],header a[href]')].filter(el => el.getClientRects().length).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,24),
-            controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary')].filter(el => el.getClientRects().length).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || ''})).filter(x => x.label).slice(0,30),
-            forms: [...document.forms].slice(0,12).map(form => ({method:(form.method || 'get').toUpperCase(), fields:[...form.querySelectorAll('input:not([type=hidden]),select,textarea')].slice(0,16).map(field => ({label:(field.labels?.[0]?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || field.id || 'Unlabelled field').trim().slice(0,90), required:!!field.required, type:field.type || field.tagName.toLowerCase()}))}))
-          },
-          insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
-          mixedContent: [...document.querySelectorAll('img[src],script[src],iframe[src],link[href]')].filter(x => {
-            const v = x.src || x.href || ''; return location.protocol === 'https:' && v.startsWith('http:');
-          }).length
-        })""")
-    except Exception:
-        info = {"title": "", "url": url, "links": []}
     metrics = _page_metrics(page)
     metrics["elapsedMs"] = round((time.monotonic() - started) * 1000)
     metrics["httpStatus"] = response_status
@@ -188,8 +237,7 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
         if count:
             _finding(findings, title, "medium" if key not in {"insecureForms", "mixedContent"} else "high",
                      "Accessibility" if "label" in key.lower() or "name" in key.lower() or "alt" in key.lower() else "Security",
-                     f"{count} issue(s) were detected on this page.", info.get("url", url),
-                     rec)
+                     f"{count} issue(s) were detected on this page.", info.get("url", url), rec)
     if not info.get("lang"):
         _finding(findings, "Document language is not declared", "low", "Accessibility",
                  "The root HTML element does not declare a language.", info.get("url", url),
@@ -201,8 +249,9 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
     return {"url": info.get("url", url), "title": info.get("title", ""),
             "httpStatus": response_status, "headers": response_headers, "metrics": metrics,
             "forms": info.get("forms", 0), "buttons": info.get("buttons", 0),
-            "guide": info.get("guide", {}),
-            "links": info.get("links", [])}
+            "guide": info.get("guide", {}), "links": info.get("links", []),
+            "rendered": True, "testable": not bool((response_status and response_status >= 400) or navigation_error),
+            "navigationError": navigation_error}
 
 
 def _control_safety(meta: dict) -> tuple[bool, str]:
@@ -210,21 +259,41 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
     role = str(meta.get("role") or "").lower()
     tag = str(meta.get("tag") or "").lower()
     button_type = str(meta.get("type") or "").lower()
+    href = str(meta.get("href") or "").strip().lower()
     if not meta.get("visible", True):
         return False, "Not visible"
     if meta.get("disabled"):
         return False, "Disabled"
-    if button_type == "submit":
-        return False, "Form submission is intentionally not triggered"
+    if button_type == "submit" or meta.get("insideForm") and tag in {"input", "select", "textarea"}:
+        return False, "Form submission or form-state changes are never triggered automatically"
+    if tag == "input" and button_type in {"checkbox", "radio"} and not any(
+        re.search(r"\b" + re.escape(word) + r"\b", label)
+        for word in ("filter", "sort", "show", "hide", "expand", "collapse")
+    ):
+        return False, "Toggle semantics are unclear or may change account preferences; user confirmation required"
+    if meta.get("download") or href.startswith(("mailto:", "tel:", "javascript:")):
+        return False, "Download or external-protocol action is not triggered automatically"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in BLOCKED_CONTROL_WORDS):
         return False, "Potentially destructive or externally consequential action; user confirmation required"
-    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaPressed") is not None:
+    if tag == "a" or role == "link":
+        if not meta.get("sameOrigin"):
+            return False, "External navigation is not followed automatically"
+        if str(meta.get("target") or "").lower() == "_blank":
+            return False, "New-tab navigation is not followed automatically"
+        if re.search(r"/(logout|log-out|signout|sign-out|delete|remove|unsubscribe|checkout|payment|purchase)(?:/|$)", href):
+            return False, "Protected or consequential navigation requires user confirmation"
+        return True, "Same-origin navigation link"
+    if tag == "select":
+        if not meta.get("insideForm") and re.search(r"\b(sort|filter|category|view|device)\b", label):
+            return True, "Read-only sorting or filtering option"
+        return False, "Dropdown selection can change page or account state; user confirmation required"
+    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup"):
         return True, "Accessible UI toggle"
     if label in {"english", "kannada", "ಕನ್ನಡ", "hindi", "हिन्दी", "தமிழ்", "తెలుగు"}:
         return True, "Language selection control"
     if any(re.search(r"\b" + re.escape(word) + r"\b", label) for word in SAFE_CONTROL_WORDS):
         return True, "Non-destructive UI control"
-    if tag == "input" and button_type in {"button", "checkbox", "radio"}:
+    if tag == "input" and button_type in {"button", "checkbox", "radio"} and not meta.get("insideForm"):
         return True, "Native non-submit input control; isolated test state"
     return False, "Action semantics are unclear; manual confirmation required"
 
@@ -296,12 +365,17 @@ def _live_screenshot(page) -> bytes | None:
         return None
 
 
-def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: str = "Default") -> dict:
+def _exercise_controls(
+    page, page_url: str, on_progress=None, viewport_label: str = "Default",
+    ai_planner=None, screenshots: dict[str, bytes] | None = None, page_number: int = 1
+) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
-    controls = page.locator("button,input[type='button'],input[type='checkbox'],input[type='radio'],[role='button'],[role='tab'],[role='menuitem'],summary")
+    tested_control_count = 0
+    option_actions_tested = 0
+    controls = page.locator("a[href],button,input[type='button'],input[type='checkbox'],input[type='radio'],select,[role='button'],[role='link'],[role='tab'],[role='menuitem'],summary,[onclick],[tabindex]:not([tabindex='-1'])")
     try:
-        count = controls.count()
+        count = min(controls.count(), 160)
     except Exception:
         count = 0
     forms_checked = 0
@@ -316,37 +390,166 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
         form_fields = sum(int(x.get("fields") or 0) for x in form_stats)
     except Exception:
         form_stats = []
+
+    metadata: dict[int, dict] = {}
+    safe_indexes: list[int] = []
     for index in range(count):
-        locator = controls.nth(index)
         try:
-            meta = locator.evaluate("""el => ({
-              tag: el.tagName.toLowerCase(),
-              role: el.getAttribute('role') || '',
-              type: el.type || el.getAttribute('type') || '',
-              label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
-              ariaExpanded: el.getAttribute('aria-expanded'),
-              ariaHaspopup: el.getAttribute('aria-haspopup'),
-              ariaPressed: el.getAttribute('aria-pressed'),
-              disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
-              visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-            })""")
-            safe, reason = _control_safety(meta)
-            label = meta.get("label") or f"{meta.get('tag','control')} #{index + 1}"
-            if not safe:
-                status = "needs_confirmation" if "confirmation required" in reason else "skipped"
-                details.append({"label": label, "status": status, "reason": reason})
-                if on_progress:
-                    message = "Needs your confirmation" if status == "needs_confirmation" else "Skipped protected control"
-                    on_progress(72, "testing_functionality", f"{message} '{label}': {reason}")
-                continue
-            before_url = page.url
-            started = time.perf_counter()
-            locator.click(timeout=2500)
-            clicked_at = time.perf_counter()
+            meta = controls.nth(index).evaluate("""el => {
+              const href = el.href || el.getAttribute('href') || '';
+              let sameOrigin = false;
+              try { sameOrigin = !!href && new URL(href, location.href).origin === location.origin; } catch (_) {}
+              return {
+                tag: el.tagName.toLowerCase(),
+                role: el.getAttribute('role') || '',
+                type: el.type || el.getAttribute('type') || '',
+                label: ((el.tagName === 'SELECT' || el.tagName === 'INPUT') ? (el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.getAttribute('title') || el.value || el.innerText) : (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '')).trim().slice(0,120),
+                ariaExpanded: el.getAttribute('aria-expanded'),
+                ariaHaspopup: el.getAttribute('aria-haspopup'),
+                ariaPressed: el.getAttribute('aria-pressed'),
+                href: href.slice(0,500),
+                sameOrigin,
+                target: el.getAttribute('target') || '',
+                download: el.hasAttribute('download'),
+                insideForm: !!el.closest('form'),
+                disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+              };
+            }""")
+            metadata[index] = meta
+            safe, _reason = _control_safety(meta)
+            if safe:
+                safe_indexes.append(index)
+        except Exception:
+            metadata[index] = {"tag": "control", "label": f"Control #{index + 1}", "visible": False}
+
+    ai_rationale = ""
+    if ai_planner and safe_indexes:
+        if on_progress:
+            on_progress(71, "testing_functionality",
+                        f"AUTONOMIQ AI QA Agent is analyzing {len(safe_indexes)} pre-screened safe controls on this page.")
+        candidates = [{
+            "index": index,
+            "tag": metadata[index].get("tag"),
+            "role": metadata[index].get("role"),
+            "type": metadata[index].get("type"),
+            "label": metadata[index].get("label"),
+            "href": urlparse(metadata[index].get("href", "")).path[:180],
+        } for index in safe_indexes]
+        try:
+            plan = ai_planner({"pageUrl": urlparse(page_url)._replace(query="", fragment="").geturl(), "viewport": viewport_label, "controls": candidates}) or {}
+            requested_order = plan.get("orderedIndices") if isinstance(plan, dict) else []
+            if isinstance(requested_order, list):
+                safe_set = set(safe_indexes)
+                ai_order = [value for value in requested_order if isinstance(value, int) and value in safe_set]
+                safe_indexes = ai_order + [value for value in safe_indexes if value not in ai_order]
+            ai_rationale = str(plan.get("rationale") or "")[:180] if isinstance(plan, dict) else ""
+            if on_progress:
+                if isinstance(plan, dict) and plan.get("status") == "active":
+                    provider_model = f" via {plan.get('provider')}/{plan.get('model')}" if plan.get("provider") or plan.get("model") else ""
+                    on_progress(72, "testing_functionality",
+                                f"AI QA Agent prioritized {len(safe_indexes)} safe controls{provider_model}.")
+                else:
+                    on_progress(72, "testing_functionality",
+                                "AI model planning is unavailable for this page; deterministic browser safety rules are selecting the safe actions.")
+        except Exception:
+            if on_progress:
+                on_progress(72, "testing_functionality",
+                            "AI planning was unavailable; deterministic safety rules are controlling the browser.")
+
+    safe_order = list(safe_indexes)
+    safe_set = set(safe_order)
+    ordered_indexes = safe_order + [index for index in range(count) if index not in safe_set]
+    for index in ordered_indexes:
+        locator = controls.nth(index)
+        meta = metadata.get(index, {})
+        label = meta.get("label") or f"{meta.get('tag', 'control')} #{index + 1}"
+        safe, reason = _control_safety(meta)
+        if not safe:
+            status = "needs_confirmation" if ("confirmation" in reason or "manual" in reason) else "skipped"
+            details.append({"label": label, "status": status, "reason": reason})
+            if on_progress:
+                message = "Needs your confirmation" if status == "needs_confirmation" else "Skipped protected control"
+                on_progress(72, "testing_functionality", f"{message} '{label}': {reason}")
+            continue
+
+        before_url = page.url
+        original_checked = None
+        if meta.get("tag") == "input" and meta.get("type") in {"checkbox", "radio"}:
             try:
-                page.wait_for_load_state("networkidle", timeout=1200)
+                original_checked = locator.is_checked(timeout=1000)
             except Exception:
-                page.wait_for_timeout(250)
+                original_checked = None
+        started = time.perf_counter()
+        try:
+            try:
+                locator.evaluate("""el => {
+                  el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+                  el.dataset.autonomiqQaHighlight = 'true';
+                  el.style.setProperty('outline','3px solid #35fee4','important');
+                  el.style.setProperty('outline-offset','4px','important');
+                  el.style.setProperty('box-shadow','0 0 0 5px rgba(53,254,228,.18)','important');
+                }""")
+            except Exception:
+                pass
+            if on_progress:
+                on_progress(72, "testing_functionality",
+                            f"AI QA Agent targeting '{label}' · {viewport_label}",
+                            _live_screenshot(page), page.url)
+            if meta.get("tag") == "select":
+                original_value = locator.input_value(timeout=1500)
+                options = locator.locator("option").evaluate_all(
+                    "els => els.map(el => ({value:el.value,label:(el.label || el.textContent || '').trim(),disabled:el.disabled}))"
+                )
+                safe_options = [option for option in options if option.get("value") and not option.get("disabled")][:8]
+                selected_options = 0
+                for option in safe_options:
+                    started_option = time.perf_counter()
+                    locator.select_option(str(option["value"]), timeout=2500)
+                    clicked_at = time.perf_counter()
+                    page.wait_for_timeout(250)
+                    settled_at = time.perf_counter()
+                    option_label = f"{label}: {str(option.get('label') or option['value'])[:90]}"
+                    selected_options += 1
+                    option_actions_tested += 1
+                    details.append({"label": option_label, "status": "passed",
+                                    "clickMs": round((clicked_at - started_option) * 1000),
+                                    "settleMs": round((settled_at - clicked_at) * 1000),
+                                    "durationMs": round((settled_at - started_option) * 1000),
+                                    "reason": "Read-only filter/sort option selected"})
+                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
+                        try:
+                            screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
+                            screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
+                        except Exception:
+                            pass
+                    if on_progress:
+                        on_progress(74, "testing_functionality",
+                                    f"Selected '{option.get('label') or option['value']}' in '{label}' · {viewport_label}",
+                                    _live_screenshot(page), page.url)
+                if selected_options:
+                    tested_control_count += 1
+                if original_value is not None:
+                    try:
+                        locator.select_option(original_value, timeout=2500)
+                        page.wait_for_timeout(150)
+                    except Exception:
+                        if on_progress:
+                            on_progress(74, "testing_functionality",
+                                        f"Could not restore the original '{label}' selection after read-only option checks.")
+                continue
+            locator.click(timeout=3500)
+            clicked_at = time.perf_counter()
+            if meta.get("tag") == "a":
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=3500)
+                except Exception:
+                    page.wait_for_timeout(250)
+            else:
+                try:
+                    page.wait_for_load_state("networkidle", timeout=900)
+                except Exception:
+                    page.wait_for_timeout(250)
             settled_at = time.perf_counter()
             after = page.evaluate("""() => ({
               url: location.href,
@@ -358,9 +561,36 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
             settle_ms = round((settled_at - clicked_at) * 1000)
             duration = round((settled_at - started) * 1000)
             after_url = str(after.get("url") or before_url)
-            details.append({"label": label, "status": "passed", "clickMs": click_ms,
-                            "settleMs": settle_ms, "durationMs": duration,
-                            "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
+            toggle_restored = None
+            if original_checked is not None:
+                try:
+                    locator.set_checked(original_checked, timeout=1500)
+                    page.wait_for_timeout(120)
+                    toggle_restored = True
+                except Exception:
+                    toggle_restored = False
+                    if on_progress:
+                        on_progress(74, "testing_functionality",
+                                    f"Could not restore the original state of '{label}' after the isolated toggle check.")
+            action_status = "failed" if toggle_restored is False else "passed"
+            if action_status == "passed":
+                tested_control_count += 1
+            if toggle_restored is True:
+                action_reason = "Clicked and restored the original toggle state"
+            elif toggle_restored is False:
+                action_reason = "Toggle state could not be restored"
+            elif after_url != before_url:
+                action_reason = "Clicked; URL changed"
+            else:
+                action_reason = "Click completed and settled"
+            details.append({"label": label, "status": action_status, "clickMs": click_ms,
+                            "settleMs": settle_ms, "durationMs": duration, "reason": action_reason})
+            if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
+                try:
+                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
+                    screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
+                except Exception:
+                    pass
             if on_progress:
                 on_progress(74, "testing_functionality",
                             f"Clicked '{label}' · click {click_ms} ms · render settle {settle_ms} ms · total {duration} ms",
@@ -371,22 +601,53 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
                 parsed = urlparse(candidate)
                 if (parsed.scheme, parsed.hostname, parsed.port) == (original.scheme, original.hostname, original.port):
                     navigation_urls.append(candidate)
-            page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-            page.wait_for_timeout(120)
-        except Exception as exc:
-            details.append({"label": f"Control #{index + 1}", "status": "failed",
-                            "reason": str(exc)[:180]})
-            if on_progress:
-                on_progress(74, "testing_functionality", f"Control '{label if 'label' in locals() else index + 1}' failed: {str(exc)[:180]}", _live_screenshot(page), page.url)
             try:
-                if not page.is_closed():
+                locator.evaluate("""el => {
+                  if (el.dataset.autonomiqQaHighlight === 'true') {
+                    el.style.removeProperty('outline');
+                    el.style.removeProperty('outline-offset');
+                    el.style.removeProperty('box-shadow');
+                    delete el.dataset.autonomiqQaHighlight;
+                  }
+                }""")
+            except Exception:
+                pass
+            if page.url != page_url:
+                try:
+                    page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(120)
+                except Exception as restore_exc:
+                    if on_progress:
+                        on_progress(74, "testing_functionality",
+                                    f"Clicked '{label}', but the browser could not return to the original page: {str(restore_exc)[:120]}")
+        except Exception as exc:
+            details.append({"label": label, "status": "failed", "reason": str(exc)[:180]})
+            if on_progress:
+                on_progress(74, "testing_functionality",
+                            f"Control '{label}' failed: {str(exc)[:180]}",
+                            _live_screenshot(page), page.url)
+            try:
+                locator.evaluate("""el => {
+                  if (el.dataset.autonomiqQaHighlight === 'true') {
+                    el.style.removeProperty('outline');
+                    el.style.removeProperty('outline-offset');
+                    el.style.removeProperty('box-shadow');
+                    delete el.dataset.autonomiqQaHighlight;
+                  }
+                }""")
+            except Exception:
+                pass
+            try:
+                if not page.is_closed() and page.url != page_url:
                     page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
             except Exception:
                 pass
+
     for item in details:
         item["viewport"] = viewport_label
     return {
-        "tested": sum(1 for x in details if x["status"] == "passed"),
+        "tested": tested_control_count,
+        "optionActionsTested": option_actions_tested,
         "skipped": sum(1 for x in details if x["status"] == "skipped"),
         "needsConfirmation": sum(1 for x in details if x["status"] == "needs_confirmation"),
         "failures": sum(1 for x in details if x["status"] == "failed"),
@@ -396,8 +657,8 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
         "formValidation": form_stats,
         "details": details,
         "navigationUrls": navigation_urls,
+        "aiRationale": ai_rationale,
     }
-
 
 
 def _security_headers(headers: dict, url: str, findings: list[dict]) -> None:
@@ -440,8 +701,9 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         Paragraph(html.escape(report["summary"]), styles["AuditBody"]),
     ]
     summary = report["summaryCounts"]
+    score_label = f"{report['score']}/100" if isinstance(report.get("score"), (int, float)) else "Not testable"
     data = [["Health score", "Pages tested", "Passed checks", "Findings"],
-            [f"{report['score']}/100", str(report["pagesTested"]), str(summary["passed"]), str(summary["findings"])]]
+            [score_label, str(report["pagesTested"]), str(summary["passed"]), str(summary["findings"])]]
     table = Table(data, colWidths=[42*mm]*4)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#34205c")),
@@ -454,15 +716,63 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
         ("TOPPADDING", (0,0), (-1,-1), 7), ("BOTTOMPADDING", (0,0), (-1,-1), 7),
     ]))
     story += [table]
+    agent = report.get("aiAgent") if isinstance(report.get("aiAgent"), dict) else {}
+    analysis = report.get("aiAnalysis") if isinstance(report.get("aiAnalysis"), dict) else {}
+    story.append(Paragraph("AI QA Agent assessment", styles["AuditH"]))
+    if agent:
+        agent_label = f"{agent.get('name', 'AUTONOMIQ Website QA Agent')} · status: {agent.get('status', 'fallback')} · AI-planned pages: {agent.get('plannedPages', 0)}"
+        if agent.get("provider") or agent.get("model"):
+            agent_label += f" · model: {agent.get('provider', 'auto')} / {agent.get('model', 'auto')}"
+        if analysis.get("status"):
+            agent_label += f" · assessment: {analysis.get('status')}" 
+        story.append(Paragraph(html.escape(agent_label), styles["AuditSmall"]))
+    if analysis:
+        story.append(Paragraph("<b>Executive explanation</b>", styles["AuditSmall"]))
+        story.append(Paragraph(html.escape(str(analysis.get("executiveSummary") or "")), styles["AuditBody"]))
+        for heading, key in [("Root-cause analysis", "rootCauses"), ("Prioritized repair plan", "priorityActions")]:
+            items = analysis.get(key) if isinstance(analysis.get(key), list) else []
+            if items:
+                story.append(Paragraph(f"<b>{heading}</b>", styles["AuditSmall"]))
+                for item in items[:8]:
+                    if not isinstance(item, dict):
+                        continue
+                    title = html.escape(str(item.get("issue") or item.get("title") or "Finding")[:180])
+                    detail = html.escape(str(item.get("evidence") or item.get("why") or item.get("impact") or "")[:600])
+                    priority = html.escape(str(item.get("priority") or item.get("confidence") or "")[:40])
+                    steps = item.get("steps") if isinstance(item.get("steps"), list) else []
+                    story.append(Paragraph(f"• <b>{priority} {title}</b> — {detail}", styles["AuditSmall"]))
+                    for step in steps[:6]:
+                        story.append(Paragraph("  – " + html.escape(str(step)[:400]), styles["AuditSmall"]))
+                    if item.get("expectedResult"):
+                        story.append(Paragraph("<i>Expected result:</i> " + html.escape(str(item.get("expectedResult"))[:400]), styles["AuditSmall"]))
+        for heading, key in [("Verified behavior", "verifiedBehavior"), ("Blocked or skipped checks", "blockedOrSkipped"), ("Next steps", "nextSteps")]:
+            items = analysis.get(key) if isinstance(analysis.get(key), list) else []
+            if items:
+                story.append(Paragraph(f"<b>{heading}</b>", styles["AuditSmall"]))
+                for item in items[:10]:
+                    story.append(Paragraph("• " + html.escape(str(item)[:500]), styles["AuditSmall"]))
+    else:
+        story.append(Paragraph("AI explanation was unavailable for this run. The browser evidence and deterministic findings below remain authoritative; no AI-generated conclusion is claimed.", styles["AuditBody"]))
     if screenshots:
         story.append(Paragraph("Browser evidence", styles["AuditH"]))
-        for name, image_bytes in screenshots.items():
-            story.append(Paragraph(html.escape(name), styles["AuditBody"]))
+        embedded = 0
+        prioritized_screenshots = sorted(
+            screenshots.items(),
+            key=lambda item: (0 if item[0].startswith("interaction-") else 1, item[0])
+        )
+        for name, image_bytes in prioritized_screenshots:
+            if embedded >= 36:
+                story.append(Paragraph("Additional screenshots are available from the private audit evidence store.", styles["AuditSmall"]))
+                break
             try:
+                story.append(Paragraph(html.escape(name), styles["AuditBody"]))
                 story.append(ReportImage(io.BytesIO(image_bytes), width=165*mm, height=90*mm, kind="proportional"))
                 story.append(Spacer(1, 3*mm))
+                embedded += 1
             except Exception:
-                story.append(Paragraph("Screenshot could not be embedded in the PDF.", styles["AuditSmall"]))
+                story.append(Paragraph(f"{html.escape(name)} — screenshot could not be embedded.", styles["AuditSmall"]))
+    else:
+        story.append(Paragraph("No browser screenshots were captured because Chromium could not render a usable page. This report contains navigation diagnostics only; it does not claim visual inspection or successful interactions.", styles["AuditBody"]))
     story.append(Paragraph("Website usage guide — observed page structure", styles["AuditH"]))
     story.append(Paragraph(
         "This guide is compiled from visible headings, navigation labels, controls and form labels observed by the browser. It documents what the crawler could see; it does not assume the business meaning of unlabeled actions or claim that protected actions were completed.",
@@ -574,7 +884,7 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
     return output.getvalue()
 
 
-def run_website_audit(target_url: str, options: dict | None = None, on_progress=None) -> tuple[dict, bytes, dict[str, bytes]]:
+def run_website_audit(target_url: str, options: dict | None = None, on_progress=None, ai_planner=None) -> tuple[dict, bytes, dict[str, bytes]]:
     options = options if isinstance(options, dict) else {}
     raw_max_pages = int(options.get("maxPages") or 0)
     max_pages = max(0, raw_max_pages)
@@ -625,7 +935,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, args=[
             "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
-            "--disable-features=IsolateOrigins,site-per-process",
+            "--disable-features=IsolateOrigins,site-per-process", "--disable-http2",
         ])
         context = browser.new_context(viewport={"width": 1440, "height": 900},
                                       ignore_https_errors=False, service_workers="block")
@@ -669,45 +979,76 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 continue
             seen.add(current)
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
+            page_number = len(pages) + 1
             if on_progress:
-                on_progress(70, "discovering_pages", f"Loaded page {len(pages) + 1}: {result.get('title') or current} · {current}", _live_screenshot(page), current)
-            # Preserve a page-level screenshot before interactions so the PDF contains
-            # visual evidence for more than just the homepage/device matrix.
-            if len(screenshots) < 60:
+                if result.get("rendered"):
+                    on_progress(18 if page_number == 1 else 70, "discovering_pages",
+                                f"Browser opened {result.get('title') or current} · {current}",
+                                _live_screenshot(page), current)
+                else:
+                    on_progress(18 if page_number == 1 else 70, "discovering_pages",
+                                f"Browser navigation failed on {current}; interaction tests are paused until the page can render.")
+            # Never save a blank Chromium canvas as screenshot evidence.
+            if result.get("rendered") and len(screenshots) < 60:
                 try:
-                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{len(pages)+1}").lower()).strip("-")[:42] or f"page-{len(pages)+1}"
-                    screenshots[f"page-{len(pages)+1:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
+                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{page_number}").lower()).strip("-")[:42] or f"page-{page_number}"
+                    screenshots[f"page-{page_number:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
-            # Capture the first visible content sections individually so the PDF guide
-            # shows how each part of a long page is arranged, not only a full-page image.
-            try:
-                section_headings = page.locator("h1,h2,h3")
-                for section_index in range(section_headings.count()):
-                    if len(screenshots) >= 100:
-                        break
-                    heading = section_headings.nth(section_index)
-                    heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
-                    section_slug = re.sub(r"[^a-z0-9]+", "-", heading_text.lower()).strip("-")[:36] or f"section-{section_index+1}"
-                    section = heading.locator("xpath=ancestor-or-self::section[1]")
-                    if section.count() == 0:
-                        section = heading.locator("xpath=..")
-                    try:
-                        if section.is_visible(timeout=800):
-                            screenshots[f"section-{len(pages)+1:02d}-{section_index+1:02d}-{section_slug}.png"] = section.screenshot(type="png", timeout=6000)
-                    except Exception:
-                        continue
-            except Exception:
-                pass
+            if result.get("rendered"):
+                try:
+                    section_headings = page.locator("h1,h2,h3")
+                    for section_index in range(section_headings.count()):
+                        if len(screenshots) >= 40:
+                            break
+                        heading = section_headings.nth(section_index)
+                        heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
+                        section_slug = re.sub(r"[^a-z0-9]+", "-", heading_text.lower()).strip("-")[:36] or f"section-{section_index+1}"
+                        section = heading.locator("xpath=ancestor-or-self::section[1]")
+                        if section.count() == 0:
+                            section = heading.locator("xpath=..")
+                        try:
+                            if section.is_visible(timeout=800):
+                                screenshots[f"section-{page_number:02d}-{section_index+1:02d}-{section_slug}.png"] = section.screenshot(type="png", timeout=6000)
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
+
+            if not result.get("testable"):
+                reason = result.get("navigationError") or (
+                    f"The site returned HTTP {result.get('httpStatus')}." if result.get("httpStatus") else
+                    "The page did not pass browser-render readiness checks."
+                )
+                result["interactions"] = {
+                    "tested": 0, "skipped": 0, "needsConfirmation": 0, "failures": 0,
+                    "found": 0, "formsChecked": 0, "formFieldsChecked": 0,
+                    "details": [], "navigationUrls": []
+                }
+                result["responsiveChecks"] = [
+                    {**breakpoint, "error": f"Not tested: browser could not verify page navigation ({str(reason)[:150]})."}
+                    for breakpoint in RESPONSIVE_BREAKPOINTS
+                ]
+                pages.append(result)
+                if on_progress:
+                    on_progress(74, "discovering_pages",
+                                f"Not testable: {current} · no controls were clicked because the browser could not verify a usable page.")
+                continue
+
             interaction_runs = []
-            for interaction_profile in INTERACTION_BREAKPOINTS:
+            for interaction_index, interaction_profile in enumerate(INTERACTION_BREAKPOINTS):
                 try:
                     page.set_viewport_size({"width": interaction_profile["width"], "height": interaction_profile["height"]})
-                    page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-                    page.wait_for_timeout(250)
+                    # _inspect_page already opened this page. Avoid a redundant first reload.
+                    if interaction_index > 0:
+                        page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                        page.wait_for_timeout(250)
                     interaction_runs.append(_exercise_controls(
                         page, current, on_progress,
-                        viewport_label=f"{interaction_profile['device']} {interaction_profile['width']}×{interaction_profile['height']}"
+                        viewport_label=f"{interaction_profile['device']} {interaction_profile['width']}×{interaction_profile['height']}",
+                        ai_planner=ai_planner if interaction_index == 0 else None,
+                        screenshots=screenshots,
+                        page_number=page_number,
                     ))
                 except Exception as exc:
                     interaction_runs.append({
@@ -718,6 +1059,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     })
             interactions = {
                 "tested": sum(run["tested"] for run in interaction_runs),
+                "optionActionsTested": sum(run.get("optionActionsTested", 0) for run in interaction_runs),
                 "skipped": sum(run["skipped"] for run in interaction_runs),
                 "needsConfirmation": sum(run.get("needsConfirmation", 0) for run in interaction_runs),
                 "failures": sum(run["failures"] for run in interaction_runs),
@@ -726,19 +1068,20 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 "formFieldsChecked": max((run["formFieldsChecked"] for run in interaction_runs), default=0),
                 "formValidation": next((run["formValidation"] for run in interaction_runs if run["formValidation"]), []),
                 "details": [detail for run in interaction_runs for detail in run["details"]],
-                "navigationUrls": list(dict.fromkeys(url for run in interaction_runs for url in run["navigationUrls"]))
+                "navigationUrls": list(dict.fromkeys(url for run in interaction_runs for url in run["navigationUrls"])),
+                "aiRationale": next((run.get("aiRationale") for run in interaction_runs if run.get("aiRationale")), ""),
             }
             result["interactions"] = {k: v for k, v in interactions.items() if k not in {"navigationUrls", "formValidation"}}
             result["formValidation"] = interactions["formValidation"]
             responsive_checks = []
-            for breakpoint in RESPONSIVE_BREAKPOINTS:
+            for breakpoint_index, breakpoint in enumerate(RESPONSIVE_BREAKPOINTS):
                 try:
                     page.set_viewport_size({"width": breakpoint["width"], "height": breakpoint["height"]})
-                    page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-                    page.wait_for_timeout(300)
+                    if breakpoint_index > 0:
+                        page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                        page.wait_for_timeout(300)
                     breakpoint_metrics = _page_metrics(page)
-                    check = {**breakpoint, "metrics": breakpoint_metrics}
-                    responsive_checks.append(check)
+                    responsive_checks.append({**breakpoint, "metrics": breakpoint_metrics})
                     if breakpoint_metrics.get("horizontalOverflow"):
                         _finding(findings, "Responsive layout overflows on a discovered page", "high" if breakpoint["device"] == "Mobile" else "medium", "Responsive",
                                  f"{current} overflows at {breakpoint['device']} ({breakpoint['width']}px).",
@@ -775,29 +1118,33 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
 
         # Test the homepage at every selected physical device CSS viewport.
         viewport_results = []
-        try:
-            if not mobile_enabled:
-                viewport_results = [{"skipped": True}]
-                mobile = {"skipped": True}
-            else:
-                if on_progress:
-                    on_progress(82, "checking_responsive")
-                captured_groups = set()
-                for profile in viewport_profiles:
+        if not mobile_enabled:
+            mobile = {"skipped": True}
+        elif not pages or not pages[0].get("testable"):
+            mobile = {"skipped": True, "reason": "Homepage could not be verified by Chromium; responsive checks were not run."}
+            if on_progress:
+                on_progress(82, "checking_responsive",
+                            "Responsive checks skipped: the homepage did not pass browser navigation readiness.")
+        else:
+            if on_progress:
+                on_progress(82, "checking_responsive", "Testing the selected real-device viewport matrix.")
+            captured_groups = set()
+            for profile_index, profile in enumerate(viewport_profiles):
+                try:
                     page.set_viewport_size({"width": profile["width"], "height": profile["height"]})
                     page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                     page.wait_for_timeout(450)
                     metrics = _page_metrics(page)
-                    if on_progress:
-                        on_progress(82, "checking_responsive",
-                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px",
-                                    _live_screenshot(page), target)
                     item = {**profile, "metrics": metrics}
                     viewport_results.append(item)
                     if metrics.get("horizontalOverflow"):
                         _finding(findings, "Responsive layout overflows horizontally", "high" if profile["group"] == "Phones" else "medium", "Responsive",
                                  f"The page exceeds the {profile['width']}px viewport on {profile['device']}.",
                                  target, "Fix fixed-width containers, overflowing grids, long strings and media sizing at this viewport.")
+                    if on_progress:
+                        on_progress(82, "checking_responsive",
+                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px",
+                                    _live_screenshot(page), target)
                     group = profile["group"].lower()
                     screenshot_name = {"phones": "mobile-home.png", "tablets": "tablet-home.png", "laptops & desktops": "desktop-home.png"}.get(group)
                     if screenshot_name and group not in captured_groups:
@@ -806,12 +1153,18 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                             captured_groups.add(group)
                         except Exception:
                             pass
-                mobile = next((x["metrics"] for x in viewport_results if x.get("group") == "Phones"), {})
-        except Exception as exc:
-            mobile = {"error": str(exc)[:200]}
-            _finding(findings, "Responsive viewport testing could not complete", "medium", "Responsive",
-                     "The browser could not complete the requested device profile checks.", str(exc)[:220],
-                     "Verify that the site can render at mobile, tablet and desktop CSS viewport sizes.")
+                except Exception as exc:
+                    viewport_results.append({**profile, "error": str(exc)[:180]})
+                    if on_progress:
+                        on_progress(82, "checking_responsive",
+                                    f"{profile['device']} viewport could not be verified: {str(exc)[:140]}")
+            mobile = next((x["metrics"] for x in viewport_results if x.get("group") == "Phones" and x.get("metrics")), {})
+            if not mobile:
+                mobile = {"error": "No phone viewport completed successfully."}
+                _finding(findings, "Responsive viewport testing could not complete", "medium", "Responsive",
+                         "Chromium could not complete any requested device profile checks.",
+                         "; ".join(str(x.get("error") or "") for x in viewport_results if x.get("error"))[:300],
+                         "Verify that the site can render at mobile, tablet and desktop CSS viewport sizes.")
         browser.close()
 
     for item in http_errors:
@@ -841,10 +1194,12 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                  " | ".join(blocked_requests[:3]), "Check whether the site references private-network resources; these are intentionally not fetched.")
 
     counts = defaultdict(int)
-    for f in findings:
-        counts[f["severity"]] += 1
+    for finding in findings:
+        counts[finding["severity"]] += 1
     penalties = {"critical": 24, "high": 12, "medium": 5, "low": 2}
-    score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items())))
+    testable_pages = [page for page in pages if page.get("testable")]
+    pages_tested = len(testable_pages)
+    score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items()))) if pages_tested else None
     controls_found = sum(int((p.get("interactions") or {}).get("found") or 0) for p in pages)
     controls_tested = sum(int((p.get("interactions") or {}).get("tested") or 0) for p in pages)
     controls_skipped = sum(int((p.get("interactions") or {}).get("skipped") or 0) for p in pages)
@@ -852,25 +1207,40 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     interaction_failures = sum(int((p.get("interactions") or {}).get("failures") or 0) for p in pages)
     forms_checked = sum(int((p.get("interactions") or {}).get("formsChecked") or 0) for p in pages)
     crawl_complete = not queue and (max_pages == 0 or len(pages) < max_pages)
+    test_complete = crawl_complete and pages_tested == len(pages) and pages_tested > 0
+    testability = "not_testable" if pages_tested == 0 else ("testable" if test_complete else "partial")
     if queue:
         _finding(findings, "Website crawl did not reach every discovered page", "medium", "Coverage",
                  "The crawl stopped before the discovered same-origin URL queue was empty.",
-                 f"{len(queue)} URL(s) remained in the queue after {len(pages)} page(s).",
+                 f"{len(queue)} URL(s) remained in the queue after {len(pages)} attempted page(s).",
                  "Run the audit again or inspect the remaining URL queue and site crawl behavior.")
-    passed = max(0, len(pages) * 5 + controls_tested + len(viewport_results) - len(findings))
+    # Recount after adding crawl-coverage findings so the score and severity totals stay consistent.
+    counts = defaultdict(int)
+    for finding in findings:
+        counts[finding["severity"]] += 1
+    score = max(0, min(100, 100 - sum(counts[k] * v for k, v in penalties.items()))) if pages_tested else None
+    passed = max(0, pages_tested * 5 + controls_tested + sum(1 for x in viewport_results if x.get("metrics")) - len(findings))
+    summary = (
+        f"Browser could not complete a testable session. {len(pages)} page(s) attempted, 0 successfully verified, "
+        f"0 controls clicked and no responsive profile was counted as passed. This result is NOT TESTABLE, not a passing audit."
+        if pages_tested == 0 else
+        f"Browser-tested {pages_tested} of {len(pages)} attempted discoverable same-origin page(s); {controls_tested} safe control actions exercised and {forms_checked} unique forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s)."
+    )
     report = {
         "engine": "playwright-chromium-v2",
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-        "score": score, "pagesTested": len(pages), "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
+        "score": score, "testability": testability, "pagesAttempted": len(pages), "pagesTested": pages_tested,
+        "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
         "mobile": mobile, "viewportResults": viewport_results,
         "device": {"name": device_name, "width": viewport_width, "height": viewport_height}, "findings": findings,
         "summaryCounts": {"passed": passed, "findings": len(findings), "critical": counts["critical"],
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
-        "summary": f"Browser-tested {len(pages)} discoverable same-origin page(s) at mobile, tablet and desktop interaction sizes; {controls_tested} control actions exercised and {forms_checked} unique forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s).",
-        "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesTested": len(pages), "maxPages": max_pages,
-                     "sitemapPagesDiscovered": len(sitemap_pages), "crawlComplete": crawl_complete, "controlsFound": controls_found, "controlsTested": controls_tested,
+        "summary": summary,
+        "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesAttempted": len(pages), "pagesTested": pages_tested,
+                     "maxPages": max_pages, "crawlComplete": crawl_complete, "testComplete": test_complete,
+                     "sitemapPagesDiscovered": len(sitemap_pages), "controlsFound": controls_found, "controlsTested": controls_tested, "dropdownOptionsTested": sum(int((p.get("interactions") or {}).get("optionActionsTested") or 0) for p in pages),
                      "controlsSkipped": controls_skipped, "controlsNeedConfirmation": controls_need_confirmation, "interactionFailures": interaction_failures,
-                     "formsChecked": forms_checked, "viewportProfilesTested": len(viewport_results),
+                     "formsChecked": forms_checked, "viewportProfilesTested": sum(1 for x in viewport_results if x.get("metrics")),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
                      "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name},
         "diagnostics": {

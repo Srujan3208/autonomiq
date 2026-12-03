@@ -36,7 +36,7 @@ def main() -> None:
             client.table("website_audit_runner_status").upsert({
                 "id": "primary",
                 "last_seen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "runner_version": "website-audit-playwright-v2",
+                "runner_version": "website-audit-playwright-v3",
             }, on_conflict="id").execute()
         except Exception:
             log.exception("Could not update browser runner heartbeat.")
