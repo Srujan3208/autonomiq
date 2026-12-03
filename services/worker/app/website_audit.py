@@ -608,14 +608,14 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     on_progress(82, "checking_responsive")
                 captured_groups = set()
                 for profile in viewport_profiles:
-                    if on_progress:
-                        on_progress(82, "checking_responsive",
-                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px",
-                                    _live_screenshot(page), target)
                     page.set_viewport_size({"width": profile["width"], "height": profile["height"]})
                     page.goto(target, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
                     page.wait_for_timeout(450)
                     metrics = _page_metrics(page)
+                    if on_progress:
+                        on_progress(82, "checking_responsive",
+                                    f"Testing {profile['device']} · {profile['width']} × {profile['height']} CSS px",
+                                    _live_screenshot(page), target)
                     item = {**profile, "metrics": metrics}
                     viewport_results.append(item)
                     if metrics.get("horizontalOverflow"):
