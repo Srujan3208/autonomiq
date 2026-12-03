@@ -226,7 +226,7 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         return True, "Non-destructive UI control"
     if tag == "input" and button_type in {"button", "checkbox", "radio"}:
         return True, "Native non-submit input control; isolated test state"
-    return False, "Action semantics are unclear; user confirmation required"
+    return False, "Action semantics are unclear; manual confirmation required"
 
 
 def _is_expected_request_abort(failure: str | None) -> bool:
