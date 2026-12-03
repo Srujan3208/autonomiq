@@ -485,10 +485,28 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
             fields = form.get("fields", [])
             if fields:
                 story.append(Paragraph(f"<b>Form {form_index} ({html.escape(str(form.get('method') or 'GET'))}):</b> " + html.escape(" · ".join(str(field.get("label") or "Field") + (" (required)" if field.get("required") else "") for field in fields[:12])), styles["AuditSmall"]))
+        interaction = page.get("interactions", {}) or {}
+        walkthrough = []
+        if navigation:
+            walkthrough.append("Use the visible navigation links above to move between the listed sections.")
+        if headings:
+            walkthrough.append("Read the page sections in the heading order shown above.")
+        if controls:
+            walkthrough.append("Try the listed controls. The interaction evidence below shows whether each action worked, failed, or needs your confirmation.")
+        if guide.get("forms"):
+            walkthrough.append("Complete the labelled fields with test data; the audit checks validation but does not submit forms.")
+        if not walkthrough:
+            walkthrough.append("Review the screenshot and visible page content; no labelled navigation, controls or forms were discovered for this page.")
+        story.append(Paragraph("<b>How to use this page:</b>", styles["AuditSmall"]))
+        for step_number, step in enumerate(walkthrough, start=1):
+            story.append(Paragraph(f"{step_number}. {html.escape(step)}", styles["AuditSmall"]))
+        for action in interaction.get("details", [])[:18]:
+            if action.get("status") == "needs_confirmation":
+                story.append(Paragraph("User confirmation required before testing: " + html.escape(str(action.get("label") or "Unlabelled action")) + ".", styles["AuditSmall"]))
         story.append(Spacer(1, 2*mm))
     story.append(Paragraph("Interaction coverage", styles["AuditH"]))
     story.append(Paragraph(
-        f"Safe controls found: {report.get('coverage', {}).get('controlsFound', 0)} · clicked: {report.get('coverage', {}).get('controlsTested', 0)} · skipped for safety: {report.get('coverage', {}).get('controlsSkipped', 0)} · failures: {report.get('coverage', {}).get('interactionFailures', 0)} · forms inspected without submission: {report.get('coverage', {}).get('formsChecked', 0)}",
+        f"Control instances found across responsive sizes: {report.get('coverage', {}).get('controlsFound', 0)} · clicked: {report.get('coverage', {}).get('controlsTested', 0)} · skipped for safety: {report.get('coverage', {}).get('controlsSkipped', 0)} · awaiting your confirmation: {report.get('coverage', {}).get('controlsNeedConfirmation', 0)} · failures: {report.get('coverage', {}).get('interactionFailures', 0)} · forms inspected without submission: {report.get('coverage', {}).get('formsChecked', 0)}",
         styles["AuditBody"]))
     for p in report["pages"]:
         interaction = p.get("interactions", {})
