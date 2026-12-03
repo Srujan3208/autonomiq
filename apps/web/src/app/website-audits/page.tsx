@@ -265,7 +265,7 @@ export default function WebsiteAuditsPage() {
                 <span>Preview: {currentDevice.maker} {currentDevice.label}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">The frame preserves the selected device's CSS viewport dimensions. Websites that block iframe embedding can still be tested by the automated browser runner; open the target in a new tab for manual interaction.</p>
+              <p className="audit-preview-note">The frame preserves the selected device&apos;s CSS viewport dimensions. Websites that block iframe embedding can still be tested by the automated browser runner; open the target in a new tab for manual interaction.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
