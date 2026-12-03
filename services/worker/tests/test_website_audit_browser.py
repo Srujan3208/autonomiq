@@ -105,12 +105,14 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert report["coverage"]["crawlComplete"] is True
     assert report["coverage"]["sitemapPagesDiscovered"] == 3
     assert report["coverage"]["controlsTested"] >= 3
-    assert report["coverage"]["controlsSkipped"] >= 2
+    assert report["coverage"]["controlsSkipped"] >= 1
+    assert report["coverage"]["controlsNeedConfirmation"] >= 1
     assert report["coverage"]["controlsFound"] >= report["coverage"]["controlsTested"]
     home_actions = report["pages"][0]["interactions"]["details"]
     assert any(item["label"] == "Explore features" and item["status"] == "passed" for item in home_actions)
     assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
-    assert any(item["label"] == "Delete account" and item["status"] == "skipped" for item in home_actions)
+    assert {item.get("viewport") for item in home_actions if item["status"] == "passed"} >= {"Mobile 390×844", "Tablet 820×1180", "Desktop 1440×900"}
+    assert any(item["label"] == "Delete account" and item["status"] == "needs_confirmation" for item in home_actions)
     assert any(name.startswith("page-01-") for name in screenshots)
     assert report["coverage"]["formsChecked"] == 1
     assert report["coverage"]["viewportProfilesTested"] == 4
