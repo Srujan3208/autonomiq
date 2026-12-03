@@ -16,7 +16,7 @@ type AuditResult = {
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[];
-  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
@@ -395,7 +395,7 @@ export default function WebsiteAuditsPage() {
                 <div className="audit-score-row">
                   <div className="audit-metric"><strong>{result.score === null || result.score === undefined ? "—" : result.score}<small style={{fontSize:11}}>{result.score === null || result.score === undefined ? "" : "/100"}</small></strong><span>{result.testability === "not_testable" ? "Not testable" : "Health score"}</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
-                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls clicked</span></div>
+                  <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls interacted</span></div>
                   <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
                 </div>
                 {isFullBrowserAudit ? <>
@@ -404,6 +404,7 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
                     <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
                     <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span></div>
+                    <div><strong>{result.coverage?.dropdownOptionsTested ?? 0}</strong><span>Dropdown options tested</span></div>
                     <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Skipped for safety</span></div>
                     <div><strong>{result.coverage?.controlsNeedConfirmation ?? 0}</strong><span>Needs your confirmation</span></div>
                     <div><strong>{result.coverage?.interactionFailures ?? 0}</strong><span>Interaction failures</span></div>
