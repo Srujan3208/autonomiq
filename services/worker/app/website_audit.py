@@ -445,8 +445,13 @@ def _exercise_controls(
                 safe_indexes = ai_order + [value for value in safe_indexes if value not in ai_order]
             ai_rationale = str(plan.get("rationale") or "")[:180] if isinstance(plan, dict) else ""
             if on_progress:
-                on_progress(72, "testing_functionality",
-                            f"AI QA Agent prepared a safe interaction plan for {len(safe_indexes)} controls.")
+                if isinstance(plan, dict) and plan.get("status") == "active":
+                    provider_model = f" via {plan.get('provider')}/{plan.get('model')}" if plan.get("provider") or plan.get("model") else ""
+                    on_progress(72, "testing_functionality",
+                                f"AI QA Agent prioritized {len(safe_indexes)} safe controls{provider_model}.")
+                else:
+                    on_progress(72, "testing_functionality",
+                                "AI model planning is unavailable for this page; deterministic browser safety rules are selecting the safe actions.")
         except Exception:
             if on_progress:
                 on_progress(72, "testing_functionality",
