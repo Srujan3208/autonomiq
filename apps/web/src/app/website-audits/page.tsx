@@ -15,7 +15,6 @@ type AuditResult = {
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
-type RunnerStatus = { is_online?: boolean; last_seen_at?: string | null; runner_version?: string | null };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
   { id:"iphone-16-pro",label:"iPhone 16 Pro",maker:"Apple",group:"Phones",width:402,height:874 },
@@ -116,8 +115,6 @@ export default function WebsiteAuditsPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
-  const [runnerStatus, setRunnerStatus] = useState<RunnerStatus>({ is_online: false });
-  const [runnerChecked, setRunnerChecked] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -159,8 +156,6 @@ export default function WebsiteAuditsPage() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not load website audit history.");
     setJobs(Array.isArray(data.jobs) ? data.jobs : []);
-    setRunnerStatus(data.runner ?? { is_online: false });
-    setRunnerChecked(true);
   }, []);
 
   useEffect(() => {
@@ -174,8 +169,6 @@ export default function WebsiteAuditsPage() {
       if (alive) {
         const items = Array.isArray(data.jobs) ? data.jobs : [];
         setJobs(items);
-        setRunnerStatus(data.runner ?? { is_online: false });
-        setRunnerChecked(true);
         if (items[0]) { setActiveId(items[0].id); setPreviewUrl(items[0].target_url); }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
@@ -200,7 +193,6 @@ export default function WebsiteAuditsPage() {
             ? { ...next, liveScreenshotUrl: job.liveScreenshotUrl }
             : next;
         }));
-        if (alive) { setRunnerStatus(data.runner ?? { is_online: false }); setRunnerChecked(true); }
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : "Audit status could not be refreshed.");
       }
@@ -381,14 +373,6 @@ export default function WebsiteAuditsPage() {
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a live website test</h2>
             <div className="audit-muted">Only test websites you own or are authorized to assess. The runner exercises non-destructive controls at mobile, tablet and desktop sizes, checks every selected device profile for layout and response timings, and records screenshots and click/settle timings. It never submits forms, purchases, sends messages, changes accounts or deletes data. Consequential or unclear controls are listed as needing your confirmation. Sign-in is not yet shared with the isolated worker; authenticated-only pages remain untested until a secure manual-login handoff is added.</div>
-            <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
-              <span className="audit-runner-indicator"/>
-              <div>
-                <strong>{!runnerChecked ? "Checking browser runner…" : runnerStatus.is_online ? "Secure Chromium runner online" : "Secure Chromium runner offline"}</strong>
-                <small>{!runnerChecked ? "Checking the worker heartbeat in Supabase." : runnerStatus.is_online ? "The Playwright worker is connected to the Supabase audit queue." : "AUTONOMIQ's shared browser worker is currently offline. Your audit remains safely queued until the platform worker is restored. Customers do not need a GitHub account or repository access; contact your workspace administrator if the audit remains queued."}</small>
-              </div>
-              {runnerChecked && !runnerStatus.is_online ? <span className="audit-runner-client-note">No customer setup required</span> : null}
-            </div>
             <form onSubmit={startAudit}>
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
@@ -412,13 +396,13 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" ? <><div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Waiting for the secure Chromium runner</strong><p>This audit is safely queued in Supabase and will start when the browser worker claims it.</p></> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
+                      {active.status==="completed" && active.liveScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Final browser screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Final browser view"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Final screenshot from the completed browser session"}</small></div></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Preparing your live browser session</strong><p>Your audit is queued securely. Chromium will open the website automatically and stream its real page screenshots and click activity here.</p></> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Live screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || "Live browser screen"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "The browser screen refreshes as the audit progresses."}</small></div></div> : <><div className="audit-browser-loader"><span/><span/><span/></div><strong>Chromium is testing your website</strong><p>Pages, interactions, responsive layouts and performance</p><small>Every discoverable same-origin route is crawled; destructive actions and real submissions are never triggered.</small></>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
                   <div className="audit-action-feed">
                     <div className="audit-feed-title"><Activity size={14}/> Live browser activity</div>
-                    {timeline.slice(-24).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
+                    {timeline.slice(-80).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
                     {isRunning && <div className="audit-worker-wait">The browser runner clicks non-destructive controls at mobile, tablet and desktop sizes, tests all selected device viewports, and records timings and screenshots in your Supabase audit record.</div>}
                   </div>
                 </div>
@@ -429,7 +413,7 @@ export default function WebsiteAuditsPage() {
 
             {result && active?.status === "completed" && (
               <div className="audit-results">
-                <div className="audit-progress-row"><h2>Audit results</h2><span className="audit-status"><i className="audit-dot completed"/>Completed</span></div>
+                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className="audit-dot completed"/>Completed</span><button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download PDF with screenshots</button></div></div>
                 <div className="audit-score-row">
                   <div className="audit-metric"><strong>{result.score}<small style={{fontSize:11}}>/100</small></strong><span>Health score</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
@@ -471,10 +455,21 @@ export default function WebsiteAuditsPage() {
                   </div>
                 </> : null}
                 <p className="audit-muted">{result.summary}</p>
-                <button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>
-                  {downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download detailed PDF report
-                </button>
-                <p className="audit-muted">The PDF includes screenshots for discovered pages and device classes, a section-by-section usage guide from observed headings/navigation/controls, click outcomes, confirmation-required actions, response timings, device checks and findings.</p>
+                <p className="audit-muted">The PDF includes full-page and individual section screenshots, a usage guide for each page, device previews, every recorded click outcome, timings and findings.</p>
+                {Object.entries(result.screenshotUrls || {}).length > 0 && (
+                  <section className="audit-evidence-gallery">
+                    <div className="audit-evidence-heading"><h2>Captured website images</h2><span>{Object.entries(result.screenshotUrls || {}).length} screenshots</span></div>
+                    <p className="audit-muted">Real Chromium screenshots from each discovered page, visible section and device profile. Open any image to inspect it at full size.</p>
+                    <div className="audit-evidence-grid">
+                      {Object.entries(result.screenshotUrls || {}).sort(([a],[b]) => a.localeCompare(b)).map(([name,url]) => (
+                        <a className="audit-evidence-item" key={name} href={url} target="_blank" rel="noreferrer">
+                          <img src={url} alt={"Website audit screenshot: " + name.replace(/[-_]/g," ")} loading="lazy"/>
+                          <span>{name.replace(/[-_]/g," ").replace(/\.png$/i,"")}</span>
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 <h2 style={{marginTop:24}}>Issues to review</h2>
                 {sortedFindings.length ? sortedFindings.map((finding,index) => (
                   <article className="audit-finding" key={finding.title + index}>
