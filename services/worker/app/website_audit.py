@@ -682,8 +682,8 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             # Capture the first visible content sections individually so the PDF guide
             # shows how each part of a long page is arranged, not only a full-page image.
             try:
-                section_headings = page.locator("main h1,main h2,main h3,article h1,article h2,article h3")
-                for section_index in range(min(section_headings.count(), 5)):
+                section_headings = page.locator("h1,h2,h3")
+                for section_index in range(section_headings.count()):
                     if len(screenshots) >= 100:
                         break
                     heading = section_headings.nth(section_index)
