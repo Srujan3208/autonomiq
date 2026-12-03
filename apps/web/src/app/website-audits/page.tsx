@@ -362,7 +362,7 @@ export default function WebsiteAuditsPage() {
 
         <div className="audit-layout">
           <section className="audit-card">
-            <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a website audit</h2>
+            <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a live website test</h2>
             <div className="audit-muted">Only test websites you own or are authorized to assess. The runner clicks every visible control it can classify as non-destructive, records skipped controls and click/settle timings, and inspects forms without submitting them. It never purchases, sends messages, changes accounts or deletes data. If sign-in is required, open the site in a new tab and sign in manually; the isolated audit worker cannot reuse that browser session, so authenticated-only actions remain clearly marked as untested.</div>
             <div className={"audit-runner-status " + (!runnerChecked ? "checking" : runnerStatus.is_online ? "online" : "offline")}>
               <span className="audit-runner-indicator"/>
@@ -379,7 +379,7 @@ export default function WebsiteAuditsPage() {
                 <div className="audit-scope-badge"><Globe2 size={14}/> Crawl all discoverable same-origin pages · no fixed page count</div>
               </div>
               <button className="audit-button" type="submit" disabled={starting || !targetUrl.trim()}>
-                {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing audit…" : "Start automated test"}
+                {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing live test…" : "Start live browser test"}
               </button>
             </form>
             {error && <div className="audit-alert"><CircleAlert size={14} style={{verticalAlign:"-3px",marginRight:6}}/>{error}</div>}
