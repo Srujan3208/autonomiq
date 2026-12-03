@@ -293,9 +293,9 @@ export default function WebsiteAuditsPage() {
               <span className="audit-runner-indicator"/>
               <div>
                 <strong>{!runnerChecked ? "Checking browser runner…" : runnerStatus.is_online ? "Secure Chromium runner online" : "Secure Chromium runner offline"}</strong>
-                <small>{!runnerChecked ? "Checking the worker heartbeat in Supabase." : runnerStatus.is_online ? "The Playwright worker is connected to the Supabase audit queue." : "Jobs can be queued, but browser execution needs the GitHub Actions secret SUPABASE_SERVICE_ROLE_KEY."}</small>
+                <small>{!runnerChecked ? "Checking the worker heartbeat in Supabase." : runnerStatus.is_online ? "The Playwright worker is connected to the Supabase audit queue." : "To enable automatic browser runs, merge runner setup PR #8 and add the SUPABASE_SERVICE_ROLE_KEY GitHub Actions secret. Never put this key in frontend variables."}</small>
               </div>
-              {runnerChecked && !runnerStatus.is_online ? <a href="https://github.com/Srujan3208/autonomiq/settings/secrets/actions" target="_blank" rel="noreferrer">Configure runner</a> : null}
+              {runnerChecked && !runnerStatus.is_online ? <div className="audit-runner-links"><a href="https://github.com/Srujan3208/autonomiq/pull/8" target="_blank" rel="noreferrer">Enable schedule</a><a href="https://github.com/Srujan3208/autonomiq/settings/secrets/actions" target="_blank" rel="noreferrer">Add secret</a></div> : null}
             </div>
             <form onSubmit={startAudit}>
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
