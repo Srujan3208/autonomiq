@@ -132,7 +132,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   if(provider){const replacement=await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("workspace_id",workspaceId).eq("provider",provider).eq("status","connected").eq("connected_by",requestedBy).order("created_at",{ascending:false}).limit(1).maybeSingle();if(!replacement.error&&replacement.data){integration=replacement.data;ie=null;integrationId=String(replacement.data.id);}}
  }
  if(ie||!integration||integration.status!=="connected")throw new Error("No active "+(action.startsWith("gmail.")?"Gmail":action.split(".")[0])+" connection is available for the user who started this workflow. Reconnect the integration in this account.");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","youtube.search","youtube.comment"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  let cred:any=null;let ce:any=null;
  if(requestedBy){
@@ -149,7 +149,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(cred.owner_user_id&&integration.connected_by&&cred.owner_user_id!==integration.connected_by)throw new Error("Integration credential owner mismatch");
  const scopes=[...new Set([...(Array.isArray(cred.scopes)?cred.scopes.map(String):[]),...(Array.isArray(integration.scopes)?integration.scopes.map(String):[])])];
  const gmailRead="https://www.googleapis.com/auth/gmail.readonly",gmailSend="https://www.googleapis.com/auth/gmail.send";
- const driveFile="https://www.googleapis.com/auth/drive.file",driveMetadata="https://www.googleapis.com/auth/drive.metadata.readonly",calendarEvents="https://www.googleapis.com/auth/calendar.events";
+ const driveFile="https://www.googleapis.com/auth/drive.file",driveMetadata="https://www.googleapis.com/auth/drive.metadata.readonly",calendarEvents="https://www.googleapis.com/auth/calendar.events",youtubeRead="https://www.googleapis.com/auth/youtube.readonly",youtubeWrite="https://www.googleapis.com/auth/youtube.force-ssl";
  const msMailRead="Mail.Read",msMailSend="Mail.Send",msMailWrite="Mail.ReadWrite",msCalendar="Calendars.ReadWrite",msFiles="Files.ReadWrite";
  if(["outlook.search","outlook.get","outlook.reply"].includes(action)&&!scopes.includes(msMailRead)&&!scopes.includes(msMailWrite))throw new Error("Reconnect Microsoft 365 and grant Mail.Read access before using this action.");
  if(action==="mail.send"&&!scopes.includes(msMailSend))throw new Error("Reconnect Microsoft 365 and grant Mail.Send access before using this action.");
@@ -161,7 +161,9 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(action==="drive.search"&&!scopes.includes(driveMetadata))throw new Error("Reconnect Google Workspace and grant Google Drive metadata read access before using this action.");
  if(action==="drive.upload"&&!scopes.includes(driveFile))throw new Error("Reconnect Google Workspace and grant Google Drive file access before using this action.");
  if(["calendar.list","calendar.create"].includes(action)&&!scopes.includes(calendarEvents))throw new Error("Reconnect Google Workspace and grant Google Calendar events access before using this action.");
- if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action)){
+ if(action==="youtube.search"&&!scopes.includes(youtubeRead)&&!scopes.includes(youtubeWrite))throw new Error("Reconnect Google Workspace and grant YouTube read access before using this action.");
+ if(action==="youtube.comment"&&!scopes.includes(youtubeWrite))throw new Error("Reconnect Google Workspace and grant YouTube comment access before using this action.");
+ if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","youtube.search","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action)){
   if(!requestPlanId)throw new Error("External write action requires an approved request plan");
   const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",workspaceId).maybeSingle();
   if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))throw new Error("External write action is blocked until the exact request plan is approved");
@@ -275,6 +277,17 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const params=new URLSearchParams({q,pageSize:String(maxResults),orderBy:"modifiedTime desc",fields:"files(id,name,mimeType,webViewLink,modifiedTime,size),nextPageToken"});
   if(payload.pageToken)params.set("pageToken",String(payload.pageToken));
   endpoint="https://www.googleapis.com/drive/v3/files?"+params.toString();method="GET";requestBody={};
+ }
+ if(action==="youtube.search"){
+  const query=String(payload.query||payload.search||"").trim().slice(0,300);if(!query)throw new Error("YouTube search requires a query");
+  const params=new URLSearchParams({part:"snippet",type:"video",q:query,maxResults:String(Math.max(1,Math.min(50,Number(payload.maxResults||10)))),order:String(payload.order||"relevance")});if(payload.pageToken)params.set("pageToken",String(payload.pageToken));
+  endpoint="https://www.googleapis.com/youtube/v3/search?"+params.toString();method="GET";requestBody={};
+ }
+ if(action==="youtube.comment"){
+  const videoId=String(payload.videoId||"").trim(),comment=String(payload.text||payload.comment||"").trim();
+  if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))throw new Error("YouTube comment requires a valid 11-character video ID");
+  if(!comment||comment.length>10000)throw new Error("YouTube comment must contain 1–10,000 characters");
+  endpoint="https://www.googleapis.com/youtube/v3/commentThreads?part=snippet";method="POST";requestBody={snippet:{videoId,topLevelComment:{snippet:{textOriginal:comment}}}};
  }
  if(action==="calendar.list"){
   const calendarId=String(payload.calendarId||"primary");
@@ -451,7 +464,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(action==="mail.send"){if(!payload.message)throw new Error("Microsoft mail send requires message");endpoint="https://graph.microsoft.com/v1.0/me/sendMail";requestBody={message:payload.message,saveToSentItems:true};}
  if(action==="whatsapp.send"){const phoneId=String(token.phone_number_id||"");const to=String(payload.to||"");const text=String(payload.text||"");if(!/^\d{5,20}$/.test(phoneId))throw new Error("WhatsApp Phone Number ID is missing or invalid");if(!/^\+[1-9]\d{7,14}$/.test(to))throw new Error("WhatsApp recipient must be in E.164 format, including country code");if(!text.trim()||text.length>4096)throw new Error("WhatsApp text message must contain 1–4096 characters");endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";requestBody={messaging_product:"whatsapp",to,type:"text",text:{body:text}};}
  const nodeId=String(node.id),started=new Date().toISOString();
- const readOnlyAction=["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action);
+ const readOnlyAction=["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","youtube.search","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action);
  const summarize=(value:any)=>({
   ok:true,provider:integration.provider,action,
   providerMessageId:value?.messages?.[0]?.id??value?.id??value?.message_id??value?.ts??null,updatedRange:value?.updates?.updatedRange??null,updatedRows:value?.updates?.updatedRows??null,
@@ -479,6 +492,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   if(action==="gmail.get")workflowOutput=parseMessage(result);
   if(action==="drive.search")workflowOutput={files:Array.isArray(result.files)?result.files:[],nextPageToken:result.nextPageToken??null};
   if(action==="calendar.list")workflowOutput={events:Array.isArray(result.items)?result.items:[],nextPageToken:result.nextPageToken??null};
+  if(action==="youtube.search")workflowOutput={videos:(Array.isArray(result.items)?result.items:[]).map((item:any)=>({videoId:item.id?.videoId,title:item.snippet?.title,description:item.snippet?.description,channelTitle:item.snippet?.channelTitle,publishedAt:item.snippet?.publishedAt,thumbnail:item.snippet?.thumbnails?.medium?.url??item.snippet?.thumbnails?.default?.url})),nextPageToken:result.nextPageToken??null};
+  if(action==="youtube.comment")workflowOutput={commentThreadId:result.id??null,videoId:result.snippet?.videoId??null,text:result.snippet?.topLevelComment?.snippet?.textOriginal??null};
   if(action==="drive.upload")workflowOutput={fileId:result.id??null,name:result.name??null,mimeType:result.mimeType??null,webViewLink:result.webViewLink??null,size:result.size??null};
   if(action==="calendar.create")workflowOutput={eventId:result.id??null,summary:result.summary??null,htmlLink:result.htmlLink??null,start:result.start??null,end:result.end??null};
   if(integration.provider==="telegram")workflowOutput=result.result??result;
