@@ -521,7 +521,7 @@ def _make_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> byte
             if action.get("status") == "passed":
                 timing = f" · click {action.get('clickMs', '—')} ms · settle {action.get('settleMs', '—')} ms · total {action.get('durationMs', '—')} ms"
             story.append(Paragraph(
-                f"• <b>{action_label}</b> — {action_status}{timing}" + (f" · {action_reason}" if action_reason else ""),
+                f"• <b>{action_label}</b> — {action_status} · viewport {html.escape(str(action.get('viewport') or '—'))}{timing}" + (f" · {action_reason}" if action_reason else ""),
                 styles["AuditSmall"]))
         for check in p.get("responsiveChecks", []):
             metrics = check.get("metrics", {})
