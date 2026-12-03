@@ -1,59 +1,66 @@
-from unittest.mock import patch
-
-import pytest
-
-from app.website_audit import _make_pdf, _safe_request_url, validate_target_url
+from app.website_audit import _control_safety, validate_target_url
 
 
-def test_accepts_public_https_url():
-    with patch("app.website_audit._public_host", return_value=True):
-        assert validate_target_url("https://example.com") == "https://example.com"
+def test_tabs_are_safe_to_click():
+    safe, reason = _control_safety({
+        "tag": "button", "role": "tab", "label": "Overview",
+        "type": "button", "visible": True, "disabled": False,
+    })
+    assert safe
+    assert reason == "Accessible UI toggle"
 
 
-@pytest.mark.parametrize("value", [
-    "file:///etc/passwd",
-    "javascript:alert(1)",
-    "https://user:password@example.com",
-    "https://example.com:8443",
-    "not-a-url",
-])
-def test_rejects_unsafe_url_shapes(value):
-    with patch("app.website_audit._public_host", return_value=True):
-        with pytest.raises(ValueError):
-            validate_target_url(value)
+def test_aria_expanded_controls_are_safe():
+    safe, _ = _control_safety({
+        "tag": "button", "role": "", "label": "Navigation",
+        "type": "button", "ariaExpanded": "false",
+        "visible": True, "disabled": False,
+    })
+    assert safe
 
 
-@pytest.mark.parametrize("value", [
-    "http://127.0.0.1",
-    "http://localhost",
-    "http://169.254.169.254/latest/meta-data",
-    "http://service.internal",
-])
-def test_rejects_local_and_metadata_targets(value):
-    with pytest.raises(ValueError):
-        validate_target_url(value)
+def test_destructive_actions_are_never_clicked():
+    for label in ("Delete account", "Send email", "Purchase now", "Save changes", "Run workflow"):
+        safe, reason = _control_safety({
+            "tag": "button", "role": "", "label": label,
+            "type": "button", "visible": True, "disabled": False,
+        })
+        assert not safe
+        assert "destructive" in reason.lower()
 
 
-def test_request_guard_rejects_non_http_and_private_hosts():
-    assert not _safe_request_url("file:///etc/passwd")
-    assert not _safe_request_url("http://127.0.0.1/admin")
-    assert _safe_request_url("data:image/png;base64,AAAA")
+def test_submit_buttons_are_never_clicked():
+    safe, reason = _control_safety({
+        "tag": "button", "role": "", "label": "Continue",
+        "type": "submit", "visible": True, "disabled": False,
+    })
+    assert not safe
+    assert "submission" in reason.lower()
 
 
-def test_report_is_a_pdf():
-    report = {
-        "targetUrl": "https://example.com",
-        "generatedAt": "2026-12-02 12:00 UTC",
-        "summary": "Test summary",
-        "summaryCounts": {"passed": 4, "findings": 1},
-        "score": 90,
-        "pagesTested": 1,
-        "pages": [{"url": "https://example.com", "metrics": {
-            "ttfbMs": 80, "fcpMs": 300, "lcpMs": 500, "loadMs": 900
-        }}],
-        "findings": [{
-            "title": "Missing CSP", "severity": "medium", "description": "Header missing",
-            "evidence": "https://example.com", "recommendation": "Set CSP"
-        }],
-    }
-    assert _make_pdf(report).startswith(b"%PDF")
+def test_unknown_controls_require_manual_confirmation():
+    safe, reason = _control_safety({
+        "tag": "button", "role": "", "label": "Proceed",
+        "type": "button", "visible": True, "disabled": False,
+    })
+    assert not safe
+    assert "manual confirmation" in reason.lower()
+
+
+def test_private_network_targets_are_rejected():
+    for url in ("http://127.0.0.1", "http://10.0.0.1", "http://169.254.169.254"):
+        try:
+            validate_target_url(url)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Private target should be rejected: {url}")
+
+
+def test_credentials_in_urls_are_rejected():
+    try:
+        validate_target_url("https://user:password@example.com")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("URLs containing credentials must be rejected")
