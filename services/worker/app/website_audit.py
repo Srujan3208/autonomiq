@@ -561,17 +561,17 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             if _safe_request_url(request_url):
                 route.continue_()
             else:
-                blocked_requests.append(request_url[:300])
+                blocked_requests.append(request_url)
                 route.abort("blockedbyclient")
 
         context.route("**/*", guard)
         page = context.new_page()
         sitemap_pages = _discover_sitemap_urls(page, target, origin)
         queue.extend(url for url in sitemap_pages if url not in queue)
-        page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text[:220]}") if msg.type == "error" else None)
-        page.on("pageerror", lambda exc: page_errors.append(str(exc)[:300]))
-        page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url[:220]}: {req.failure}"))
-        page.on("response", lambda res: http_errors.append({"url": res.url[:240], "status": res.status}) if res.status >= 400 else None)
+        page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text}") if msg.type == "error" else None)
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+        page.on("requestfailed", lambda req: failed_requests.append(f"{req.method} {req.url}: {req.failure}"))
+        page.on("response", lambda res: http_errors.append({"url": res.url, "status": res.status}) if res.status >= 400 else None)
 
         while queue and (max_pages == 0 or len(pages) < max_pages) and time.monotonic() - started < MAX_RUNTIME_SECONDS:
             current = urldefrag(queue.pop(0))[0]
