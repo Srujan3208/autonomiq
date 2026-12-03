@@ -307,15 +307,17 @@ def _exercise_controls(page, page_url: str) -> dict:
               title: document.title,
               expanded: document.activeElement?.getAttribute('aria-expanded') || null
             })""")
+            revealed_links = page.locator("a[href]").evaluate_all("(els) => els.map(el => el.href)")
             duration = round((time.perf_counter() - started) * 1000)
             after_url = str(after.get("url") or before_url)
             details.append({"label": label, "status": "passed", "durationMs": duration,
                             "reason": "Clicked; URL changed" if after_url != before_url else "Click completed"})
-            if after_url != before_url:
-                parsed = urlparse(after_url)
-                original = urlparse(page_url)
+            original = urlparse(page_url)
+            candidates = [after_url] + [str(item) for item in revealed_links]
+            for candidate in candidates:
+                parsed = urlparse(candidate)
                 if (parsed.scheme, parsed.hostname, parsed.port) == (original.scheme, original.hostname, original.port):
-                    navigation_urls.append(after_url)
+                    navigation_urls.append(candidate)
             page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
             page.wait_for_timeout(120)
         except Exception as exc:
