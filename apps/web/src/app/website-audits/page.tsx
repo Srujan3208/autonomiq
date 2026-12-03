@@ -327,8 +327,8 @@ export default function WebsiteAuditsPage() {
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
                   <div className="audit-action-feed">
-                    <div className="audit-feed-title"><Activity size={14}/> Audit activity timeline</div>
-                    {timeline.slice(-8).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
+                    <div className="audit-feed-title"><Activity size={14}/> Live browser activity</div>
+                    {timeline.slice(-24).map((event,index)=><div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>)}
                     {isRunning && <div className="audit-worker-wait">The browser runner records each page, safe interaction, timing and screenshot in your Supabase audit record.</div>}
                   </div>
                 </div>
