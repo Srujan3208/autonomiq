@@ -535,7 +535,7 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
  }else if(format==="pptx"){
   const slides=Array.isArray(cfg.slides)?cfg.slides:(Array.isArray(source?.slides)?source.slides:null);
   if(!slides||!slides.length||slides.length>100)throw new Error("PPTX generation requires 1–100 slide objects");
-  const pptx=new PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.author="AUTONOMIQ";
+  const PptxGenConstructor = PptxGenJS as unknown as { new(): any }; const pptx = new PptxGenConstructor(); pptx.layout="LAYOUT_WIDE"; pptx.author="AUTONOMIQ";
   for(const item of slides){if(!item||typeof item!=="object")throw new Error("Slide definitions must be objects");const slide=pptx.addSlide();slide.addText(String(item.title||"AUTONOMIQ").slice(0,200),{x:0.6,y:0.4,w:12,h:0.7,fontSize:28,bold:true,color:"283BFF"});const body=Array.isArray(item.body)?item.body:[String(item.body||"")];slide.addText(body.map((v:any)=>String(v).slice(0,1200)).join("\\n"),{x:0.8,y:1.5,w:11.5,h:5.2,fontSize:18,breakLine:false,bullet:{indent:16},paraSpaceAfterPt:8});}
   const buffer=await pptx.write({outputType:"uint8array"} as any);bytes=new Uint8Array(buffer as ArrayBuffer);mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation";extension="pptx";
  }else if(format==="pdf"){
