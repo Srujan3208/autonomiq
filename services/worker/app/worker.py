@@ -86,7 +86,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                         "live_screenshot_path": new_path,
                         "live_page_url": str(page_url or "")[:1000],
                         "live_action": (detail or "Live browser preview")[:500],
-                        "live_updated_at": stamp,
+                        "live_updated_at": datetime.now(timezone.utc).isoformat(),
                     })
                     if previous_path and previous_path != new_path:
                         try:
