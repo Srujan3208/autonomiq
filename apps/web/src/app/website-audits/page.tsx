@@ -12,6 +12,7 @@ type AuditResult = {
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
   findings: Finding[];
+  screenshotUrls?: Record<string, string>;
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null> }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
 };
@@ -175,6 +176,21 @@ export default function WebsiteAuditsPage() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    if (!activeId) return;
+    let alive = true;
+    fetch("/api/website-audits?id=" + encodeURIComponent(activeId), { cache: "no-store" })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not load audit evidence.");
+        if (alive && data.job) setJobs(old => old.map(job => job.id === activeId ? { ...job, ...data.job } : job));
+      })
+      .catch(err => {
+        if (alive) setError(err instanceof Error ? err.message : "Could not load saved browser evidence.");
+      });
+    return () => { alive = false; };
+  }, [activeId]);
 
   useEffect(() => {
     if (!activeId) return;
