@@ -70,6 +70,8 @@ jobs:
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(deps): add audited web lockfile"
+            git fetch origin "${HEAD_REF}"
+            git rebase "origin/${HEAD_REF}"
             git push origin "HEAD:${HEAD_REF}"
           fi
       - name: Install locked dependencies
