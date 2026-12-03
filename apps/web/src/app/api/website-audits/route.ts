@@ -55,6 +55,36 @@ export async function GET(request: Request) {
   return Response.json({ jobs: data ?? [], runner }, { headers: { "Cache-Control": "no-store" } });
 }
 
+
+export async function DELETE(request: Request) {
+  const { supabase, user, workspaceId } = await getRequestContext();
+  if (!user || !workspaceId) return jsonError("Unauthorized", 401);
+  const id = new URL(request.url).searchParams.get("id");
+  if (!id) return jsonError("An audit id is required.", 400);
+
+  const { data: job, error: lookupError } = await supabase.from("website_audit_jobs")
+    .select("id,report_path,live_screenshot_path,result")
+    .eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
+  if (lookupError) return jsonError("Could not load the audit history entry.", 500);
+  if (!job) return jsonError("Website audit not found.", 404);
+
+  const result = job.result && typeof job.result === "object" ? job.result as { screenshots?: Record<string, string> } : {};
+  const paths = [...new Set([
+    job.report_path,
+    job.live_screenshot_path,
+    ...Object.values(result.screenshots || {}),
+  ].filter((value): value is string => typeof value === "string" && value.length > 0))];
+
+  if (paths.length) {
+    const { error: storageError } = await supabase.storage.from("autonomiq-artifacts").remove(paths);
+    if (storageError) return jsonError("Could not remove the stored report and screenshots. Audit history was kept.", 502);
+  }
+  const { error: deleteError } = await supabase.from("website_audit_jobs")
+    .delete().eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id);
+  if (deleteError) return jsonError("Could not delete this audit history entry.", 500);
+  return Response.json({ deleted: true, id }, { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function POST(request: Request) {
   const { supabase, user, workspaceId } = await getRequestContext();
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
