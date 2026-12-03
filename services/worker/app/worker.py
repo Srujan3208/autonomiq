@@ -66,8 +66,10 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                      screenshot: bytes | None = None, page_url: str | None = None) -> None:
             nonlocal live_screenshot_path
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            event_detail = (detail or f'Browser test progress: {value}%')[:500]
+            event_status = 'done' if event_detail.startswith(("Clicked '", "Loaded page ")) else 'running'
             event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
-                     'detail': (detail or f'Browser test progress: {value}%')[:500], 'status': 'running'}
+                     'detail': event_detail, 'status': event_status}
             old_events = row.get('events') if isinstance(row.get('events'), list) else []
             events = (old_events + [event])[-300:]
             update_data = {
