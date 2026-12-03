@@ -561,7 +561,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 continue
             try:
                 width = max(320, min(2560, int(profile.get("width", 393))))
-                height = max(568, min(1800, int(profile.get("height", 852))))
+                height = max(568, min(3000, int(profile.get("height", 852))))
             except (TypeError, ValueError):
                 continue
             viewport_profiles.append({
