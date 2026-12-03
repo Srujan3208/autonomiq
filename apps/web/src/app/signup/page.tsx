@@ -1,13 +1,12 @@
 "use client";
 import Link from "next/link";
 import { FormEvent,useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ArrowRight,Eye,EyeOff,LockKeyhole,Mail,UserRound,Sparkles } from "lucide-react";
 
 function getNextPath(){const value=new URLSearchParams(window.location.search).get("next");if(!value||!value.startsWith("/")||value.startsWith("//")||value.includes("\\"))return "/";try{const resolved=new URL(value,window.location.origin);return resolved.origin===window.location.origin?resolved.pathname+resolved.search+resolved.hash:"/";}catch{return "/";}}
 export default function SignupPage(){
- const router=useRouter();const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [confirm,setConfirm]=useState("");
+ const [name,setName]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [confirm,setConfirm]=useState("");
  const [busy,setBusy]=useState(false);const [googleBusy,setGoogleBusy]=useState(false);const [showPassword,setShowPassword]=useState(false);const [error,setError]=useState("");const [message,setMessage]=useState("");
  async function google(){setGoogleBusy(true);setError("");try{const supabase=createClient();const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+"/auth/callback?next="+encodeURIComponent(getNextPath())}});if(error)throw error;}catch(e){setError(e instanceof Error?e.message:"Google sign-up is unavailable.");setGoogleBusy(false);}}
  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");setMessage("");if(password!==confirm){setError("Your passwords do not match.");setBusy(false);return;}try{const supabase=createClient();const {data,error}=await supabase.functions.invoke("password-guard",{body:{action:"signup",email:email.trim(),password,displayName:name.trim(),emailRedirectTo:window.location.origin+"/auth/callback?next="+encodeURIComponent(getNextPath())}});if(error)throw error;if(!data?.ok)throw new Error(data?.error||"Password security check could not be completed.");setMessage(data.message||"Your account request was received. Check your inbox for the verification email.");setPassword("");setConfirm("");}catch(e){setError(e instanceof Error?e.message:"Unable to create your account.");}finally{setBusy(false);}}
