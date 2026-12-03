@@ -36,7 +36,7 @@ export default function FeaturesPage() {
     <main className="marketing-page">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }} />
       <header className="marketing-nav">
-        <Link href="/features" className="marketing-brand"><img src="/icon.svg" alt="" /> AUTONOMIQ</Link>
+        <Link href="/features" className="marketing-brand"><img src="/autonomiq-mark.svg" alt="" /> AUTONOMIQ</Link>
         <nav aria-label="Main navigation"><a href="#capabilities">Capabilities</a><a href="#security">Security</a></nav>
         <div className="marketing-nav-actions"><Link href="/login">Sign in</Link><Link href="/signup" className="marketing-cta">Get started <span>↗</span></Link></div>
       </header>
@@ -62,7 +62,7 @@ export default function FeaturesPage() {
         <ul><li>Workspace-scoped data access</li><li>Rate-limited authentication flows</li><li>Breached-password screening</li><li>Session activity audit records</li><li>Responsive website test evidence</li></ul>
       </section>
 
-      <footer className="marketing-footer"><Link href="/features" className="marketing-brand"><img src="/icon.svg" alt=""/> AUTONOMIQ</Link><span>AI workflow automation and website quality testing.</span><div><Link href="/login">Sign in</Link><Link href="/signup">Create account</Link></div></footer>
+      <footer className="marketing-footer"><Link href="/features" className="marketing-brand"><img src="/autonomiq-mark.svg" alt=""/> AUTONOMIQ</Link><span>AI workflow automation and website quality testing.</span><div><Link href="/login">Sign in</Link><Link href="/signup">Create account</Link></div></footer>
     </main>
   );
 }
