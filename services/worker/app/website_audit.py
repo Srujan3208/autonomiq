@@ -28,6 +28,11 @@ RESPONSIVE_BREAKPOINTS = [
     {"device": "Tablet", "width": 820, "height": 1180},
     {"device": "Desktop", "width": 1440, "height": 900},
 ]
+INTERACTION_BREAKPOINTS = [
+    {"device": "Mobile", "width": 390, "height": 844},
+    {"device": "Tablet", "width": 820, "height": 1180},
+    {"device": "Desktop", "width": 1440, "height": 900},
+]
 SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view", "view all", "see all", "read more", "learn more", "browse", "explore", "overview", "dashboard", "home", "back", "help", "faq", "settings", "search", "select", "profile", "preview")
 BLOCKED_CONTROL_WORDS = ("delete", "remove", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
@@ -291,7 +296,7 @@ def _live_screenshot(page) -> bytes | None:
         return None
 
 
-def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
+def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: str = "Default") -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
     controls = page.locator("button,input[type='button'],input[type='checkbox'],input[type='radio'],select,[role='button'],[role='tab'],[role='menuitem'],summary")
@@ -378,6 +383,8 @@ def _exercise_controls(page, page_url: str, on_progress=None) -> dict:
                     page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
             except Exception:
                 pass
+    for item in details:
+        item["viewport"] = viewport_label
     return {
         "tested": sum(1 for x in details if x["status"] == "passed"),
         "skipped": sum(1 for x in details if x["status"] == "skipped"),
@@ -654,7 +661,35 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     screenshots[f"page-{len(pages)+1:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
-            interactions = _exercise_controls(page, current, on_progress)
+            interaction_runs = []
+            for interaction_profile in INTERACTION_BREAKPOINTS:
+                try:
+                    page.set_viewport_size({"width": interaction_profile["width"], "height": interaction_profile["height"]})
+                    page.goto(current, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(250)
+                    interaction_runs.append(_exercise_controls(
+                        page, current, on_progress,
+                        viewport_label=f"{interaction_profile['device']} {interaction_profile['width']}×{interaction_profile['height']}"
+                    ))
+                except Exception as exc:
+                    interaction_runs.append({
+                        "tested": 0, "skipped": 0, "needsConfirmation": 0, "failures": 1,
+                        "found": 0, "formsChecked": 0, "formFieldsChecked": 0,
+                        "formValidation": [], "details": [{"label": "Viewport interaction setup", "status": "failed", "reason": str(exc)[:180], "viewport": interaction_profile["device"]}],
+                        "navigationUrls": []
+                    })
+            interactions = {
+                "tested": sum(run["tested"] for run in interaction_runs),
+                "skipped": sum(run["skipped"] for run in interaction_runs),
+                "needsConfirmation": sum(run.get("needsConfirmation", 0) for run in interaction_runs),
+                "failures": sum(run["failures"] for run in interaction_runs),
+                "found": sum(run["found"] for run in interaction_runs),
+                "formsChecked": max((run["formsChecked"] for run in interaction_runs), default=0),
+                "formFieldsChecked": max((run["formFieldsChecked"] for run in interaction_runs), default=0),
+                "formValidation": next((run["formValidation"] for run in interaction_runs if run["formValidation"]), []),
+                "details": [detail for run in interaction_runs for detail in run["details"]],
+                "navigationUrls": list(dict.fromkeys(url for run in interaction_runs for url in run["navigationUrls"]))
+            }
             result["interactions"] = {k: v for k, v in interactions.items() if k not in {"navigationUrls", "formValidation"}}
             result["formValidation"] = interactions["formValidation"]
             responsive_checks = []
@@ -775,6 +810,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     controls_found = sum(int((p.get("interactions") or {}).get("found") or 0) for p in pages)
     controls_tested = sum(int((p.get("interactions") or {}).get("tested") or 0) for p in pages)
     controls_skipped = sum(int((p.get("interactions") or {}).get("skipped") or 0) for p in pages)
+    controls_need_confirmation = sum(int((p.get("interactions") or {}).get("needsConfirmation") or 0) for p in pages)
     interaction_failures = sum(int((p.get("interactions") or {}).get("failures") or 0) for p in pages)
     forms_checked = sum(int((p.get("interactions") or {}).get("formsChecked") or 0) for p in pages)
     crawl_complete = not queue and (max_pages == 0 or len(pages) < max_pages)
@@ -792,10 +828,10 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         "device": {"name": device_name, "width": viewport_width, "height": viewport_height}, "findings": findings,
         "summaryCounts": {"passed": passed, "findings": len(findings), "critical": counts["critical"],
                           "high": counts["high"], "medium": counts["medium"], "low": counts["low"]},
-        "summary": f"Browser-tested {len(pages)} discoverable same-origin page(s); {controls_tested} safe controls clicked and {forms_checked} forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s).",
+        "summary": f"Browser-tested {len(pages)} discoverable same-origin page(s) at mobile, tablet and desktop interaction sizes; {controls_tested} control actions exercised and {forms_checked} unique forms inspected without submission. Found {counts['critical']} critical, {counts['high']} high, {counts['medium']} medium and {counts['low']} low severity finding(s).",
         "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesTested": len(pages), "maxPages": max_pages,
                      "sitemapPagesDiscovered": len(sitemap_pages), "crawlComplete": crawl_complete, "controlsFound": controls_found, "controlsTested": controls_tested,
-                     "controlsSkipped": controls_skipped, "interactionFailures": interaction_failures,
+                     "controlsSkipped": controls_skipped, "controlsNeedConfirmation": controls_need_confirmation, "interactionFailures": interaction_failures,
                      "formsChecked": forms_checked, "viewportProfilesTested": len(viewport_results),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
                      "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name},
