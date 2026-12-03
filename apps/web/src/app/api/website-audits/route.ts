@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     let liveScreenshotUrl: string | null = null;
     if (data.live_screenshot_path) {
       const { data: signed } = await supabase.storage.from("autonomiq-artifacts")
-        .createSignedUrl(data.live_screenshot_path, 90);
+        .createSignedUrl(data.live_screenshot_path, 3600);
       liveScreenshotUrl = signed?.signedUrl ?? null;
     }
     const screenshotPaths = data.result && typeof data.result === "object" &&
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
           .slice(0, 100)
       : [];
     const screenshotPairs = await Promise.all(screenshotPaths.map(async ([name, path]) => {
-      const { data: signed } = await supabase.storage.from("autonomiq-artifacts").createSignedUrl(path, 300);
+      const { data: signed } = await supabase.storage.from("autonomiq-artifacts").createSignedUrl(path, 3600);
       return signed?.signedUrl ? [name, signed.signedUrl] as const : null;
     }));
     const screenshotUrls = Object.fromEntries(screenshotPairs.filter(
