@@ -56,23 +56,54 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
     workspace_id = str(uuid.UUID(str(row["workspace_id"])))
     job_id = str(uuid.UUID(str(row["id"])))
     try:
-        def progress(value: int, stage: str, detail: str | None = None) -> None:
+        user_id = str(uuid.UUID(str(row["user_id"])))
+        base = f"{workspace_id}/audits/{user_id}/{job_id}"
+        storage = client.storage.from_("autonomiq-artifacts")
+        live_screenshot_path = row.get("live_screenshot_path")
+
+        def progress(value: int, stage: str, detail: str | None = None,
+                     screenshot: bytes | None = None, page_url: str | None = None) -> None:
+            nonlocal live_screenshot_path
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
                      'detail': (detail or f'Browser test progress: {value}%')[:500], 'status': 'running'}
             old_events = row.get('events') if isinstance(row.get('events'), list) else []
             events = (old_events + [event])[-300:]
-            client.table('website_audit_jobs').update({
+            update_data = {
                 'progress': value, 'stage': stage, 'events': events,
                 'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
                 'updated_at': stamp
-            }).eq('id', job_id).eq('workspace_id', workspace_id).execute()
+            }
+            if screenshot:
+                new_path = f"{base}/live/{time.time_ns()}.jpg"
+                try:
+                    storage.upload(new_path, screenshot, {
+                        "content-type": "image/jpeg", "cache-control": "0", "upsert": "true"
+                    })
+                    previous_path = live_screenshot_path
+                    live_screenshot_path = new_path
+                    update_data.update({
+                        "live_screenshot_path": new_path,
+                        "live_page_url": str(page_url or "")[:1000],
+                        "live_action": (detail or "Live browser preview")[:500],
+                        "live_updated_at": stamp,
+                    })
+                    if previous_path and previous_path != new_path:
+                        try:
+                            storage.remove([previous_path])
+                        except Exception:
+                            log.warning("Could not remove previous live screenshot for audit %s", job_id)
+                except Exception:
+                    log.exception("Could not upload live browser screenshot for audit %s", job_id)
+            client.table('website_audit_jobs').update(update_data).eq('id', job_id).eq('workspace_id', workspace_id).execute()
             row['events'] = events
-        progress(8, 'launching_browser')
-        report, pdf, screenshots = run_website_audit(row['target_url'], row.get('options') or {}, on_progress=progress)
-        user_id = str(uuid.UUID(str(row["user_id"])))
-        base = f"{workspace_id}/audits/{user_id}/{job_id}"
-        storage = client.storage.from_("autonomiq-artifacts")
+            if live_screenshot_path:
+                row['live_screenshot_path'] = live_screenshot_path
+
+        progress(8, 'launching_browser', 'Starting Chromium and preparing the real website browser session.')
+        report, pdf, screenshots = run_website_audit(
+            row['target_url'], row.get('options') or {}, on_progress=progress
+        )
         report_path = f"{base}/website-audit-report.pdf"
         storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "true"})
         screenshot_paths = {}
