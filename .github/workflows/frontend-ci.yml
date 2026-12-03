@@ -74,5 +74,7 @@ jobs:
           fi
       - name: Install locked dependencies
         run: npm ci
+      - name: Verify patched PostCSS resolution
+        run: npm ls postcss
       - name: Build frontend
         run: npm run build
