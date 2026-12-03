@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
         workspace_id: null,
         action: "auth.login_rate_limited",
         resource_type: "authentication",
-        outcome: "blocked",
+        outcome: "denied",
         request_id: req.headers.get("cf-ray") || crypto.randomUUID(),
         ip_hash: ipHash,
         metadata: {
