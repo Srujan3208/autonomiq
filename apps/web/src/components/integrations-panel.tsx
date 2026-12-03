@@ -5,7 +5,7 @@ import { Boxes, RefreshCw, Link2, Unplug, Trash2, ShieldCheck, X, Loader2, Check
 
 type Integration = {id:string;provider:string;display_name:string;status:string;connected_at?:string|null;scopes?:string[]};
 const providers = [
- {id:"google",name:"Google Workspace",hint:"Read, search, summarize, draft and send Gmail; work with Google Sheets",detail:"Gmail · Google Sheets",logo:"/brands/google.svg",tone:"google",category:"Productivity"},
+ {id:"google",name:"Google Workspace",hint:"Read, search, summarize and send Gmail; use Sheets, Calendar and YouTube search/comments",detail:"Gmail · Sheets · Calendar · YouTube",logo:"/brands/google.svg",tone:"google",category:"Productivity"},
  {id:"slack",name:"Slack",hint:"Send updates and notifications to channels",detail:"Messaging · Channels",logo:"/brands/slack.svg",tone:"slack",category:"Communication"},
  {id:"github",name:"GitHub",hint:"Create issues and connect repository activity",detail:"Repositories · Issues",logo:"/brands/github.svg",tone:"github",category:"Developer tools"},
  {id:"microsoft",name:"Microsoft 365",hint:"Send email through Microsoft Graph",detail:"Outlook · Microsoft Graph",logo:"/brands/microsoft.svg",tone:"microsoft",category:"Productivity"},
