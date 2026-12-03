@@ -364,6 +364,8 @@ def _exercise_controls(
 ) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
+    tested_control_count = 0
+    option_actions_tested = 0
     controls = page.locator("a[href],button,input[type='button'],input[type='checkbox'],input[type='radio'],select,[role='button'],[role='link'],[role='tab'],[role='menuitem'],summary,[onclick],[tabindex]:not([tabindex='-1'])")
     try:
         count = min(controls.count(), 160)
@@ -482,6 +484,7 @@ def _exercise_controls(
                     "els => els.map(el => ({value:el.value,label:(el.label || el.textContent || '').trim(),disabled:el.disabled}))"
                 )
                 safe_options = [option for option in options if option.get("value") and not option.get("disabled")][:8]
+                selected_options = 0
                 for option in safe_options:
                     started_option = time.perf_counter()
                     locator.select_option(str(option["value"]), timeout=2500)
@@ -489,6 +492,8 @@ def _exercise_controls(
                     page.wait_for_timeout(250)
                     settled_at = time.perf_counter()
                     option_label = f"{label}: {str(option.get('label') or option['value'])[:90]}"
+                    selected_options += 1
+                    option_actions_tested += 1
                     details.append({"label": option_label, "status": "passed",
                                     "clickMs": round((clicked_at - started_option) * 1000),
                                     "settleMs": round((settled_at - clicked_at) * 1000),
@@ -504,6 +509,8 @@ def _exercise_controls(
                         on_progress(74, "testing_functionality",
                                     f"Selected '{option.get('label') or option['value']}' in '{label}' · {viewport_label}",
                                     _live_screenshot(page), page.url)
+                if selected_options:
+                    tested_control_count += 1
                 if original_value is not None:
                     try:
                         locator.select_option(original_value, timeout=2500)
@@ -536,6 +543,7 @@ def _exercise_controls(
             settle_ms = round((settled_at - clicked_at) * 1000)
             duration = round((settled_at - started) * 1000)
             after_url = str(after.get("url") or before_url)
+            tested_control_count += 1
             details.append({"label": label, "status": "passed", "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration,
                             "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
@@ -600,7 +608,8 @@ def _exercise_controls(
     for item in details:
         item["viewport"] = viewport_label
     return {
-        "tested": sum(1 for x in details if x["status"] == "passed"),
+        "tested": tested_control_count,
+        "optionActionsTested": option_actions_tested,
         "skipped": sum(1 for x in details if x["status"] == "skipped"),
         "needsConfirmation": sum(1 for x in details if x["status"] == "needs_confirmation"),
         "failures": sum(1 for x in details if x["status"] == "failed"),
@@ -1006,6 +1015,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     })
             interactions = {
                 "tested": sum(run["tested"] for run in interaction_runs),
+                "optionActionsTested": sum(run.get("optionActionsTested", 0) for run in interaction_runs),
                 "skipped": sum(run["skipped"] for run in interaction_runs),
                 "needsConfirmation": sum(run.get("needsConfirmation", 0) for run in interaction_runs),
                 "failures": sum(run["failures"] for run in interaction_runs),
@@ -1184,7 +1194,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         "summary": summary,
         "coverage": {"pagesDiscovered": len(seen) + len(queue), "pagesAttempted": len(pages), "pagesTested": pages_tested,
                      "maxPages": max_pages, "crawlComplete": crawl_complete, "testComplete": test_complete,
-                     "sitemapPagesDiscovered": len(sitemap_pages), "controlsFound": controls_found, "controlsTested": controls_tested,
+                     "sitemapPagesDiscovered": len(sitemap_pages), "controlsFound": controls_found, "controlsTested": controls_tested, "dropdownOptionsTested": sum(int((p.get("interactions") or {}).get("optionActionsTested") or 0) for p in pages),
                      "controlsSkipped": controls_skipped, "controlsNeedConfirmation": controls_need_confirmation, "interactionFailures": interaction_failures,
                      "formsChecked": forms_checked, "viewportProfilesTested": sum(1 for x in viewport_results if x.get("metrics")),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
