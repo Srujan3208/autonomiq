@@ -1524,7 +1524,10 @@ body{
   border-radius:8px;
   background:#11182a;
   color:#dce5ff;
-  font:600 10px/1.2 inherit;
+  font-family:inherit;
+  font-size:10px;
+  font-weight:600;
+  line-height:1.2;
   text-align:left;
   appearance:none;
   -webkit-appearance:none;
@@ -1542,7 +1545,10 @@ body{
   border-radius:8px !important;
   background:#11182a !important;
   color:#c2cce4 !important;
-  font:650 10px/1.2 inherit !important;
+  font-family:inherit !important;
+  font-size:10px !important;
+  font-weight:650 !important;
+  line-height:1.2 !important;
   box-shadow:none;
 }
 .executions-filters button.is-active{
