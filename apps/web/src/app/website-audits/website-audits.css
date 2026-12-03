@@ -375,3 +375,26 @@
 .audit-check-grid .audit-finding p{margin:7px 0 0;color:#8e9bb8;font-size:10px;line-height:1.6}
 @media(max-width:760px){.audit-what-checked{padding:16px}.audit-check-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:440px){.audit-check-grid{grid-template-columns:1fr}}
+
+
+/* Final Website Lab preview polish: do not crop full-height device viewports. */
+.audit-preview-stage{max-height:none;overflow:hidden;min-height:280px;padding:16px 12px 20px}
+.audit-preview-stage:fullscreen{overflow:hidden}
+.audit-preview-stage:fullscreen .audit-device-frame{max-width:none}
+.audit-preview-url-row{display:grid;gap:6px;margin-bottom:5px}
+.audit-preview-url-row>label{font-size:10px;font-weight:750;color:#c7cee2}
+.audit-preview-url-row>div{display:flex;align-items:stretch;gap:7px}
+.audit-preview-url-row .audit-input{min-width:0;flex:1;height:38px}
+.audit-preview-url-row .audit-button{min-height:38px;padding:8px 12px;white-space:nowrap;font-size:10px}
+.audit-history-actions{display:flex;align-items:center;gap:6px}
+.audit-history-toggle{min-height:34px;padding:7px 10px;font-size:10px;white-space:nowrap}
+.audit-history{max-height:520px;overflow:auto;overscroll-behavior:contain}
+.audit-live-preview-frame{color-scheme:light dark}
+.audit-preview-note b{color:#cbd6f4}
+@media(max-width:680px){
+ .audit-preview-stage{max-height:none;min-height:280px;overflow:hidden;padding:12px 8px 18px}
+ .audit-preview-url-row>div{flex-direction:column}
+ .audit-preview-url-row .audit-button{width:100%}
+ .audit-history-actions{flex-wrap:wrap;justify-content:flex-end}
+ .audit-history{max-height:420px}
+}

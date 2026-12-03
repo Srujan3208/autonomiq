@@ -64,7 +64,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase.from("website_audit_jobs")
     .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,events,created_at,updated_at,finished_at")
     .eq("workspace_id", workspaceId).eq("user_id", user.id)
-    .order("created_at", { ascending: false }).limit(25);
+    .order("created_at", { ascending: false }).limit(100);
   if (error) return jsonError("Could not load website audit history.", 500);
   return Response.json({ jobs: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
 }

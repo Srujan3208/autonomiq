@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
+import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
@@ -123,6 +123,8 @@ export default function WebsiteAuditsPage() {
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [previewInput, setPreviewInput] = useState("");
+  const [showAllAudits, setShowAllAudits] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState("iphone-16-pro");
   const [previewScale, setPreviewScale] = useState(1);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
@@ -151,6 +153,14 @@ export default function WebsiteAuditsPage() {
     }
   }, [previewUrl]);
   const active = jobs.find(job => job.id === activeId) || null;
+  const visibleAudits = showAllAudits ? jobs : jobs.slice(0, 5);
+  const normalizedPreviewInput = useMemo(() => {
+    try {
+      const parsed = new URL(previewInput.trim());
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return "";
+      return parsed.toString();
+    } catch { return ""; }
+  }, [previewInput]);
   useEffect(() => {
     const stage = previewStageRef.current;
     if (!stage) return;
@@ -161,7 +171,7 @@ export default function WebsiteAuditsPage() {
     const updateScale = () => {
       const availableWidth = Math.max(220, stage.clientWidth - 28);
       const frame = frameMetrics(device);
-      const availableHeight = previewFullscreen ? Math.max(320, window.innerHeight - 40) : 650;
+      const availableHeight = previewFullscreen ? Math.max(320, window.innerHeight - 40) : 760;
       setPreviewScale(Math.min(1, availableWidth / frame.width, availableHeight / frame.height));
     };
     updateScale();
@@ -201,7 +211,7 @@ export default function WebsiteAuditsPage() {
       if (alive) {
         const items = Array.isArray(data.jobs) ? data.jobs : [];
         setJobs(items);
-        if (items[0]) { setActiveId(items[0].id); setPreviewUrl(items[0].target_url); }
+        if (items[0]) { setActiveId(items[0].id); setPreviewUrl(items[0].target_url); setPreviewInput(items[0].target_url); }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
       .finally(() => { if (alive) setLoading(false); });
@@ -295,6 +305,7 @@ export default function WebsiteAuditsPage() {
       if (activeId === job.id) {
         setActiveId(remaining[0]?.id ?? null);
         setPreviewUrl(remaining[0]?.target_url ?? "");
+        setPreviewInput(remaining[0]?.target_url ?? "");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete this audit.");
@@ -341,6 +352,7 @@ export default function WebsiteAuditsPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.job?.id) throw new Error(data.error || "Could not start the website audit.");
       setPreviewUrl(targetUrl.trim());
+      setPreviewInput(targetUrl.trim());
       setJobs(old => [data.job, ...old]);
       setActiveId(data.job.id);
       setTargetUrl("");
@@ -599,12 +611,12 @@ export default function WebsiteAuditsPage() {
           </section>
 
           <aside className="audit-card">
-            <div className="audit-progress-row"><h2><Clock3 size={16} style={{verticalAlign:"-3px",marginRight:7}}/>Recent audits</h2><button className="audit-button secondary" onClick={() => refresh().catch(err => setError(err.message))} title="Refresh history"><RefreshCw size={14}/></button></div>
+            <div className="audit-progress-row"><h2><Clock3 size={16} style={{verticalAlign:"-3px",marginRight:7}}/>Recent audits</h2><div className="audit-history-actions"><button className="audit-button secondary" onClick={() => refresh().catch(err => setError(err.message))} title="Refresh history"><RefreshCw size={14}/></button>{jobs.length > 5 && <button type="button" className="audit-button secondary audit-history-toggle" onClick={() => setShowAllAudits(value => !value)}>{showAllAudits ? <><ChevronUp size={13}/> Latest 5</> : <><ChevronDown size={13}/> View all ({jobs.length})</>}</button>}</div></div>
             <div className="audit-history">
               {loading ? <div className="audit-empty"><Loader2 size={17}/> Loading audit history…</div> :
-                jobs.length ? jobs.map(job => (
+                jobs.length ? visibleAudits.map(job => (
                   <div key={job.id} className="audit-history-row">
-                    <button className={"audit-history-item " + (job.id === activeId ? "active" : "")} onClick={() => { setActiveId(job.id); setPreviewUrl(job.target_url); }}>
+                    <button className={"audit-history-item " + (job.id === activeId ? "active" : "")} onClick={() => { setActiveId(job.id); setPreviewUrl(job.target_url); setPreviewInput(job.target_url); }}>
                       <strong>{shortUrl(job.target_url)}</strong>
                       <small>{formatDate(job.created_at)} · <span className="audit-status"><i className={"audit-dot " + job.status}/>{job.status}</span>{job.result ? " · Score " + job.result.score : ""}</small>
                     </button>
@@ -626,6 +638,11 @@ export default function WebsiteAuditsPage() {
               <p>This embedded preview is for manual inspection. The separate AI-controlled Chromium session, live clicks and browser screenshots appear in the Live website audit panel below. Switch across {devicePresets.length} profiles from Apple, Samsung, Google, OnePlus, Xiaomi, Vivo, OPPO, Motorola, realme, Nothing, HONOR, Huawei, ASUS, Redmi, POCO, Sony, Nokia, Lenovo and Microsoft.</p>
             </div>
             <div className="audit-preview-controls">
+              <form className="audit-preview-url-row" onSubmit={event => { event.preventDefault(); if (!normalizedPreviewInput) return; setPreviewUrl(normalizedPreviewInput); setPreviewInput(normalizedPreviewInput); setPreviewFrameError(false); setPreviewReloadKey(value => value + 1); }}>
+                <label htmlFor="audit-preview-url">Website URL</label>
+                <div><input id="audit-preview-url" className="audit-input" type="url" inputMode="url" autoComplete="url" placeholder="https://yourwebsite.com" value={previewInput} onChange={event => setPreviewInput(event.target.value)} />
+                <button type="submit" className="audit-button" disabled={!normalizedPreviewInput}><Globe2 size={13}/> Load website</button></div>
+              </form>
               <label htmlFor="audit-device">Device profile</label>
               <select id="audit-device" className="audit-select" value={selectedDevice} onChange={event => setSelectedDevice(event.target.value)}>
                 <option value="custom">Custom · Enter your own screen size</option>
@@ -651,7 +668,7 @@ export default function WebsiteAuditsPage() {
           </div>
           {previewUrl ? (
             <>
-              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(previewDevice).height * previewScale) + 44}}>
+              <div className="audit-preview-stage" ref={previewStageRef} style={{height: Math.ceil(frameMetrics(previewDevice).height * previewScale) + 32}}>
                 <button type="button" className="audit-preview-fullscreen-toggle" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else if (previewStageRef.current?.requestFullscreen) void previewStageRef.current.requestFullscreen(); }} aria-label={previewFullscreen ? "Exit full screen preview" : "Enter full screen preview"} title={previewFullscreen ? "Exit full screen" : "Full screen"}>
                   {previewFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
                 </button>
@@ -662,7 +679,7 @@ export default function WebsiteAuditsPage() {
                     <iframe key={String(previewReloadKey) + ":" + safePreviewUrl} src={safePreviewUrl || "about:blank"}
                       title={"Live manual website preview — " + previewDevice.label}
                       className="audit-live-preview-frame"
-                      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation allow-storage-access-by-user-activation"
                       referrerPolicy="strict-origin-when-cross-origin"
                       allow="fullscreen"
                       onLoad={() => setPreviewFrameError(false)} onError={() => setPreviewFrameError(true)}/>
@@ -675,7 +692,7 @@ export default function WebsiteAuditsPage() {
                 <span>Live preview: {previewDevice.maker} {previewDevice.label} · {previewDevice.width} × {previewDevice.height}</span>
                 <a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in new tab</a>
               </div>
-              <p className="audit-preview-note">This is a live, interactive browser frame—not a screenshot. The selected width and height are the actual CSS viewport sent to the website. The embedded frame is isolated from website cookies and credentials. For authenticated testing, use Open in new tab and sign in directly in the target website. Never paste client passwords into chat or audit notes.</p>
+              <p className="audit-preview-note">This is a live, interactive website—not a screenshot. The selected width and height are the actual CSS viewport. Cross-origin previews now support normal site origin behavior, forms, popups and user-initiated login redirects. Browser privacy settings may still block third-party cookies; sign in through <b>Open in new tab</b> when a session does not persist. If a site refuses embedding through its own X-Frame-Options or CSP policy, AUTONOMIQ cannot override that security rule. For best authentication compatibility, same-origin previews retain their normal storage/session context; cross-origin targets may still be subject to third-party-cookie restrictions. Never paste client passwords into AI prompts or audit notes.</p>
             </>
           ) : (
             <div className="audit-preview-empty">
