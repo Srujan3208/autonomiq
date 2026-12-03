@@ -423,10 +423,10 @@ def _exercise_controls(
             "role": metadata[index].get("role"),
             "type": metadata[index].get("type"),
             "label": metadata[index].get("label"),
-            "href": metadata[index].get("href", "")[:180],
+            "href": urlparse(metadata[index].get("href", "")).path[:180],
         } for index in safe_indexes]
         try:
-            plan = ai_planner({"pageUrl": page_url, "viewport": viewport_label, "controls": candidates}) or {}
+            plan = ai_planner({"pageUrl": urlparse(page_url)._replace(query="", fragment="").geturl(), "viewport": viewport_label, "controls": candidates}) or {}
             requested_order = plan.get("orderedIndices") if isinstance(plan, dict) else []
             if isinstance(requested_order, list):
                 safe_set = set(safe_indexes)
