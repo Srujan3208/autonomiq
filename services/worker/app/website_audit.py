@@ -352,12 +352,15 @@ def _live_screenshot(page) -> bytes | None:
         return None
 
 
-def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: str = "Default") -> dict:
+def _exercise_controls(
+    page, page_url: str, on_progress=None, viewport_label: str = "Default",
+    ai_planner=None, screenshots: dict[str, bytes] | None = None, page_number: int = 1
+) -> dict:
     details: list[dict] = []
     navigation_urls: list[str] = []
-    controls = page.locator("button,input[type='button'],input[type='checkbox'],input[type='radio'],[role='button'],[role='tab'],[role='menuitem'],summary")
+    controls = page.locator("a[href],button,input[type='button'],input[type='checkbox'],input[type='radio'],select,[role='button'],[role='link'],[role='tab'],[role='menuitem'],summary,[onclick],[tabindex]:not([tabindex='-1'])")
     try:
-        count = controls.count()
+        count = min(controls.count(), 160)
     except Exception:
         count = 0
     forms_checked = 0
@@ -372,37 +375,113 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
         form_fields = sum(int(x.get("fields") or 0) for x in form_stats)
     except Exception:
         form_stats = []
+
+    metadata: dict[int, dict] = {}
+    safe_indexes: list[int] = []
     for index in range(count):
-        locator = controls.nth(index)
         try:
-            meta = locator.evaluate("""el => ({
-              tag: el.tagName.toLowerCase(),
-              role: el.getAttribute('role') || '',
-              type: el.type || el.getAttribute('type') || '',
-              label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
-              ariaExpanded: el.getAttribute('aria-expanded'),
-              ariaHaspopup: el.getAttribute('aria-haspopup'),
-              ariaPressed: el.getAttribute('aria-pressed'),
-              disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
-              visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
-            })""")
-            safe, reason = _control_safety(meta)
-            label = meta.get("label") or f"{meta.get('tag','control')} #{index + 1}"
-            if not safe:
-                status = "needs_confirmation" if "confirmation required" in reason else "skipped"
-                details.append({"label": label, "status": status, "reason": reason})
-                if on_progress:
-                    message = "Needs your confirmation" if status == "needs_confirmation" else "Skipped protected control"
-                    on_progress(72, "testing_functionality", f"{message} '{label}': {reason}")
-                continue
-            before_url = page.url
-            started = time.perf_counter()
-            locator.click(timeout=2500)
-            clicked_at = time.perf_counter()
+            meta = controls.nth(index).evaluate("""el => {
+              const href = el.href || el.getAttribute('href') || '';
+              let sameOrigin = false;
+              try { sameOrigin = !!href && new URL(href, location.href).origin === location.origin; } catch (_) {}
+              return {
+                tag: el.tagName.toLowerCase(),
+                role: el.getAttribute('role') || '',
+                type: el.type || el.getAttribute('type') || '',
+                label: (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,120),
+                ariaExpanded: el.getAttribute('aria-expanded'),
+                ariaHaspopup: el.getAttribute('aria-haspopup'),
+                ariaPressed: el.getAttribute('aria-pressed'),
+                href: href.slice(0,500),
+                sameOrigin,
+                target: el.getAttribute('target') || '',
+                download: el.hasAttribute('download'),
+                insideForm: !!el.closest('form'),
+                disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+              };
+            }""")
+            metadata[index] = meta
+            safe, _reason = _control_safety(meta)
+            if safe:
+                safe_indexes.append(index)
+        except Exception:
+            metadata[index] = {"tag": "control", "label": f"Control #{index + 1}", "visible": False}
+
+    ai_rationale = ""
+    if ai_planner and safe_indexes:
+        if on_progress:
+            on_progress(71, "testing_functionality",
+                        f"AUTONOMIQ AI QA Agent is analyzing {len(safe_indexes)} pre-screened safe controls on this page.")
+        candidates = [{
+            "index": index,
+            "tag": metadata[index].get("tag"),
+            "role": metadata[index].get("role"),
+            "type": metadata[index].get("type"),
+            "label": metadata[index].get("label"),
+            "href": metadata[index].get("href", "")[:180],
+        } for index in safe_indexes]
+        try:
+            plan = ai_planner({"pageUrl": page_url, "viewport": viewport_label, "controls": candidates}) or {}
+            requested_order = plan.get("orderedIndices") if isinstance(plan, dict) else []
+            if isinstance(requested_order, list):
+                safe_set = set(safe_indexes)
+                ai_order = [value for value in requested_order if isinstance(value, int) and value in safe_set]
+                safe_indexes = ai_order + [value for value in safe_indexes if value not in ai_order]
+            ai_rationale = str(plan.get("rationale") or "")[:180] if isinstance(plan, dict) else ""
+            if on_progress:
+                on_progress(72, "testing_functionality",
+                            f"AI QA Agent prepared a safe interaction plan for {len(safe_indexes)} controls.")
+        except Exception:
+            if on_progress:
+                on_progress(72, "testing_functionality",
+                            "AI planning was unavailable; deterministic safety rules are controlling the browser.")
+
+    safe_order = list(safe_indexes)
+    safe_set = set(safe_order)
+    ordered_indexes = safe_order + [index for index in range(count) if index not in safe_set]
+    for index in ordered_indexes:
+        locator = controls.nth(index)
+        meta = metadata.get(index, {})
+        label = meta.get("label") or f"{meta.get('tag', 'control')} #{index + 1}"
+        safe, reason = _control_safety(meta)
+        if not safe:
+            status = "needs_confirmation" if ("confirmation" in reason or "manual" in reason) else "skipped"
+            details.append({"label": label, "status": status, "reason": reason})
+            if on_progress:
+                message = "Needs your confirmation" if status == "needs_confirmation" else "Skipped protected control"
+                on_progress(72, "testing_functionality", f"{message} '{label}': {reason}")
+            continue
+
+        before_url = page.url
+        started = time.perf_counter()
+        try:
             try:
-                page.wait_for_load_state("networkidle", timeout=1200)
+                locator.evaluate("""el => {
+                  el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+                  el.dataset.autonomiqQaHighlight = 'true';
+                  el.style.setProperty('outline','3px solid #35fee4','important');
+                  el.style.setProperty('outline-offset','4px','important');
+                  el.style.setProperty('box-shadow','0 0 0 5px rgba(53,254,228,.18)','important');
+                }""")
             except Exception:
-                page.wait_for_timeout(250)
+                pass
+            if on_progress:
+                on_progress(72, "testing_functionality",
+                            f"AI QA Agent targeting '{label}' · {viewport_label}",
+                            _live_screenshot(page), page.url)
+            locator.click(timeout=3500)
+            clicked_at = time.perf_counter()
+            if meta.get("tag") == "a":
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=3500)
+                except Exception:
+                    page.wait_for_timeout(250)
+            else:
+                try:
+                    page.wait_for_load_state("networkidle", timeout=900)
+                except Exception:
+                    page.wait_for_timeout(250)
             settled_at = time.perf_counter()
             after = page.evaluate("""() => ({
               url: location.href,
@@ -417,6 +496,12 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
             details.append({"label": label, "status": "passed", "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration,
                             "reason": "Clicked; URL changed" if after_url != before_url else "Click completed and settled"})
+            if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 12:
+                try:
+                    screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
+                    screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
+                except Exception:
+                    pass
             if on_progress:
                 on_progress(74, "testing_functionality",
                             f"Clicked '{label}' · click {click_ms} ms · render settle {settle_ms} ms · total {duration} ms",
@@ -427,18 +512,43 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
                 parsed = urlparse(candidate)
                 if (parsed.scheme, parsed.hostname, parsed.port) == (original.scheme, original.hostname, original.port):
                     navigation_urls.append(candidate)
-            page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
-            page.wait_for_timeout(120)
-        except Exception as exc:
-            details.append({"label": f"Control #{index + 1}", "status": "failed",
-                            "reason": str(exc)[:180]})
-            if on_progress:
-                on_progress(74, "testing_functionality", f"Control '{label if 'label' in locals() else index + 1}' failed: {str(exc)[:180]}", _live_screenshot(page), page.url)
             try:
-                if not page.is_closed():
+                locator.evaluate("""el => {
+                  if (el.dataset.autonomiqQaHighlight === 'true') {
+                    el.style.removeProperty('outline');
+                    el.style.removeProperty('outline-offset');
+                    el.style.removeProperty('box-shadow');
+                    delete el.dataset.autonomiqQaHighlight;
+                  }
+                }""")
+            except Exception:
+                pass
+            if page.url != page_url:
+                page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                page.wait_for_timeout(120)
+        except Exception as exc:
+            details.append({"label": label, "status": "failed", "reason": str(exc)[:180]})
+            if on_progress:
+                on_progress(74, "testing_functionality",
+                            f"Control '{label}' failed: {str(exc)[:180]}",
+                            _live_screenshot(page), page.url)
+            try:
+                locator.evaluate("""el => {
+                  if (el.dataset.autonomiqQaHighlight === 'true') {
+                    el.style.removeProperty('outline');
+                    el.style.removeProperty('outline-offset');
+                    el.style.removeProperty('box-shadow');
+                    delete el.dataset.autonomiqQaHighlight;
+                  }
+                }""")
+            except Exception:
+                pass
+            try:
+                if not page.is_closed() and page.url != page_url:
                     page.goto(page_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
             except Exception:
                 pass
+
     for item in details:
         item["viewport"] = viewport_label
     return {
@@ -452,8 +562,8 @@ def _exercise_controls(page, page_url: str, on_progress=None, viewport_label: st
         "formValidation": form_stats,
         "details": details,
         "navigationUrls": navigation_urls,
+        "aiRationale": ai_rationale,
     }
-
 
 
 def _security_headers(headers: dict, url: str, findings: list[dict]) -> None:
