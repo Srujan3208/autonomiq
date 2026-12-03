@@ -75,6 +75,14 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     monkeypatch.setattr(website_audit, "validate_target_url", lambda value: value)
     monkeypatch.setattr(website_audit, "_safe_request_url", lambda _value: True)
 
+    live_events = []
+
+    def on_progress(value, stage, detail=None, screenshot=None, page_url=None):
+        live_events.append({
+            "value": value, "stage": stage, "detail": detail,
+            "screenshot": screenshot, "page_url": page_url
+        })
+
     report, pdf, screenshots = website_audit.run_website_audit(
         target,
         {
@@ -86,6 +94,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
                 {"device": "Test desktop", "maker": "Generic", "group": "Laptops & desktops", "width": 1440, "height": 900},
             ],
         },
+        on_progress=on_progress,
     )
 
     assert report["pagesTested"] == 3
@@ -98,4 +107,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert all(page["metrics"].get("ttfbMs") is not None for page in report["pages"])
     assert pdf.startswith(b"%PDF")
     assert {"mobile-home.png", "tablet-home.png", "desktop-home.png"}.issubset(screenshots)
+    assert any(event.get("screenshot") for event in live_events), "The UI must receive live Chromium screenshots."
+    assert any("Clicked" in (event.get("detail") or "") for event in live_events), "Live activity must show actual control clicks."
+    assert any(event.get("page_url") for event in live_events if event.get("screenshot")), "Live screenshots must identify the current page."
     assert state["posts"] == 0, "The browser audit must never submit forms."
