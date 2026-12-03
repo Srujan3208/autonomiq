@@ -49,7 +49,7 @@ Deno.serve(async (req: Request) => {
     .eq("provider", "whatsapp").eq("status", "connected")
     .order("connected_at", { ascending: false }).limit(1).maybeSingle();
   if (waError) return json({ error: "WhatsApp connection lookup failed" }, 500);
-  if (!wa?.external_account_id) return json({ error: "Connect and verify WhatsApp Cloud API first" }, 409);
+  if (!wa?.external_account_id) return json({ error: "Connect and verify WhatsApp Cloud API using this same account first. The webhook workflow runs with the connection owner’s private credentials." }, 409);
 
   if (workflowIds.length) {
     const { data: workflows, error: workflowError } = await admin.from("workflows")
