@@ -16,7 +16,8 @@ const browserCode = `export default async ({page,context}) => {
  if(password){
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
-   return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000)};
+   const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+   return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
   const user=await page.$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
