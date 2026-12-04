@@ -149,7 +149,14 @@ Deno.serve(async(req)=>{
    if(result.requiresAuthentication){
     if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
     addEvent("Website sign-in required",String(result.authMessage||"Enter website credentials to continue."),"waiting");
-    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,updated_at:stamp()}).eq("id",row.id);
+    let liveScreenshotPath=row.live_screenshot_path||null;
+    if(typeof result.screenshotBase64==="string"&&result.screenshotBase64.length<8_000_000){
+     const imageBytes=Uint8Array.from(atob(result.screenshotBase64),c=>c.charCodeAt(0));
+     const imagePath=row.workspace_id+"/audits/"+row.user_id+"/"+row.id+"/live/sign-in.jpg";
+     const {error:imageError}=await admin.storage.from("autonomiq-artifacts").upload(imagePath,imageBytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
+     if(!imageError)liveScreenshotPath=imagePath;
+    }
+    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:"Sign-in page detected; no credentials were entered.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
     processed.push({id:row.id,status:"awaiting_credentials"});continue;
    }
    const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
