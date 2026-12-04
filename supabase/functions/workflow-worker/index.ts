@@ -438,6 +438,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const to=String(payload.to??"").trim(),subject=String(payload.subject??"Message from AUTONOMIQ").trim(),body=String(payload.body??payload.summary??incoming?.result?.summary??"").trim();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw new Error("Gmail send requires a valid recipient email address");
   if(!body||body.length>100000)throw new Error("Gmail send requires an email body of 1–100,000 characters");
+  if(/\[(?:details?|insert|replace|complete|todo)[^\]]*\]|\{\{[^}]+\}\}|\b(?:TODO|TBD|inserted by previous step|will be inserted|will be filled)\b/i.test(body))throw new Error("Email contains unresolved placeholders. Complete the previous research/data step before approval; no email was sent.");
   const base64Bytes=(bytes:Uint8Array)=>{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
   const base64Text=(value:string)=>base64Bytes(new TextEncoder().encode(value));
   const crlf=String.fromCharCode(13,10),encodedSubject="=?UTF-8?B?"+base64Text(subject)+"?=";
