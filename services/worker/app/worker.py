@@ -4,6 +4,7 @@ import os
 import signal
 import time
 import uuid
+from threading import Event, Thread
 from datetime import datetime, timezone
 from typing import Any
 
@@ -186,55 +187,81 @@ def main() -> None:
     else:
         log.warning("RENDER_REDIS_URL is not configured; document queue is disabled, Supabase website-audit queue remains enabled")
     log.info("ready Supabase website-audit queue")
-    while not STOP:
+
+    # The hosted browser worker owns this heartbeat. Customer GitHub accounts and
+    # GitHub Actions are not part of the production execution path.
+    heartbeat_stop = Event()
+
+    def write_runner_heartbeat() -> None:
         try:
+            supabase.table("website_audit_runner_status").upsert({
+                "id": "primary",
+                "last_seen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "runner_version": "website-audit-playwright-render-v5",
+            }, on_conflict="id").execute()
+        except Exception:
+            log.exception("Could not update hosted browser worker heartbeat.")
+
+    def heartbeat_loop() -> None:
+        while not heartbeat_stop.wait(60):
+            write_runner_heartbeat()
+
+    write_runner_heartbeat()
+    heartbeat_thread = Thread(target=heartbeat_loop, name="website-audit-heartbeat", daemon=True)
+    heartbeat_thread.start()
+    try:
+        while not STOP:
             try:
-                audit_job = claim_website_audit(supabase)
-            except Exception:
-                log.exception("could not claim website audit job")
-                audit_job = None
-            if audit_job:
                 try:
-                    result = process_website_audit(supabase, audit_job)
-                    log.info("completed website audit job_id=%s result=%s", audit_job.get("id"), result)
+                    audit_job = claim_website_audit(supabase)
                 except Exception:
-                    log.exception("website audit job failed or was rescheduled")
-                continue
-            if broker is None:
-                time.sleep(2)
-                continue
-            message = broker.blpop(QUEUE, timeout=5)
-            if not message:
-                continue
-            _, raw = message
-            job: dict[str, Any] = {}
-            try:
-                if len(raw) > 128 * 1024:
-                    raise ValueError("Job payload exceeds maximum size")
-                job = json.loads(raw.decode("utf-8"))
-                if not isinstance(job, dict):
-                    raise ValueError("Queue message must be a JSON object")
-                kind = job.get("kind")
-                if kind == "document.generate":
-                    result = process(supabase, job)
-                    run_id = str(job.get("run_id", ""))
-                    if run_id:
-                        broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status":"succeeded","result":result}))
-                    log.info("completed document job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
-                else:
-                    raise ValueError("Unsupported queue job type")
-            except Exception as exc:
-                log.exception("worker job failed")
-                if job.get("kind") == "document.generate":
-                    job_id, workspace_id = str(job.get("job_id", "")), str(job.get("workspace_id", ""))
-                    if job_id and workspace_id:
-                        try:
-                            supabase.table("workflow_jobs").update({"status":"failed","error":{"code":"DOCUMENT_WORKER_FAILED","message":str(exc)[:500]},"finished_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"updated_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}).eq("id",job_id).eq("workspace_id",workspace_id).execute()
-                        except Exception:
-                            log.exception("could not persist document failure state")
-        except redis.RedisError:
-            log.exception("queue unavailable")
-            time.sleep(3)
+                    log.exception("could not claim website audit job")
+                    audit_job = None
+                if audit_job:
+                    try:
+                        result = process_website_audit(supabase, audit_job)
+                        log.info("completed website audit job_id=%s result=%s", audit_job.get("id"), result)
+                    except Exception:
+                        log.exception("website audit job failed or was rescheduled")
+                    continue
+                if broker is None:
+                    time.sleep(2)
+                    continue
+                message = broker.blpop(QUEUE, timeout=5)
+                if not message:
+                    continue
+                _, raw = message
+                job: dict[str, Any] = {}
+                try:
+                    if len(raw) > 128 * 1024:
+                        raise ValueError("Job payload exceeds maximum size")
+                    job = json.loads(raw.decode("utf-8"))
+                    if not isinstance(job, dict):
+                        raise ValueError("Queue message must be a JSON object")
+                    kind = job.get("kind")
+                    if kind == "document.generate":
+                        result = process(supabase, job)
+                        run_id = str(job.get("run_id", ""))
+                        if run_id:
+                            broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status":"succeeded","result":result}))
+                        log.info("completed document job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
+                    else:
+                        raise ValueError("Unsupported queue job type")
+                except Exception as exc:
+                    log.exception("worker job failed")
+                    if job.get("kind") == "document.generate":
+                        job_id, workspace_id = str(job.get("job_id", "")), str(job.get("workspace_id", ""))
+                        if job_id and workspace_id:
+                            try:
+                                supabase.table("workflow_jobs").update({"status":"failed","error":{"code":"DOCUMENT_WORKER_FAILED","message":str(exc)[:500]},"finished_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"updated_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}).eq("id",job_id).eq("workspace_id",workspace_id).execute()
+                            except Exception:
+                                log.exception("could not persist document failure state")
+            except redis.RedisError:
+                log.exception("queue unavailable")
+                time.sleep(3)
+    finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=3)
     if broker is not None:
         broker.close()
     log.info("stopped")
