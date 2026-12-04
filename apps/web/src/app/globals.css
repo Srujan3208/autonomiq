@@ -1729,3 +1729,7 @@ body{
  .integration-modal{max-height:76dvh;padding:13px}
  .integration-modal-actions{bottom:-13px}
 }
+
+/* Brand marks for the BYO model-provider catalogue. */
+.model-provider-title{display:flex;align-items:center;gap:9px;min-width:0}
+.model-provider-mark{width:30px;height:30px;flex:0 0 30px;border-radius:9px;display:grid;place-items:center;font-size:11px;font-weight:850;letter-spacing:-.04em;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
