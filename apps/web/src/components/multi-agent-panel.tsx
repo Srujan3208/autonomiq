@@ -1,0 +1,21 @@
+"use client";
+import {useCallback,useEffect,useState} from "react";
+import {Users,BrainCircuit,Play,RefreshCw,Loader2,AlertCircle} from "lucide-react";
+type Agent={id:string;name:string;description?:string|null;model_provider?:string|null;model_name?:string|null};
+type Output={role:string;title:string;agentName:string;provider?:string;model?:string;content:string};
+export default function MultiAgentPanel(){
+ const [agents,setAgents]=useState<Agent[]>([]),[selected,setSelected]=useState<string[]>([]);
+ const [task,setTask]=useState(""),[outputs,setOutputs]=useState<Output[]>([]),[loading,setLoading]=useState(true),[running,setRunning]=useState(false),[error,setError]=useState(""),[conversationId,setConversationId]=useState("");
+ const load=useCallback(async()=>{setLoading(true);try{const r=await fetch("/api/agents/collaborate",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load agents");setAgents(d.agents||[]);}catch(e){setError(e instanceof Error?e.message:"Could not load agents");}finally{setLoading(false);}},[]);
+ useEffect(()=>{void load();},[load]);
+ async function run(){if(!task.trim())return;setRunning(true);setError("");setOutputs([]);setConversationId("");try{const r=await fetch("/api/agents/collaborate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task,agentIds:selected})});const d=await r.json();if(!r.ok){setOutputs(d.partialOutputs||[]);throw new Error(d.error||"Collaboration failed");}setOutputs(d.outputs||[]);setConversationId(d.conversationId||"");}catch(e){setError(e instanceof Error?e.message:"Collaboration failed");}finally{setRunning(false);}}
+ const roles=["Researcher","Planner","Executor","Verifier"];
+ return <div className="multi-agent-panel">
+  <div className="section-heading"><div><span className="integrations-kicker">SPECIALIST AGENT TEAM</span><h2>Multi-agent Collaboration</h2><p>Four specialist stages collaborate on one task: research, plan, draft execution, and independent verification.</p></div><button className="button-quiet" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> Refresh agents</button></div>
+  <div className="integration-security-note"><BrainCircuit size={18}/><div><b>Human-controlled orchestration</b><p>The executor produces a draft only. This collaboration does not send emails, publish posts, purchase items or run external side effects. Results are saved to AI chat history.</p></div></div>
+  {error&&<p role="alert" className="integrations-alert error"><AlertCircle size={16}/>{error}</p>}
+  <section className="multi-agent-input"><label>What should the team work on?<textarea rows={5} maxLength={8000} value={task} onChange={e=>setTask(e.target.value)} placeholder="Describe the task, expected result and any constraints…"/></label><div className="multi-agent-team"><div><b>Optional workspace agents</b><small>Select up to four active agents. Otherwise built-in specialist prompts are used.</small></div><div className="multi-agent-agent-list">{agents.map(a=><label key={a.id}><input type="checkbox" checked={selected.includes(a.id)} disabled={!selected.includes(a.id)&&selected.length>=4} onChange={e=>setSelected(v=>e.target.checked?[...v,a.id]:v.filter(x=>x!==a.id))}/><span>{a.name}</span><small>{a.model_provider||"Auto model"}</small></label>)}</div></div><div className="multi-agent-footer"><span>{roles.join(" → ")}</span><button className="button-primary" disabled={running||!task.trim()} onClick={()=>void run()}>{running?<Loader2 size={15} className="spin"/>:<Play size={15}/>} Start collaboration</button></div></section>
+  {running&&<div className="integrations-empty"><Loader2 size={18} className="spin"/> Agents are working through the task in sequence…</div>}
+  {outputs.length>0&&<section className="multi-agent-results"><div className="multi-agent-result-head"><div><span className="integrations-kicker">COLLABORATION OUTPUT</span><h3>{outputs.length}/4 stages completed</h3></div>{conversationId&&<a href={"/ai-builder?conversationId="+encodeURIComponent(conversationId)}>Open saved conversation</a>}</div>{outputs.map(o=><article className="multi-agent-output" key={o.role}><div><span>{o.title}</span><small>{o.agentName} · {o.provider||"Auto"} / {o.model||"routed model"}</small></div><pre>{o.content}</pre></article>)}</section>}
+ </div>;
+}
