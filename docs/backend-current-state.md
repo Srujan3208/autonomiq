@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-02  
 **Target:** Supabase Project2 `bfcqbiewvpngscjybosp` (Mumbai, `ap-south-1`)  
-**Repository branch inspected:** `feature/autonomiq-render-worker-foundation`
+**Repository branch inspected:** `feature/autonomiq-universal-agent`
 
 This document separates deployed code from the larger n8n-like product target. A connector is not considered done merely because a node appears in the UI or a database row exists.
 
@@ -136,3 +136,15 @@ A UI node, seeded catalog row, or successful mock test alone does not meet this 
 - Real external-provider delivery tests, Meta WhatsApp Business configuration, Telegram/Discord/Twilio credentials, Microsoft OAuth configuration, social/CRM/e-commerce/finance connectors, and secure arbitrary-HTTP egress remain external setup or implementation blockers. They are not marked complete.
 
 This follow-up does not change the completion definition in Section 11: only authenticated end-to-end provider tests can promote an integration to fully verified.
+
+
+## 14. Website Lab and browser runner update (2026-12-04)
+
+- The production browser runner path is moving to GitHub Actions; no Render deployment manifest remains on the active application branch.
+- Supabase Project2 now supports the `awaiting_credentials` audit state, a workspace/user-bound Vault credential handoff, expiry cleanup, and a runner claim RPC that only accepts `github-actions`.
+- The Website Lab UI pauses when Chromium detects a password form and presents an in-app login form. The credential API checks audit ownership; SQL checks the target host; the secret is encrypted by Supabase Vault and never stored in job options. The worker reads it only for that job, masks form inputs in screenshots, clears it from memory after the browser run, and deletes the Vault secret on completion, terminal failure, deletion or expiry cleanup.
+- The Playwright runner source is `services/worker/app/website_audit_runner.py`; the scheduled workflow is `.github/workflows/website-lab-browser-runner.yml` on the default branch. It checks out `feature/autonomiq-universal-agent`, uses only Project2 service credentials and updates the GitHub Actions runner heartbeat.
+- Required one-time owner setup: add repository Actions secrets `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for Project2. Until those secrets exist, the workflow cannot connect to the queue. Customers do not need GitHub access.
+- Browser execution uses stepwise screenshot refreshes and event records, not continuous video. The common same-site username/password flow is supported; CAPTCHA, MFA, third-party SSO and unusual login selectors remain limitations. No purchases, external messages, destructive actions or form submissions are automated.
+- The legacy no-argument browser claim RPC was removed so the prior worker cannot claim new jobs. An already-provisioned Render service was not accessed or stopped; remove it from the Render dashboard separately if it still exists. It is not part of the new execution path.
+- The login guard email regex was corrected in deployed `auth-login-guard` v5; the prior double-escaped pattern rejected ordinary email addresses before sign-in.
