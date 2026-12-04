@@ -1,12 +1,12 @@
 # AUTONOMIQ isolated workers
 
-AUTONOMIQ production uses **Vercel + Supabase Project2 + GitHub Actions**. Render and an external Redis queue are not part of the production Website Lab browser-audit path.
+AUTONOMIQ production uses **Vercel + Supabase Project2**. Supabase owns the durable audit queue and runner heartbeat. A connected Playwright browser process claims jobs from Supabase; GitHub Actions is an optional recovery/CI runner, not a prerequisite for the customer workflow. Render and an external Redis queue are not part of the production Website Lab path.
 
 ## Website Lab — production browser runner
 
-The production Website Lab worker is the GitHub Actions workflow at `.github/workflows/website-audit-runner.yml`.
+The production Website Lab worker is the Supabase-connected Playwright process (`website-audit-playwright-v4`) that reports the `primary` heartbeat and polls the durable `website_audit_jobs` queue. The GitHub Actions workflow at `.github/workflows/website-audit-runner.yml` is retained as an optional fallback/recovery runner.
 
-- Runs on a five-minute schedule and can also be started with GitHub Actions `workflow_dispatch`.
+- The primary worker remains connected to Supabase and polls for jobs without a user manually starting GitHub Actions. A fallback runner can be started separately if the primary worker is unavailable.
 - Uses Python 3.12 and Playwright 1.56.0 with Chromium on an isolated GitHub-hosted Linux runner.
 - Claims durable jobs from Supabase Project2 using the `claim_website_audit_job` RPC.
 - Writes job progress, click events, live browser screenshots and runner heartbeats to Supabase Project2.
@@ -14,11 +14,15 @@ The production Website Lab worker is the GitHub Actions workflow at `.github/wor
 - The dashboard reads the workspace-scoped job, signs screenshot URLs and serves the PDF only to the authenticated owner/workspace.
 - Customers do not need GitHub access. GitHub Actions is only the platform's internal browser execution infrastructure.
 
-### Required GitHub Actions secret
+### Primary worker credentials
 
-Configure `SUPABASE_SERVICE_ROLE_KEY` in the AUTONOMIQ repository's Actions secrets. It must belong to Supabase Project2 only (project `bfcqbiewvpngscjybosp`, Mumbai `ap-south-1`). Never add the Primary project key, a user OAuth token, or a provider API key.
+The primary Playwright worker needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in its own secure runtime environment. The key must belong to Supabase Project2 only (project `bfcqbiewvpngscjybosp`, Mumbai `ap-south-1`). Never add the Primary project key, a user OAuth token, or a provider API key. Do not put this secret in chat or browser storage.
 
-The workflow pins the Project2 URL in its environment. If the service-role secret is absent, the runner intentionally does not claim jobs and emits a clear workflow warning; it must never fall back to HTTP-only checks and mark a browser audit complete.
+### Optional GitHub Actions fallback secret
+
+Only needed when intentionally using the GitHub fallback: configure `SUPABASE_SERVICE_ROLE_KEY` in the AUTONOMIQ repository's Actions secrets. The normal Website Lab queue does not depend on this secret.
+
+The workflow pins the Project2 URL in its environment. If the optional fallback secret is absent, the fallback runner does not claim jobs; the primary Supabase-connected worker remains the normal execution path. It must never fall back to HTTP-only checks and mark a browser audit complete.
 
 ### Run locally
 
