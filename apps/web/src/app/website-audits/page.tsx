@@ -243,7 +243,7 @@ export default function WebsiteAuditsPage() {
       try {
         const response = await fetch("/api/website-audits?runner=1", { cache: "no-store" });
         const data = await response.json().catch(() => ({}));
-        if (alive && response.ok) setRunnerStatus(data.runnerStatus ?? null);
+        if (alive && response.ok) { setRunnerStatus(data.runnerStatus ?? null); setBrowserlessConfigured(data.browserlessConfigured === true); }
       } catch {
         if (alive) setRunnerStatus(null);
       }
