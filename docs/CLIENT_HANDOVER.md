@@ -9,10 +9,19 @@
 ## Integrations and credentials
 - OAuth connections: Google Workspace, Slack, GitHub and Microsoft 365.
 - Service credentials: WhatsApp Cloud API, Telegram Bot, Discord Webhooks and Twilio SMS.
+- Public web research: Tavily Web Research (API key stored in Supabase Vault).
+- Managed browser execution: Browserless Cloud Browser (API token stored in Supabase Vault).
 - AI model API keys: OpenRouter, Groq, Google Gemini, NVIDIA NIM, Coarena, OpenAI, xAI, DeepSeek, Mistral AI, Together AI, Fireworks AI, Cerebras, SambaNova, Cohere, DeepInfra, Qwen / DashScope and Moonshot AI.
 - Provider keys are submitted to authenticated server endpoints and stored through Supabase Vault. The browser receives provider metadata only; it must never receive the stored key.
 - Coarena's published Model API terms state that prompts, replies, reasoning and tool calls are stored and may be used in datasets it licenses. Do not route confidential or sensitive content to Coarena unless the workspace owner has reviewed and accepted those terms. Its Model API requires an account holder aged 18 or older.
 - OAuth providers still require their own developer application credentials, redirect URI registration, scopes and provider-side approval.
+
+## AI Builder — web research and browser use
+- Connect Tavily to enable sourced public-web search (`web.search`) for current research and recurring updates such as daily gold-price reports.
+- Connect Browserless to enable read-only public page inspection (`browser.open`) and the Website Lab Chromium runtime.
+- Search results include source URLs and available publication dates. Treat source prices and snippets as evidence to compare, not guaranteed exchange quotes.
+- Daily updates need a schedule time/timezone and a connected delivery channel such as Gmail. External sends still follow workflow approval requirements.
+- These actions do not make every third-party API or consumer checkout automatically executable. Each write/booking/purchase integration needs a supported adapter and explicit approval.
 
 ## AI Memory
 1. Open **AI Memory** in the workspace sidebar.
@@ -58,7 +67,9 @@ Memory is user-scoped within the workspace. Memory text is treated as untrusted 
 ## External setup still required before full client acceptance
 - Add real API keys and complete OAuth app configuration for the client's accounts.
 - Complete provider-by-provider live tests using client-approved sandbox accounts.
-- Website Lab browser runner requires the repository Actions secret `SUPABASE_SERVICE_ROLE_KEY` and a fresh successful heartbeat. Never paste the secret into chat or source code.
+- Website Lab primary browser execution is scheduled by Supabase Cron every minute and uses Browserless Cloud Chromium. Connect a Browserless token under **Integrations → Browserless Cloud Browser**; normal customer audits do not require GitHub access or a GitHub Actions run. The manual GitHub workflow is emergency fallback only.
+- Browserless Cloud receives the target website URL and, when the owner explicitly submits a secure Website Lab login handoff, the test account credentials. Use only sites/accounts the workspace is authorized to test. CAPTCHA/MFA/SSO may still require manual completion.
+- Connect a Tavily API key under **Integrations → Tavily Web Research** for public web search and daily research/price-update workflows. Do not paste either token into AI chat.
 - Instagram messaging requires Meta app permissions and a verified account. Amazon, Flipkart, Zomato and travel booking require supported partner APIs/adapters and are not represented as implemented merely because their names appear in a roadmap.
 - Run authenticated concurrency/load tests against AI workflows and background queues. Public-page load tests do not prove 100–200 concurrent authenticated AI workflows.
 - Complete security review, provider terms review, incident/recovery rehearsal and client acceptance testing before describing the platform as fully production-ready.
