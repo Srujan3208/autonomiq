@@ -19,7 +19,7 @@ export async function POST(request:Request){
  const {supabase,user,workspaceId}=await getRequestContext();if(!user||!workspaceId)return jsonError("Unauthorized",401);
  const body=await request.json().catch(()=>null);
  if(!body||typeof body.task!=="string"||!body.task.trim()||body.task.length>8000)return jsonError("Task must contain 1–8,000 characters");
- const selected=Array.isArray(body.agentIds)?[...new Set(body.agentIds.filter((x:unknown)=>typeof x==="string").slice(0,4))]:[];
+ const selected:string[]=Array.isArray(body.agentIds)?Array.from(new Set((body.agentIds as unknown[]).filter((x:unknown):x is string=>typeof x==="string").slice(0,4))):[];
  let chosen:any[]=[];
  if(selected.length){const {data,error}=await supabase.from("agents").select("id,name,model_provider,model_name,system_prompt,configuration").eq("workspace_id",workspaceId).eq("is_active",true).in("id",selected);if(error)return jsonError("Could not load selected agents",500);const byId=new Map((data??[]).map((agent:any)=>[agent.id,agent]));chosen=selected.map((id:string)=>byId.get(id)).filter(Boolean);}
  const memories=await supabase.from("agent_memories").select("memory_type,memory_key,content").eq("workspace_id",workspaceId).eq("user_id",user.id).eq("approval_status","approved").is("archived_at",null).order("updated_at",{ascending:false}).limit(20);
