@@ -52,8 +52,9 @@ function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"
   const date = cfg.run_at ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cfg.run_at)) : new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const documentNodes = nodes.filter((node) => String(node.data?.category || (node as WorkflowNodeConfig & { type?: string }).type || "").toLowerCase() === "document"); const attachments = documentNodes.map((node) => { const config = node.data?.config || {}; const format = String(config.format || "pdf").toLowerCase(); const baseName = String(config.fileName || config.title || "AUTONOMIQ report"); return { fileName: baseName.toLowerCase().endsWith("."+format) ? baseName : baseName+"."+format, mimeType: format === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }; });
   const rawBody = String(payload.body || "");
-  const body = /\{\{\s*[A-Za-z0-9_-]+\.(?:output|text)\s*\}\}/.test(rawBody)
-    ? "AUTONOMIQ will read the matching emails and generate this summary before preparing the final message for your approval."
+  const hasWorkflowOutputTemplate = /\{\{\s*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_.-]+)?\s*\}\}/.test(rawBody);
+  const body = hasWorkflowOutputTemplate
+    ? "AUTONOMIQ will insert the result from the preceding workflow step here after it completes. The email will be checked before sending."
     : rawBody;
   return { to: String(payload.to || ""), subject: String(payload.subject || "Message from AUTONOMIQ"), body, schedule, date, time, timezone, attachments };
 }
