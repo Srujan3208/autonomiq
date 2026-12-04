@@ -201,7 +201,7 @@ export default function WebsiteAuditsPage() {
   }, []);
 
   const result = active?.result;
-  const isFullBrowserAudit = result?.engine === "playwright-chromium-v2";
+  const isFullBrowserAudit = result?.engine === "playwright-chromium-v2" || result?.engine === "browserless-chromium-v1";
   const finalScreenshotUrl = active?.liveScreenshotUrl ||
     result?.screenshotUrls?.["desktop-home.png"] ||
     Object.values(result?.screenshotUrls || {})[0] || null;
