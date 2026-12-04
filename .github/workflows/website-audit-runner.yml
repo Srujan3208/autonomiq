@@ -7,6 +7,9 @@ on:
   push:
     branches:
       - main
+permissions:
+  contents: read
+
 concurrency:
   group: autonomiq-website-audit-runner
   cancel-in-progress: false
@@ -19,11 +22,14 @@ jobs:
       SUPABASE_URL: https://bfcqbiewvpngscjybosp.supabase.co
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       LOG_LEVEL: INFO
+      PYTHONUNBUFFERED: "1"
+      AUTONOMIQ_AUDIT_MAX_RUNTIME_SECONDS: "600"
     steps:
       - name: Checkout AUTONOMIQ browser worker
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: feature/autonomiq-universal-agent
+          persist-credentials: false
       - name: Check secure runner credentials
         id: credentials
         shell: bash
