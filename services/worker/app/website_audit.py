@@ -380,7 +380,7 @@ def _discover_sitemap_urls(page, target: str, origin: tuple) -> list[str]:
 def _mask_sensitive_inputs(page) -> None:
     try:
         page.add_style_tag(content="""
-          input[type="password"], input[type="email"], input[autocomplete="username"],
+          input[type="password"], input[type="email"], input[type="text"], input[autocomplete="username"],
           input[autocomplete="email"], input[name*="user" i], input[name*="email" i] {
             -webkit-text-security: disc !important;
             text-security: disc !important;
