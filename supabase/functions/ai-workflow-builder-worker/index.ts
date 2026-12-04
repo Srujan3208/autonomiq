@@ -297,6 +297,7 @@ async function process(job:any,workerId:string){
  const weeklyEmailReportIntent=/\b(?:read|check|summari[sz]e|digest|organis[sz]e|organize)\b/i.test(userPrompt)&&/\b(?:email|mail|gmail|inbox)\b/i.test(userPrompt)&&/\b(?:pdf|docx)\b/i.test(userPrompt);
 let result:any={};
  let parsed:any;
+ let raw="";
  const resumePlanId=String(job.result?.parentPlanId??((job.parent_job_id||job.clarification_response)?(job.result?.planId??""):""));
  if(resumePlanId){
   const {data:savedPlan,error:savedPlanError}=await admin.from("ai_request_plans").select("request_plan").eq("id",resumePlanId).eq("workspace_id",job.workspace_id).eq("user_id",job.created_by).maybeSingle();
@@ -320,7 +321,7 @@ let result:any={};
   result=await response.json().catch(()=>({}));
   if(!response.ok||!result?.ok)throw Object.assign(new Error(safeError(result,response.status).message),{code:safeError(result,response.status).code,details:safeError(result,response.status)});
   await heartbeat(job.id,""+workerId,"validating_workflow_graph",75);
-  let raw=String(result.content??"");
+  raw=String(result.content??"");
   try{parsed=parseWorkflowJson(raw);}catch(firstParseError){
    await heartbeat(job.id,workerId,"repairing_invalid_workflow_json",78);
    const retryMessages=[...messages,{role:"assistant",content:raw.slice(0,12000)},{role:"user",content:"Your previous response was not a complete valid JSON object. Return the entire workflow again as one valid JSON object only. No markdown fences, no prose, no comments. Required root shape: {name,description,definition:{nodes:[],edges:[]},requirements:[],questions:[]}. Each integration node must use data.config.integrationId, data.config.action and data.config.payload (never params or top-level to/body/query). Each agent node must use data.config.systemPrompt. Use the connected integration IDs and enabled node kinds from the system message. Make the graph complete and concise."}];
@@ -333,6 +334,7 @@ let result:any={};
   }
  }
  parsed=normalizeWorkflowSpec(parsed,String(job.clarification_response??""),accountEmail,userPrompt);
+ raw=JSON.stringify(parsed);
  let questions=Array.isArray(parsed.questions)?parsed.questions.filter((q:any)=>typeof q==="string"&&q.trim()).slice(0,8):[];
  let requirements=Array.isArray(parsed.requirements)?parsed.requirements.slice(0,12):[];
  const serializedWorkflow=JSON.stringify(parsed);
