@@ -126,7 +126,7 @@ Deno.serve(async(req)=>{
   const events=Array.isArray(row.events)?row.events:[];
   const addEvent=(label,detail,status="running")=>events.push({at:stamp(),label,detail,status});
   try{
-   const {data:integration,error:integrationError}=await admin.from("integrations").select("id").eq("workspace_id",row.workspace_id).eq("provider","browserless").eq("status","connected").maybeSingle();
+   const {data:integration,error:integrationError}=await admin.from("integrations").select("id").eq("workspace_id",row.workspace_id).eq("provider","browserless").eq("status","connected").order("created_at",{ascending:false}).limit(1).maybeSingle();
    if(integrationError||!integration)throw Object.assign(new Error("Connect Browserless Cloud Browser in Integrations to run Website Lab without GitHub Actions."),{code:"BROWSERLESS_NOT_CONNECTED"});
    const {data:credential,error:credentialError}=await admin.from("integration_credentials").select("vault_secret_id").eq("integration_id",integration.id).is("revoked_at",null).or("owner_user_id.eq."+row.user_id+",sharing_scope.eq.workspace").order("created_at",{ascending:false}).limit(1).maybeSingle();
    if(credentialError||!credential?.vault_secret_id)throw Object.assign(new Error("Browserless credential is missing. Reconnect Browserless in Integrations."),{code:"BROWSERLESS_CREDENTIAL_MISSING"});
