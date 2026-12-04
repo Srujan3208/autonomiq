@@ -748,6 +748,44 @@ export default function AIBuilderPage() {
         .builder-plan-actions button{border:1px solid rgba(127,149,220,.3);border-radius:9px;padding:9px 12px;background:#202e57;color:#f3f5ff;font-size:10px;font-weight:650;cursor:pointer}
         .builder-plan-actions button+button{background:linear-gradient(100deg,#3549da,#2639a8);border-color:rgba(106,128,255,.45)}
         .builder-plan-actions button:disabled{opacity:.5;cursor:not-allowed}
+
+        @media(max-width:620px){
+          .builder-root{height:auto;min-height:100dvh;overflow:visible}
+          .builder-main{height:auto;min-height:100dvh;overflow:visible}
+          .builder-content{display:flex;flex:0 0 auto;flex-direction:column;gap:0;min-height:0;overflow:visible}
+          .builder-chat{height:calc(100dvh - 58px);min-height:calc(100dvh - 58px);flex:0 0 auto;border-right:0;border-bottom:1px solid var(--b-line)}
+          .builder-workspace{width:100%;max-width:100%;min-height:420px;flex:0 0 auto;overflow:visible}
+          .builder-workspace-body{overflow:visible;padding:12px 12px 26px}
+          .builder-workspace-head{padding:0 12px;gap:8px}
+          .builder-chat-head{padding:0 13px;gap:8px}
+          .builder-chat-head h1{font-size:14px}
+          .builder-chat-head p{font-size:9px;max-width:180px}
+          .builder-model{max-width:112px;padding:0 6px;gap:4px;font-size:8px}
+          .builder-topbar{padding:0 12px}
+          .builder-top-right .builder-status{display:none}
+          .builder-thread{max-height:none;padding:18px 12px 20px}
+          .builder-message-body{max-width:calc(100% - 38px);min-width:0}
+          .builder-message-bubble{max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+          .builder-composer-wrap{padding:10px 12px calc(12px + env(safe-area-inset-bottom))}
+          .builder-composer textarea{font-size:12px;min-height:66px}
+          .builder-tabs{gap:8px}
+          .builder-canvas{min-height:220px;max-width:100%;overflow-x:hidden}
+          .builder-flow-node{min-width:0;width:100%}
+          .builder-flow-node>div{min-width:0}
+          .builder-integration{min-width:0}
+          .builder-integration small{overflow-wrap:anywhere}
+          .builder-graph-footer{flex-wrap:wrap}
+        }
+        @media(max-width:360px){
+          .builder-chat-head{padding:0 9px}
+          .builder-chat-head h1{font-size:13px}
+          .builder-chat-head p{max-width:135px}
+          .builder-thread{padding-left:9px;padding-right:9px}
+          .builder-message{gap:7px}
+          .builder-message-body{max-width:calc(100% - 34px)}
+          .builder-composer-wrap{padding-left:9px;padding-right:9px}
+          .builder-workspace-head{padding:0 9px}
+        }
       `}</style>
 
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
