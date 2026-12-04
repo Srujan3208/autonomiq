@@ -58,6 +58,7 @@ export default function Home() {
   const [activeTab,setActiveTab] = useState("Editor");
   const [showPalette,setShowPalette] = useState(false);
   const [sidebarOpen,setSidebarOpen] = useState(true);
+  useEffect(() => { if (typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches) setSidebarOpen(false); }, []);
   const [search,setSearch] = useState("");
   const [workflowName,setWorkflowName] = useState("Untitled workflow");
   const [workflowId,setWorkflowId] = useState<string|null>(null);
@@ -304,6 +305,7 @@ export default function Home() {
   const filteredRuns=runs.filter(r=>runFilter==="All"||r.status===runFilter);
 
   return <main className="app-shell">
+    {sidebarOpen&&<button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={()=>setSidebarOpen(false)}/>}
     {sidebarOpen&&<aside className="sidebar">
       <div className="brand-row"><div className="brand-symbol"><img src="/autonomiq-mark.svg" alt="AUTONOMIQ logo" width="34" height="34"/></div><div className="brand-wordmark"><b>AUTONOMIQ</b><span>WORKFLOW STUDIO</span></div><button className="sidebar-collapse" onClick={()=>setSidebarOpen(false)} aria-label="Collapse sidebar"><PanelLeftClose size={17}/></button></div>
       <div className="workspace-select workspace-select-static"><span className="workspace-avatar">W</span><span className="workspace-meta"><b>Workspace</b><small>Account workspace</small></span></div>
