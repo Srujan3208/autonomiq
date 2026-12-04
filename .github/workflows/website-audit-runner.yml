@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
 
+# Uses a dedicated heartbeat identity so legacy workers cannot appear online.
 concurrency:
   group: autonomiq-website-audit-runner
   cancel-in-progress: false
