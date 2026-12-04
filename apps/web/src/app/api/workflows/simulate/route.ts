@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Supabase JSONB workflow/agent configuration is validated at runtime. */
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function validGraph(def:any){if(!def||!Array.isArray(def.nodes)||!Array.isArray(def.edges)||def.nodes.length<1||def.nodes.length>200||def.edges.length>500)return false;const ids=new Set(def.nodes.map((n:any)=>String(n?.id??"")));if(ids.has("")||ids.size!==def.nodes.length)return false;return def.edges.every((e:any)=>e&&ids.has(String(e.source))&&ids.has(String(e.target))&&e.source!==e.target);}
