@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Supabase JSONB workflow/agent configuration is validated at runtime. */
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 
 const ROLES=[
