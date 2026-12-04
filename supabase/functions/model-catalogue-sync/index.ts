@@ -10,12 +10,24 @@ const configs:Record<string,ProviderConfig>={
  gemini:{name:"Google Gemini",base:"https://generativelanguage.googleapis.com/v1beta",envNames:["GEMINI_API_KEY","GOOGLE_GEMINI_API_KEY","GOOGLE_AI_API_KEY","GOOGLE_API_KEY"],kind:"gemini"},
  groq:{name:"Groq",base:"https://api.groq.com/openai/v1",envNames:["GROQ_API_KEY","GROQ_KEY"],kind:"openai"},
  nvidia:{name:"NVIDIA NIM",base:"https://integrate.api.nvidia.com/v1",envNames:["NVIDIA_NIM_API_KEY","NVIDIA_API_KEY","NIM_API_KEY"],kind:"openai"},
- coarena:{name:"Coarena",base:"https://coarena.ai/api/v1",envNames:["COARENA_API_KEY"],kind:"openai"}
+ coarena:{name:"Coarena",base:"https://coarena.ai/api/v1",envNames:["COARENA_API_KEY"],kind:"openai"},
+ openai:{name:"OpenAI",base:"https://api.openai.com/v1",envNames:["OPENAI_API_KEY"],kind:"openai"},
+ xai:{name:"xAI",base:"https://api.x.ai/v1",envNames:["XAI_API_KEY"],kind:"openai"},
+ deepseek:{name:"DeepSeek",base:"https://api.deepseek.com",envNames:["DEEPSEEK_API_KEY"],kind:"openai"},
+ mistral:{name:"Mistral AI",base:"https://api.mistral.ai/v1",envNames:["MISTRAL_API_KEY"],kind:"openai"},
+ together:{name:"Together AI",base:"https://api.together.xyz/v1",envNames:["TOGETHER_API_KEY"],kind:"openai"},
+ fireworks:{name:"Fireworks AI",base:"https://api.fireworks.ai/inference/v1",envNames:["FIREWORKS_API_KEY"],kind:"openai"},
+ cerebras:{name:"Cerebras",base:"https://api.cerebras.ai/v1",envNames:["CEREBRAS_API_KEY"],kind:"openai"},
+ sambanova:{name:"SambaNova",base:"https://api.sambanova.ai/v1",envNames:["SAMBANOVA_API_KEY"],kind:"openai"},
+ cohere:{name:"Cohere",base:"https://api.cohere.com/compatibility/v1",envNames:["COHERE_API_KEY","CO_API_KEY"],kind:"openai"},
+ deepinfra:{name:"DeepInfra",base:"https://api.deepinfra.com/v1/openai",envNames:["DEEPINFRA_API_KEY"],kind:"openai"},
+ qwen:{name:"Qwen / DashScope",base:"https://dashscope-intl.aliyuncs.com/compatible-mode/v1",envNames:["QWEN_API_KEY","DASHSCOPE_API_KEY"],kind:"openai"},
+ moonshot:{name:"Moonshot AI",base:"https://api.moonshot.ai/v1",envNames:["MOONSHOT_API_KEY"],kind:"openai"}
 };
 function envCredential(provider:string):{key:string;envName:string}|null{
  const all=Deno.env.toObject();
  for(const name of configs[provider].envNames){const value=all[name];if(value&&value.length>=12)return {key:value,envName:name};}
- const aliases:Record<string,RegExp>={openrouter:/OPENROUTER.*(API_KEY|TOKEN)$/i,gemini:/(GEMINI|GOOGLE_AI).*(API_KEY|TOKEN)$/i,groq:/GROQ.*(API_KEY|TOKEN)$/i,nvidia:/(NVIDIA|NIM).*(API_KEY|TOKEN)$/i,coarena:/COARENA.*(API_KEY|TOKEN)$/i};
+ const aliases:Record<string,RegExp>={openrouter:/OPENROUTER.*(API_KEY|TOKEN)$/i,gemini:/(GEMINI|GOOGLE_AI).*(API_KEY|TOKEN)$/i,groq:/GROQ.*(API_KEY|TOKEN)$/i,nvidia:/(NVIDIA|NIM).*(API_KEY|TOKEN)$/i,coarena:/COARENA.*(API_KEY|TOKEN)$/i,openai:/OPENAI.*(API_KEY|TOKEN)$/i,xai:/XAI.*(API_KEY|TOKEN)$/i,deepseek:/DEEPSEEK.*(API_KEY|TOKEN)$/i,mistral:/MISTRAL.*(API_KEY|TOKEN)$/i,together:/TOGETHER.*(API_KEY|TOKEN)$/i,fireworks:/FIREWORKS.*(API_KEY|TOKEN)$/i,cerebras:/CEREBRAS.*(API_KEY|TOKEN)$/i,sambanova:/SAMBANOVA.*(API_KEY|TOKEN)$/i,cohere:/COHERE.*(API_KEY|TOKEN)$/i,deepinfra:/DEEPINFRA.*(API_KEY|TOKEN)$/i,qwen:/QWEN.*(API_KEY|TOKEN)$/i,moonshot:/MOONSHOT.*(API_KEY|TOKEN)$/i};
  const re=aliases[provider];if(re){for(const [name,value] of Object.entries(all)){if(re.test(name)&&value.length>=12)return {key:value,envName:name};}}
  return null;
 }
