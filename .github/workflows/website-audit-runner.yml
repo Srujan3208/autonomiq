@@ -23,7 +23,8 @@ jobs:
     env:
       SUPABASE_URL: https://bfcqbiewvpngscjybosp.supabase.co
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      WEBSITE_AUDIT_RUNNER_ID: github-actions      LOG_LEVEL: INFO
+      WEBSITE_AUDIT_RUNNER_ID: github-actions
+      LOG_LEVEL: INFO
       AUDIT_IDLE_POLL_SECONDS: "15"
     steps:
       - name: Checkout AUTONOMIQ production branch
