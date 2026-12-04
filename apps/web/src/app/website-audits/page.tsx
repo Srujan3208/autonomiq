@@ -160,6 +160,11 @@ export default function WebsiteAuditsPage() {
     }
   }, [previewUrl]);
   const active = jobs.find(job => job.id === activeId) || null;
+  useEffect(() => {
+    setAuthUsername("");
+    setAuthPassword("");
+    setAuthLoginUrl("");
+  }, [activeId]);
   const visibleAudits = showAllAudits ? jobs : jobs.slice(0, 5);
   const normalizedPreviewInput = useMemo(() => {
     try {
