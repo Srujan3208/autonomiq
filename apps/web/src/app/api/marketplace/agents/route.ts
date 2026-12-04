@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase JSONB workflow/agent configuration is validated at runtime. */
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SECRET_KEY=/(api.?key|secret|token|password|authorization|credential|webhook.?url|refresh.?token|^auth$|^key$)/i;\nconst SECRET_VALUE=/(?:sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|coa_[A-Za-z0-9_-]{16,}|xai-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\\s+[A-Za-z0-9._-]{20,})/i;
+const SECRET_KEY=/(api.?key|secret|token|password|authorization|credential|webhook.?url|refresh.?token|^auth$|^key$)/i;
+const SECRET_VALUE=/(?:sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|coa_[A-Za-z0-9_-]{16,}|xai-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{20,})/i;
 function safe(value:any):any{if(Array.isArray(value))return value.map(safe);if(typeof value==="string"){if(SECRET_VALUE.test(value))return "[REDACTED]";if(/^https:\/\//i.test(value)){try{const u=new URL(value);for(const key of [...u.searchParams.keys()])if(SECRET_KEY.test(key))u.searchParams.delete(key);return u.toString();}catch{return value;}}return value;}if(value&&typeof value==="object"){const out:Record<string,unknown>={};for(const [k,v] of Object.entries(value))if(!SECRET_KEY.test(k))out[k]=safe(v);return out;}return value;}
 function validSlug(s:string){return /^[a-z0-9][a-z0-9-]{1,79}$/.test(s);}
-function containsSecret(s:string){return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{20,})/i.test(s);}
+function containsSecret(s:string){return SECRET_VALUE.test(s)||/(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*[^\s]{12,}/i.test(s);}
 
 export async function GET(){
  const {supabase,user,workspaceId}=await getRequestContext();if(!user||!workspaceId)return jsonError("Unauthorized",401);
