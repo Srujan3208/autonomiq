@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase JSONB workflow/agent configuration is validated at runtime. */
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SECRET_KEY=/(api.?key|secret|token|password|authorization|credential|integration.?id|account.?id|webhook.?url|refresh.?token)/i;
+const SECRET_KEY=/(api.?key|secret|token|password|authorization|credential|integration.?id|account.?id|webhook.?url|refresh.?token|^auth$|^key$)/i;
+const SECRET_VALUE=/(?:sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|coa_[A-Za-z0-9_-]{16,}|xai-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{20,})/i;
 function safe(value:any):any{if(Array.isArray(value))return value.map(safe);if(typeof value==="string"){if(SECRET_VALUE.test(value))return "[REDACTED]";if(/^https:\/\//i.test(value)){try{const u=new URL(value);for(const key of [...u.searchParams.keys()])if(SECRET_KEY.test(key))u.searchParams.delete(key);return u.toString();}catch{return value;}}return value;}if(value&&typeof value==="object"){const out:Record<string,unknown>={};for(const [k,v] of Object.entries(value))if(!SECRET_KEY.test(k))out[k]=safe(v);return out;}return value;}
 function validSlug(s:string){return /^[a-z0-9][a-z0-9-]{1,79}$/.test(s);}
 function validateGraph(def:any){if(!def||!Array.isArray(def.nodes)||!Array.isArray(def.edges)||def.nodes.length>200||def.edges.length>500)return false;const ids=new Set(def.nodes.map((n:any)=>n?.id).filter((x:any)=>typeof x==="string"));return ids.size===def.nodes.length&&def.edges.every((e:any)=>e&&ids.has(e.source)&&ids.has(e.target)&&e.source!==e.target);}
@@ -25,7 +26,8 @@ export async function POST(request:Request){
   if(error||!workflow)return jsonError("Workflow not found in this workspace",404);
   const {data:version,error:versionError}=await supabase.from("workflow_versions").select("definition,version").eq("workflow_id",workflow.id).order("version",{ascending:false}).limit(1).maybeSingle();
   if(versionError||!version||!validateGraph(version.definition))return jsonError("Workflow must have a valid saved version before publishing",422);
-  const snapshot=safe(version.definition);\n  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");
+  const snapshot=safe(version.definition);
+  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");\n  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");
   const {data,error:insertError}=await supabase.from("automation_marketplace_listings").insert({
    publisher_workspace_id:workspaceId,publisher_user_id:user.id,source_workflow_id:workflow.id,slug:b.slug.trim().toLowerCase(),
    name:typeof b.name==="string"&&b.name.trim()?b.name.trim().slice(0,120):workflow.name,
