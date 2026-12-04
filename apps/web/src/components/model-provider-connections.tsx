@@ -10,6 +10,18 @@ const catalog = [
   { id: "gemini", name: "Google Gemini", hint: "Gemini models and Google AI API" },
   { id: "nvidia", name: "NVIDIA NIM", hint: "NVIDIA-hosted inference endpoints" },
   { id: "coarena", name: "Coarena", hint: "Coarena model endpoint (if enabled on your account)" },
+  { id: "openai", name: "OpenAI", hint: "Connect your own OpenAI API key" },
+  { id: "xai", name: "xAI", hint: "Connect your own xAI API key" },
+  { id: "deepseek", name: "DeepSeek", hint: "Connect your own DeepSeek API key" },
+  { id: "mistral", name: "Mistral AI", hint: "Connect your own Mistral AI API key" },
+  { id: "together", name: "Together AI", hint: "Connect your own Together AI API key" },
+  { id: "fireworks", name: "Fireworks AI", hint: "Connect your own Fireworks AI API key" },
+  { id: "cerebras", name: "Cerebras", hint: "Connect your own Cerebras API key" },
+  { id: "sambanova", name: "SambaNova", hint: "Connect your own SambaNova API key" },
+  { id: "cohere", name: "Cohere", hint: "Connect your own Cohere API key" },
+  { id: "deepinfra", name: "DeepInfra", hint: "Connect your own DeepInfra API key" },
+  { id: "qwen", name: "Qwen / DashScope", hint: "Connect your own Qwen / DashScope API key" },
+  { id: "moonshot", name: "Moonshot AI", hint: "Connect your own Moonshot AI API key" },
 ];
 
 export default function ModelProviderConnections() {
