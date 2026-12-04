@@ -1,6 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
-import {Users,BrainCircuit,Play,RefreshCw,Loader2,AlertCircle} from "lucide-react";
+import {BrainCircuit,Play,RefreshCw,Loader2,AlertCircle} from "lucide-react";
 type Agent={id:string;name:string;description?:string|null;model_provider?:string|null;model_name?:string|null};
 type Output={role:string;title:string;agentName:string;provider?:string;model?:string;content:string};
 export default function MultiAgentPanel(){
