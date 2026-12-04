@@ -77,10 +77,15 @@ export async function DELETE(request: Request) {
   if (!id) return jsonError("An audit id is required.", 400);
 
   const { data: job, error: lookupError } = await supabase.from("website_audit_jobs")
-    .select("id,report_path,live_screenshot_path,result")
+    .select("id,report_path,live_screenshot_path,result,auth_session_id")
     .eq("id", id).eq("workspace_id", workspaceId).eq("user_id", user.id).maybeSingle();
   if (lookupError) return jsonError("Could not load the audit history entry.", 500);
   if (!job) return jsonError("Website audit not found.", 404);
+
+  if (job.auth_session_id) {
+    const { error: authCleanupError } = await supabase.rpc("delete_own_website_audit_auth_session", { p_job_id: id });
+    if (authCleanupError) return jsonError("Could not remove the encrypted website sign-in details. Audit history was kept.", 500);
+  }
 
   const result = job.result && typeof job.result === "object" ? job.result as { screenshots?: Record<string, string> } : {};
   const paths = [...new Set([
