@@ -30,7 +30,7 @@ Deno.serve(async(req)=>{
  }
  if(action!=="connect")return json({error:{code:"UNSUPPORTED_ACTION"}},400);
  const apiKey=String(b.apiKey??"").trim();
- if(apiKey.length<20||apiKey.length>256||!/^[A-Za-z0-9_-]+$/.test(apiKey))return json({error:{code:"INVALID_API_KEY",message:"Provide a valid Browserless API token."}},400);
+ if(apiKey.length<20||apiKey.length>256||!/^[A-Za-z0-9._-]+$/.test(apiKey))return json({error:{code:"INVALID_API_KEY",message:"Provide a valid Browserless API token."}},400);
  const testCode="export default async ({page}) => { await page.goto('https://example.com',{waitUntil:'domcontentloaded',timeout:12000}); return {ok:true,title:await page.title()}; };";
  try{
   const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(apiKey),{method:"POST",headers:{"Content-Type":"application/javascript","Accept":"application/json"},body:testCode,signal:AbortSignal.timeout(20000)});
