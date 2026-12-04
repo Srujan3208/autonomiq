@@ -4,13 +4,13 @@ const url=Deno.env.get("SUPABASE_URL")!,service=Deno.env.get("SUPABASE_SERVICE_R
 const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const json=(x:unknown,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const browserCode = `export default async ({page,context}) => {
- const started=Date.now(), errors=[], failedRequests=[];
+ const started=Date.now(), errors=[], failedRequests=[]; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  page.on("console",m=>{if(m.type()==="error"&&errors.length<30)errors.push(String(m.text()).slice(0,400));});
  page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
  page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
  let response=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
- await page.waitForTimeout(900);
+ await sleep(900);
  let authAttempted=false,authSucceeded=false,challenge=false;
  const password=await page.$('input[type="password"]');
  if(password){
@@ -25,7 +25,7 @@ const browserCode = `export default async ({page,context}) => {
    await password.click({clickCount:3});await password.type(String(context.auth.password),{delay:15});
    const submit=await page.$('button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    if(submit)await submit.click();else await password.press("Enter");
-   await page.waitForTimeout(2500);
+   await sleep(2500);
    const body=await safeText();
    challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
    const still=await page.$('input[type="password"]');
@@ -63,7 +63,7 @@ const browserCode = `export default async ({page,context}) => {
    const safe=/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous/i.test(meta.label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save changes/i.test(meta.label);
    if(!safe||dangerous){skipped++;continue;}
-   try{await el.click({timeout:1200});await page.waitForTimeout(160);tested++;details.push({label:meta.label||"Safe control",status:"clicked",durationMs:160});}
+   try{await el.click();await sleep(160);tested++;details.push({label:meta.label||"Safe control",status:"clicked",durationMs:160});}
    catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
   }
   return {tested,skipped,failures,details};
@@ -75,19 +75,20 @@ const browserCode = `export default async ({page,context}) => {
   const viewportChecks=[];
   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(8,Math.max(2,Number(context.maxProfiles||6))));
   const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
-  for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await page.waitForTimeout(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
+  for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
   return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
  const firstInteractions=await safeInteract(first);const firstPage=await collect(first,response,firstInteractions);pages.push(firstPage);
  for(const href of linksToVisit.slice(0,maxPages-1)){
   if(visited.has(href))continue;visited.add(href);
-  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await page.waitForTimeout(350);const data=await inspect();const interactions=await safeInteract(data);pages.push(await collect(data,resp,interactions));}
+  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await sleep(350);const data=await inspect();const interactions=await safeInteract(data);pages.push(await collect(data,resp,interactions));}
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
  const home=pages[0];
+ await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
  const desktop=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
- await page.setViewport({width:390,height:844});await page.waitForTimeout(150);
+ await page.setViewport({width:390,height:844});await sleep(150);
  const mobile=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
  const findings=[];
  for(const p of pages){
