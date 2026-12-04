@@ -80,7 +80,7 @@ const devicePresets: DevicePreset[] = [
 ];
 
 type AuditJob = {
-  id: string; target_url: string; status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  id: string; target_url: string; status: "queued" | "running" | "awaiting_credentials" | "completed" | "failed" | "cancelled";
   progress: number; stage: string; result?: AuditResult; error?: { message?: string }; report_path?: string;
   created_at: string; updated_at?: string; finished_at?: string;
   liveScreenshotUrl?: string | null; liveAction?: string | null; livePageUrl?: string | null; liveUpdatedAt?: string | null;
@@ -89,6 +89,9 @@ type AuditJob = {
 
 const stageLabels: Record<string, string> = {
   queued: "Queued for the secure Chromium runner",
+  awaiting_credentials: "Website sign-in is required to continue",
+  authenticating: "Signing in through the isolated browser session",
+  authenticated_session: "Authenticated browser session established",
   analyzing_results: "AI QA Agent is analyzing verified browser evidence",
   launching_browser: "Launching the secure Playwright Chromium browser",
   discovering_pages: "Crawling all discovered same-origin pages",
@@ -116,6 +119,10 @@ function frameMetrics(device: DevicePreset) {
 
 export default function WebsiteAuditsPage() {
   const [targetUrl, setTargetUrl] = useState("");
+  const [authLoginUrl, setAuthLoginUrl] = useState("");
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authSubmitting, setAuthSubmitting] = useState(false);
   const [jobs, setJobs] = useState<AuditJob[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -236,7 +243,7 @@ export default function WebsiteAuditsPage() {
   useEffect(() => {
     if (!activeId) return;
     const current = jobs.find(job => job.id === activeId);
-    if (!current || !["queued", "running"].includes(current.status)) return;
+    if (!current || !["queued", "running", "awaiting_credentials"].includes(current.status)) return;
 
     let stopped = false;
     let timer: number | undefined;
@@ -267,7 +274,7 @@ export default function WebsiteAuditsPage() {
         inFlight = false;
         if (!stopped) {
           const latest = jobs.find(job => job.id === activeId);
-          const delay = latest?.status === "queued" ? 1800 : 1100;
+          const delay = latest?.status === "awaiting_credentials" ? 2500 : latest?.status === "queued" ? 1800 : 1100;
           timer = window.setTimeout(poll, delay);
         }
       }
@@ -330,6 +337,34 @@ export default function WebsiteAuditsPage() {
     }
   }
 
+  async function submitAuditCredentials(event: React.FormEvent) {
+    event.preventDefault();
+    if (!active) return;
+    setAuthSubmitting(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/website-audits/${encodeURIComponent(active.id)}/credentials`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loginUrl: authLoginUrl.trim() || active.livePageUrl || active.target_url,
+          username: authUsername.trim(),
+          password: authPassword,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not save the secure website sign-in details.");
+      setAuthPassword("");
+      setAuthUsername("");
+      setAuthLoginUrl("");
+      setJobs(old => old.map(job => job.id === active.id ? { ...job, status: "queued", stage: "queued", progress: 0, error: undefined, updated_at: new Date().toISOString() } : job));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not continue the authenticated browser test.");
+    } finally {
+      setAuthSubmitting(false);
+    }
+  }
+
   async function startAudit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
@@ -351,6 +386,9 @@ export default function WebsiteAuditsPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.job?.id) throw new Error(data.error || "Could not start the website audit.");
+      setAuthUsername("");
+      setAuthPassword("");
+      setAuthLoginUrl("");
       setPreviewUrl(targetUrl.trim());
       setPreviewInput(targetUrl.trim());
       setJobs(old => [data.job, ...old]);
@@ -435,7 +473,7 @@ export default function WebsiteAuditsPage() {
         <div className="audit-layout">
           <section className="audit-card">
             <h2><Globe2 size={17} style={{verticalAlign:"-3px",marginRight:8}}/>Start a live website test</h2>
-            <div className="audit-muted">Only test websites you own or are authorized to assess. The runner exercises non-destructive controls at mobile, tablet and desktop sizes, checks every selected device profile for layout and response timings, and records screenshots and click/settle timings. It never submits forms, purchases, sends messages, changes accounts or deletes data. Consequential or unclear controls are listed as needing your confirmation. Sign-in is not yet shared with the isolated worker; authenticated-only pages remain untested until a secure manual-login handoff is added.</div>
+            <div className="audit-muted">Only test websites you own or are authorized to assess. The isolated Chromium runner checks responsive layouts, visible controls, navigation, errors and performance, and records real browser screenshots and a PDF report. It never purchases, sends messages, changes accounts or deletes data. If a login page is encountered, the test pauses and asks you to enter website credentials securely; they are encrypted in Supabase Vault and never sent to the AI agent.</div>
             <form onSubmit={startAudit}>
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
@@ -451,7 +489,7 @@ export default function WebsiteAuditsPage() {
             {active && (
               <div className="audit-live">
                 <div className="audit-live-head">
-                  <div><span className={"audit-live-dot "+active.status}/><strong>{active.status==="completed"?"Test session finished":active.status==="failed"?"Test session failed": "Live website audit"}</strong><small>{activeStage}</small></div>
+                  <div><span className={"audit-live-dot "+active.status}/><strong>{active.status==="completed"?"Test session finished":active.status==="failed"?"Test session failed":active.status==="awaiting_credentials"?"Website sign-in required":"Live website audit"}</strong><small>{activeStage}</small></div>
                   <span className="audit-live-percent">{active.progress}%</span>
                 </div>
                 <div className="audit-track"><span style={{width: Math.max(active.status==="completed"?100:3, active.progress) + "%"}}/></div>
@@ -459,7 +497,20 @@ export default function WebsiteAuditsPage() {
                   <div className="audit-browser">
                     <div className="audit-browser-bar"><span className="audit-browser-lights"><i/><i/><i/></span><span className="audit-browser-url">{shortUrl(active.target_url)}</span><a href={active.target_url} target="_blank" rel="noreferrer" aria-label="Open target website in a separate tab"><ExternalLink size={13}/></a></div>
                     <div className="audit-browser-stage">
-                      {active.status==="completed" && result?.testability!=="not_testable" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Final real Chromium browser screenshot captured during the website audit"/><div><strong>{active.liveAction || "Final browser view captured by Chromium"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Saved browser evidence from the completed test session"}</small></div><div className="audit-browser-complete"><CheckCircle2 size={20}/><strong>{isFullBrowserAudit ? "Real browser session completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls clicked" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></div> : active.status==="completed" && result?.testability==="not_testable" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Chromium screenshot of the page that blocked browser testing"/><div><strong>Page rendered, but interaction testing was blocked</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Navigation or HTTP status prevented safe testing"}</small></div><div className="audit-browser-complete error"><CircleAlert size={20}/><strong>Not testable</strong><span>{result.summary}</span></div></div> : active.status==="completed" && result?.testability==="not_testable" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website could not be tested</strong><span>{result.summary}</span></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="queued" ? <div className="audit-browser-wait"><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Waiting for secure Chromium</strong><p>The job is saved in your workspace queue. The isolated Playwright runner will claim it and open the target website.</p><small>No click or screenshot is counted before the browser produces evidence.</small></div> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Latest real browser screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || livePhase}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Latest screenshot from the isolated Chromium session"}</small></div></div> : navigationBlocked ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Chromium could not render this page</strong><span>{latestEvent?.detail}</span><small>Interaction and responsive checks are paused. No control is counted as passed without browser evidence.</small></div> : <div className="audit-browser-wait"><div className="audit-browser-loader"><span/><span/><span/></div><span className="audit-browser-wait-kicker">LIVE EXECUTION · ISOLATED CHROMIUM</span><strong>{active.stage==="launching_browser" ? "Launching the real browser" : active.stage==="discovering_pages" ? "Opening and discovering website pages" : active.stage==="testing_functionality" ? "AI agent is inspecting safe controls" : active.stage==="checking_responsive" ? "Checking responsive device profiles" : active.stage==="analyzing_results" ? "AI agent is evaluating browser evidence" : active.stage==="generating_report" ? "Building the screenshot-backed PDF report" : "Chromium is preparing the website"}</strong><p>{livePhase}</p><small>The live screen appears as soon as the runner captures its first rendered page. Click counts increase only after an actual Playwright interaction.</small></div>}
+                      {active.status==="completed" && result?.testability!=="not_testable" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Final real Chromium browser screenshot captured during the website audit"/><div><strong>{active.liveAction || "Final browser view captured by Chromium"}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Saved browser evidence from the completed test session"}</small></div><div className="audit-browser-complete"><CheckCircle2 size={20}/><strong>{isFullBrowserAudit ? "Real browser session completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls clicked" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div></div> : active.status==="completed" && result?.testability==="not_testable" && finalScreenshotUrl ? <div className="audit-live-screenshot final"><img key={active.liveUpdatedAt || finalScreenshotUrl} src={finalScreenshotUrl} alt="Chromium screenshot of the page that blocked browser testing"/><div><strong>Page rendered, but interaction testing was blocked</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Navigation or HTTP status prevented safe testing"}</small></div><div className="audit-browser-complete error"><CircleAlert size={20}/><strong>Not testable</strong><span>{result.summary}</span></div></div> : active.status==="completed" && result?.testability==="not_testable" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website could not be tested</strong><span>{result.summary}</span></div> : active.status==="completed" ? <div className="audit-browser-complete"><CheckCircle2 size={25}/><strong>{isFullBrowserAudit ? "Full browser audit completed" : "Legacy HTTP/HTML audit"}</strong><span>{result?.pagesTested ?? 0} pages inspected · {isFullBrowserAudit ? (result?.coverage?.controlsTested ?? 0) + " safe controls tested" : "browser interactions not recorded"} · {result?.summaryCounts?.findings ?? 0} findings</span></div> : active.status==="failed" ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Website audit stopped</strong><span>{active.error?.message || "Review the error details below."}</span></div> : active.status==="awaiting_credentials" ? <div className="audit-auth-handoff">
+                        {active.liveScreenshotUrl && <img className="audit-auth-screenshot" src={active.liveScreenshotUrl} alt="Masked screenshot of the website sign-in page detected by Chromium"/>}
+                        <div className="audit-auth-copy"><span className="audit-browser-wait-kicker">SECURE SIGN-IN HANDOFF</span><strong>The website requires a login</strong><p>{active.error?.message || "Chromium reached a protected page. Enter your authorized test account details to continue the same-site audit."}</p></div>
+                        <form className="audit-auth-form" onSubmit={submitAuditCredentials}>
+                          <label className="audit-label" htmlFor="audit-auth-url">Website login URL</label>
+                          <input id="audit-auth-url" className="audit-input" type="url" required value={authLoginUrl || active.livePageUrl || active.target_url} onChange={event => setAuthLoginUrl(event.target.value)} autoComplete="url"/>
+                          <label className="audit-label" htmlFor="audit-auth-username">Username or email</label>
+                          <input id="audit-auth-username" className="audit-input" type="text" required maxLength={320} value={authUsername} onChange={event => setAuthUsername(event.target.value)} autoComplete="username" placeholder="Enter website username or email"/>
+                          <label className="audit-label" htmlFor="audit-auth-password">Website password</label>
+                          <input id="audit-auth-password" className="audit-input" type="password" required maxLength={256} value={authPassword} onChange={event => setAuthPassword(event.target.value)} autoComplete="current-password" placeholder="Enter website password"/>
+                          <p className="audit-auth-security"><ShieldCheck size={14}/> Encrypted in Supabase Vault · one-time use · excluded from AI prompts, screenshots and logs.</p>
+                          <button className="audit-button" type="submit" disabled={authSubmitting || !authUsername.trim() || !authPassword}>{authSubmitting ? <Loader2 size={15} className="audit-spin"/> : <ShieldCheck size={15}/>} {authSubmitting ? "Securing credentials…" : "Continue authenticated browser test"}</button>
+                        </form>
+                      </div> : active.status==="queued" ? <div className="audit-browser-wait"><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Waiting for secure Chromium</strong><p>The job is saved in your workspace queue. GitHub Actions will launch the isolated Playwright runner and open the target website.</p><small>No click or screenshot is counted before the browser produces evidence.</small></div> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Latest real browser screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || livePhase}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Latest screenshot from the isolated Chromium session"}</small></div></div> : navigationBlocked ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Chromium could not render this page</strong><span>{latestEvent?.detail}</span><small>Interaction and responsive checks are paused. No control is counted as passed without browser evidence.</small></div> : <div className="audit-browser-wait"><div className="audit-browser-loader"><span/><span/><span/></div><span className="audit-browser-wait-kicker">LIVE EXECUTION · ISOLATED CHROMIUM</span><strong>{active.stage==="launching_browser" ? "Launching the real browser" : active.stage==="discovering_pages" ? "Opening and discovering website pages" : active.stage==="testing_functionality" ? "AI agent is inspecting safe controls" : active.stage==="checking_responsive" ? "Checking responsive device profiles" : active.stage==="analyzing_results" ? "AI agent is evaluating browser evidence" : active.stage==="generating_report" ? "Building the screenshot-backed PDF report" : "Chromium is preparing the website"}</strong><p>{livePhase}</p><small>The live screen appears as soon as the runner captures its first rendered page. Click counts increase only after an actual Playwright interaction.</small></div>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
