@@ -25,9 +25,9 @@ export default function IntegrationsPanel(){
  const saveLabel = isWhatsAppProvider || isCredentialProvider ? "Verify & connect" : "Save & connect";
  const isSaveBusy = busy === (isWhatsAppProvider ? "whatsapp" : isCredentialProvider ? provider : "configure");
  const saveDisabled = isWhatsAppProvider
-   ? busy === "whatsapp" || whatsappAccessToken.trim().length < 30 || !/^\\d{5,20}$/.test(whatsappPhoneNumberId.trim()) || !/^\\d{5,30}$/.test(metaAppId.trim()) || metaAppSecret.trim().length < 16 || !/^[A-Za-z0-9_-]{24,128}$/.test(metaVerifyToken.trim()) || whatsappWorkflowIds.length === 0
+   ? busy === "whatsapp" || whatsappAccessToken.trim().length < 30 || !/^\d{5,20}$/.test(whatsappPhoneNumberId.trim()) || !/^\d{5,30}$/.test(metaAppId.trim()) || metaAppSecret.trim().length < 16 || !/^[A-Za-z0-9_-]{24,128}$/.test(metaVerifyToken.trim()) || whatsappWorkflowIds.length === 0
    : isCredentialProvider
-     ? busy === provider || (provider === "telegram" && apiCredentialA.trim().length < 30) || (provider === "discord" && apiCredentialA.trim().length < 40) || (provider === "twilio" && (!/^AC[a-fA-F0-9]{32}$/.test(apiCredentialA.trim()) || apiCredentialB.trim().length < 20 || !/^\\+[1-9]\\d{7,14}$/.test(apiCredentialC.trim())))
+     ? busy === provider || (provider === "telegram" && apiCredentialA.trim().length < 30) || (provider === "discord" && apiCredentialA.trim().length < 40) || (provider === "twilio" && (!/^AC[a-fA-F0-9]{32}$/.test(apiCredentialA.trim()) || apiCredentialB.trim().length < 20 || !/^\+[1-9]\d{7,14}$/.test(apiCredentialC.trim())))
      : busy === "configure" || !clientId.trim() || !clientSecret;
 
  const load=useCallback(async()=>{setLoading(true);setError("");try{const r=await fetch("/api/integrations",{cache:"no-store",headers:{"Cache-Control":"no-cache"}});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load integrations");const integrations=Array.isArray(d.integrations)?d.integrations:[];setItems(integrations);}catch(e){setError(e instanceof Error?e.message:"Could not load integrations");}finally{setLoading(false);}},[]);
