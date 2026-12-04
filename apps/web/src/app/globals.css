@@ -1704,3 +1704,28 @@ body{
 .recovery-enabled span{display:grid;gap:3px}
 .recovery-enabled small,.recovery-policy-footer small{font-size:10px;line-height:1.5;color:var(--text-muted,#aab6d0)}
 .recovery-policy-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* Compact, scroll-safe integration setup dialogs and recognizable provider marks. */
+.integration-modal-backdrop{padding:12px;overflow-y:auto;align-items:center}
+.integration-modal{width:min(100%,440px);max-height:min(78dvh,620px);overflow-y:auto;overscroll-behavior:contain;padding:15px 16px;scrollbar-width:thin}
+.integration-modal-copy{margin:9px 0;font-size:10px}
+.integration-modal label{margin:8px 0 4px}
+.integration-modal input{height:34px;font-size:12px}
+.integration-modal-actions{position:sticky;bottom:-15px;padding:10px 0 2px;margin-top:10px;background:#0d1120}
+.integration-save,.integration-cancel{height:32px}
+.integration-provider-letter{display:grid;place-items:center;width:100%;height:100%;font-size:20px;font-weight:800;line-height:1}
+.integration-card-instagram .integration-provider-icon{background:linear-gradient(135deg,#6244b5,#d8427c 60%,#f3a24c);color:#fff}
+.integration-card-telegram .integration-provider-icon{background:#183d59;color:#4fc8ee}
+.integration-card-discord .integration-provider-icon{background:#262b55;color:#aeb8ff}
+.integration-card-twilio .integration-provider-icon{background:#3a1821;color:#f77b87}
+.multi-agent-input-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 14px}
+.multi-agent-input-actions small{font-size:10px;color:#8791ac}
+.multi-agent-voice{height:31px;padding:0 10px}
+.multi-agent-voice.is-listening{border-color:#e18b62;color:#ffc28f}
+.multi-agent-input textarea{width:100%;min-height:104px;resize:vertical}
+.multi-agent-agent-list label{min-width:0}
+@media(max-width:680px){
+ .integration-modal-backdrop{padding:8px;align-items:center}
+ .integration-modal{max-height:76dvh;padding:13px}
+ .integration-modal-actions{bottom:-13px}
+}
