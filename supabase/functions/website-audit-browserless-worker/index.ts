@@ -21,8 +21,8 @@ const browserCode = `export default async ({page,context}) => {
   authAttempted=true;
   const user=await page.$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
   if(user){
-   await user.fill(String(context.auth.username));
-   await password.fill(String(context.auth.password));
+   await user.click({clickCount:3});await user.type(String(context.auth.username),{delay:15});
+   await password.click({clickCount:3});await password.type(String(context.auth.password),{delay:15});
    const submit=await page.$('button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    if(submit)await submit.click();else await password.press("Enter");
    await page.waitForTimeout(2500);
