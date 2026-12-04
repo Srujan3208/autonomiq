@@ -977,11 +977,13 @@ Deno.serve(async (req: Request) => {
       let retryable=!isPermanentWorkflowError(error);
       let requiresManualReview=false;
       if(retryable&&retryPolicy?.enabled&&retryPolicy.require_approval_for_side_effect_replay&&failedRunRef?.workflow_id){
-        const {data:failedSteps}=await admin.from("workflow_run_steps").select("node_id").eq("run_id",job.run_id).eq("status","failed").limit(5);
-        const {data:failedVersion}=await admin.from("workflow_versions").select("definition").eq("workflow_id",failedRunRef.workflow_id).eq("version",failedRunRef.workflow_version).maybeSingle();
-        const failedIds=new Set((failedSteps??[]).map((step:any)=>String(step.node_id)));
-        const failedNodes=Array.isArray(failedVersion?.definition?.nodes)?failedVersion.definition.nodes.filter((node:any)=>failedIds.has(String(node.id))):[];
-        requiresManualReview=failedNodes.some((node:any)=>{const category=String(node.data?.category??"").toLowerCase();const action=String(node.data?.title??node.data?.label??node.data?.config?.action??node.type??"").toLowerCase();return category==="integration"||/(send|email|message|post|publish|create|update|delete|payment|order|purchase|book|sms|whatsapp|instagram|http request|api call)/.test(action);});
+        const {data:failedSteps,error:failedStepsError}=await admin.from("workflow_run_steps").select("node_id").eq("run_id",job.run_id).eq("status","failed").limit(5);
+        const {data:failedVersion,error:failedVersionError}=await admin.from("workflow_versions").select("definition").eq("workflow_id",failedRunRef.workflow_id).eq("version",failedRunRef.workflow_version).maybeSingle();
+        if(failedStepsError||failedVersionError){requiresManualReview=true;}else{
+          const failedIds=new Set((failedSteps??[]).map((step:any)=>String(step.node_id)));
+          const failedNodes=Array.isArray(failedVersion?.definition?.nodes)?failedVersion.definition.nodes.filter((node:any)=>failedIds.has(String(node.id))):[];
+          requiresManualReview=failedNodes.some((node:any)=>{const category=String(node.data?.category??"").toLowerCase();const action=String(node.data?.title??node.data?.label??node.data?.config?.action??node.type??"").toLowerCase();return category==="integration"||/(send|email|message|post|publish|create|update|delete|payment|order|purchase|book|sms|whatsapp|instagram|http request|api call)/.test(action);});
+        }
         if(requiresManualReview)retryable=false;
       }
       const attemptNumber=Math.max(1,Number(job.attempts||1));
