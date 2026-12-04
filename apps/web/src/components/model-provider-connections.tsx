@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
 type Provider = { id: string; provider: string; display_name: string; base_url: string; enabled: boolean; default_model?: string | null; configuration?: Record<string, unknown> };
 const catalog = [
