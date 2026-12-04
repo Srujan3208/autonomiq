@@ -179,6 +179,7 @@ export default function AIBuilderPage() {
   const [phase, setPhase] = useState("Understanding your request");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  useEffect(() => { if (typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches) setSidebarOpen(false); }, []);
   const [showExamples, setShowExamples] = useState(true);
   const [historySearch, setHistorySearch] = useState("");
   const [activeTab, setActiveTab] = useState<"workflow" | "activity">("workflow");
@@ -788,6 +789,7 @@ export default function AIBuilderPage() {
         }
       `}</style>
 
+      {sidebarOpen && <button type="button" className="builder-sidebar-backdrop" aria-label="Close conversation history" onClick={() => setSidebarOpen(false)} />}
       <aside className={`builder-sidebar ${sidebarOpen ? "" : "closed"}`}>
         <div className="builder-brand"><div className="builder-brand-mark"><Sparkles size={18}/></div><div><b>AUTONOMIQ</b><small>INTELLIGENCE</small></div></div>
         <button className="builder-new" onClick={newChat}><Plus size={15}/> New conversation</button>
