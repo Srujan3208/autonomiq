@@ -35,20 +35,26 @@ export async function POST(request: Request) {
   // The RPC verifies job ownership and host matching, then stores the credentials
   // directly in Supabase Vault. The password is never written to job options,
   // browser-visible records, AI prompts or application logs.
-  const { data, error } = await supabase.rpc("create_website_audit_auth_session", {
-    p_job_id: jobId,
-    p_login_url: parsed.toString(),
-    p_username: username,
-    p_password: password,
+  const { data, error } = await supabase.functions.invoke("website-audit-auth-session", {
+    body: {
+      action: "create",
+      jobId,
+      loginUrl: parsed.toString(),
+      username,
+      password,
+    },
   });
 
   if (error) {
-    const message = error.message || "";
-    if (message.includes("not found")) return jsonError("Website audit not found.", 404);
-    if (message.includes("same website host")) return jsonError("For safety, the login page must belong to the same website as the audit target.", 400);
-    if (message.includes("not waiting")) return jsonError("This audit is no longer waiting for sign-in details. Refresh the audit and try again.", 409);
-    if (message.includes("Authentication required")) return jsonError("Your session expired. Sign in again.", 401);
-    return jsonError("The secure sign-in handoff could not be saved. Please retry.", 500);
+    let message = "The secure sign-in handoff could not be saved. Please retry.";
+    let status = 500;
+    const context = (error as { context?: Response }).context;
+    if (context) {
+      status = context.status || 500;
+      const payload = await context.clone().json().catch(() => null);
+      if (typeof payload?.error === "string") message = payload.error;
+    }
+    return jsonError(message, status);
   }
 
   if (!data?.ok) return jsonError("The secure sign-in handoff could not be saved.", 500);
