@@ -24,6 +24,9 @@ const catalog = [
   { id: "moonshot", name: "Moonshot AI", hint: "Connect your own Moonshot AI API key" },
 ];
 
+const providerMarks:Record<string,{label:string;color:string;background:string}>={
+ openrouter:{label:"OR",color:"#fff",background:"#5146d8"},groq:{label:"G",color:"#fff",background:"#ef5b35"},gemini:{label:"✦",color:"#fff",background:"#4285f4"},nvidia:{label:"N",color:"#101820",background:"#76b900"},coarena:{label:"C",color:"#fff",background:"#b7791f"},openai:{label:"AI",color:"#fff",background:"#147d64"},xai:{label:"𝕏",color:"#fff",background:"#171717"},deepseek:{label:"DS",color:"#fff",background:"#2468d8"},mistral:{label:"M",color:"#1b1b1b",background:"#f59e0b"},together:{label:"T",color:"#fff",background:"#d97706"},fireworks:{label:"FW",color:"#fff",background:"#ea580c"},cerebras:{label:"C",color:"#fff",background:"#2563eb"},sambanova:{label:"SN",color:"#fff",background:"#6d28d9"},cohere:{label:"co",color:"#fff",background:"#315a4a"},deepinfra:{label:"DI",color:"#fff",background:"#4f46e5"},qwen:{label:"Q",color:"#fff",background:"#7c3aed"},moonshot:{label:"K",color:"#fff",background:"#1d4ed8"}
+};
 export default function ModelProviderConnections() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,7 +92,7 @@ export default function ModelProviderConnections() {
         const active = providers.find(p => p.provider === item.id && p.enabled);
         return <div key={item.id} style={{ border: "1px solid var(--border, rgba(255,255,255,.12))", borderRadius: 12, padding: 13, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <b>{item.name}</b><span className={"integration-status " + (active ? "connected" : "")}><i/>{active ? "Configured" : "Not configured"}</span>
+            <span className="model-provider-title"><span className="model-provider-mark" style={{background:providerMarks[item.id]?.background||"#475569",color:providerMarks[item.id]?.color||"#fff"}} aria-hidden="true">{providerMarks[item.id]?.label||item.name.slice(0,2)}</span><b>{item.name}</b></span><span className={"integration-status " + (active ? "connected" : "")}><i/>{active ? "Configured" : "Not configured"}</span>
           </div>
           <p style={{ fontSize: 12, color: "var(--text-muted, #9aa4b2)", margin: "7px 0" }}>{item.hint}</p>
           {active?.default_model && <small>Default model: {active.default_model}</small>}
