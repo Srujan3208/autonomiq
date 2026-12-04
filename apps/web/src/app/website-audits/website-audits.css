@@ -428,3 +428,5 @@
 .audit-auth-security svg{flex:none;margin-top:1px}
 .audit-auth-form .audit-button{width:100%;justify-content:center}
 @media(max-width:640px){.audit-auth-handoff{padding:11px;gap:11px}.audit-auth-screenshot{max-height:210px}.audit-auth-copy>strong{font-size:13px}.audit-auth-form .audit-button{font-size:11px}}
+
+.audit-live-dot.awaiting_credentials{background:#ffbf69;box-shadow:0 0 10px rgba(255,191,105,.38)}
