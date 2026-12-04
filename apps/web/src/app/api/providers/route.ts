@@ -19,8 +19,8 @@ export async function POST(request: Request) {
   }
 
   const provider = body.provider.toLowerCase().trim();
-  const supported = ["openrouter", "groq", "gemini", "nvidia", "cohere"];
-  if (!supported.includes(provider)) return jsonError("Choose OpenRouter, Groq, Gemini, NVIDIA NIM or Cohere");
+  const supported = ["openrouter", "groq", "gemini", "nvidia", "coarena"];
+  if (!supported.includes(provider)) return jsonError("Choose OpenRouter, Groq, Gemini, NVIDIA NIM or Coarena");
   if (body.apiKey.length < 12 || body.apiKey.length > 512) return jsonError("Invalid API key length");
 
   const { data, error } = await supabase.functions.invoke("provider-credentials", {
