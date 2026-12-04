@@ -104,7 +104,7 @@ function normalizeWorkflowSpec(parsed:any,clarificationResponse:string,accountEm
    if(!String(payload.subject??"").trim())payload.subject="Message from AUTONOMIQ";
    if(payload.to&&String(payload.body??"").trim()){
     const template=/\{\{[^{}]+\}\}/.test(String(payload.body));
-    parsed.emailDraft={to:String(payload.to),subject:String(payload.subject),body:template?"The result from the preceding AI step will be added here after the research completes.":String(payload.body),schedule:"now",date:"",time:"",timezone:"Asia/Kolkata"};
+    parsed.emailDraft={to:String(payload.to),subject:String(payload.subject),body:template?"AUTONOMIQ will insert the result from the preceding workflow step here after it completes. The email will be checked before sending.":String(payload.body),schedule:"now",date:"",time:"",timezone:"Asia/Kolkata"};
    }
   }
   cfg.payload=payload;
