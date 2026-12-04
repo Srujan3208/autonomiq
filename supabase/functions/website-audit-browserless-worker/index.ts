@@ -54,21 +54,35 @@ const browserCode = `export default async ({page,context}) => {
   return data;
  };
  const linksToVisit=[];
+ const safeInteract=async(data)=>{
+  const details=[],handles=await page.$('button,[role="button"],summary,[role="tab"]');
+  let tested=0,skipped=0,failures=0;
+  for(const el of handles.slice(0,24)){
+   const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
+   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
+   const safe=/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous/i.test(meta.label);
+   const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save changes/i.test(meta.label);
+   if(!safe||dangerous){skipped++;continue;}
+   try{await el.click({timeout:1200});await page.waitForTimeout(160);tested++;details.push({label:meta.label||"Safe control",status:"clicked",durationMs:160});}
+   catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
+  }
+  return {tested,skipped,failures,details};
+ };
  const first=await inspect();visited.add(page.url());
  for(const a of first.links){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(a.label+" "+u.pathname)){linksToVisit.push(u.href);}}catch{}}
  const maxPages=Math.max(1,Math.min(12,Number(context.maxPages||8)));
- const collect=async(data,resp)=>{
+ const collect=async(data,resp,interaction)=>{
   const viewportChecks=[];
   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(8,Math.max(2,Number(context.maxProfiles||6))));
   const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
   for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await page.waitForTimeout(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
-  return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
+  return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
- const firstPage=await collect(first,response);pages.push(firstPage);
+ const firstInteractions=await safeInteract(first);const firstPage=await collect(first,response,firstInteractions);pages.push(firstPage);
  for(const href of linksToVisit.slice(0,maxPages-1)){
   if(visited.has(href))continue;visited.add(href);
-  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await page.waitForTimeout(350);const data=await inspect();pages.push(await collect(data,resp));}
+  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await page.waitForTimeout(350);const data=await inspect();const interactions=await safeInteract(data);pages.push(await collect(data,resp,interactions));}
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
  const home=pages[0];
@@ -89,7 +103,7 @@ const browserCode = `export default async ({page,context}) => {
  const reportPage=await page.browser().newPage();await reportPage.setContent(reportHtml,{waitUntil:"domcontentloaded"});const pdf=await reportPage.pdf({format:"A4",printBackground:true});await reportPage.close();
  const pdfBase64=Buffer.from(pdf).toString("base64");
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
- return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage:{pagesDiscovered:linksToVisit.length+1,sitemapPagesDiscovered:0,pagesTested:pages.length,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:0,dropdownOptionsTested:0,controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:0,interactionFailures:0,formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,crawlComplete:pages.length>=Math.min(maxPages,linksToVisit.length+1)},errors,failedRequests,screenshots:{desktop:desktop,mobile:mobile},pdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
+ return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage:{pagesDiscovered:linksToVisit.length+1,sitemapPagesDiscovered:0,pagesTested:pages.length,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:0,dropdownOptionsTested:0,controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:0,interactionFailures:0,formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,crawlComplete:linksToVisit.length+1<=maxPages},errors,failedRequests,screenshots:{desktop:desktop,mobile:mobile},pdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
 };`;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
