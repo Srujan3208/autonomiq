@@ -430,3 +430,8 @@
 @media(max-width:640px){.audit-auth-handoff{padding:11px;gap:11px}.audit-auth-screenshot{max-height:210px}.audit-auth-copy>strong{font-size:13px}.audit-auth-form .audit-button{font-size:11px}}
 
 .audit-live-dot.awaiting_credentials{background:#ffbf69;box-shadow:0 0 10px rgba(255,191,105,.38)}
+
+.audit-runner-offline{border:1px solid rgba(255,191,105,.32);background:linear-gradient(145deg,rgba(48,34,20,.42),rgba(15,16,28,.92))}
+.audit-runner-offline>svg{color:#ffbf69}
+.audit-runner-offline>strong{color:#ffe1b7}
+.audit-runner-offline>small{color:#d8c4a9;line-height:1.55}
