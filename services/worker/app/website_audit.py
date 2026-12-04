@@ -1063,15 +1063,50 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 submit_button.click(timeout=8000)
             else:
                 password_field.press("Enter")
+            login_path = urlparse(login_url).path.rstrip("/") or "/"
             try:
                 page.wait_for_load_state("domcontentloaded", timeout=10000)
             except PlaywrightTimeoutError:
                 pass
-            page.wait_for_timeout(1200)
-            if page.locator('input[type="password"]:visible').count() > 0:
+            # AUTONOMIQ sign-in is an SPA: the Supabase auth call, session restore and
+            # workspace bootstrap do not necessarily cause a document navigation.
+            # Do not classify the login as failed after a fixed 1.2-second delay.
+            try:
+                page.wait_for_function(
+                    """(loginPath) => {
+                        const visible = (element) => {
+                            const style = window.getComputedStyle(element);
+                            const rect = element.getBoundingClientRect();
+                            return style.display !== "none" && style.visibility !== "hidden" &&
+                                rect.width > 0 && rect.height > 0;
+                        };
+                        const passwordVisible = Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
+                        const otpVisible = Array.from(document.querySelectorAll('input[autocomplete="one-time-code"], input[name*="otp" i]')).some(visible);
+                        const errorVisible = Array.from(document.querySelectorAll('[role="alert"], .auth-error'))
+                            .some(element => visible(element) && (element.innerText || "").trim().length > 0);
+                        const currentPath = window.location.pathname.replace(/\\/+$/, "") || "/";
+                        return !passwordVisible || otpVisible || errorVisible || currentPath !== loginPath;
+                    }""",
+                    arg=login_path,
+                    timeout=30000,
+                )
+            except PlaywrightTimeoutError:
+                pass
+            page.wait_for_timeout(500)
+            password_visible = page.locator('input[type="password"]:visible').count() > 0
+            otp_visible = page.locator('input[autocomplete="one-time-code"]:visible, input[name*="otp" i]:visible').count() > 0
+            auth_error = ""
+            try:
+                error_locator = page.locator('[role="alert"]:visible, .auth-error:visible').first
+                if error_locator.count():
+                    auth_error = error_locator.inner_text(timeout=1000).strip()[:240]
+            except Exception:
+                auth_error = ""
+            if password_visible or auth_error:
                 browser.close()
-                return _authentication_required_report(target, page.url, "The website did not complete sign-in. Check the username and password, or complete CAPTCHA, MFA or SSO manually before retrying."), b"", screenshots
-            if page.locator('input[autocomplete="one-time-code"]:visible, input[name*="otp" i]:visible').count() > 0:
+                message = auth_error or "The website did not complete sign-in. Check the username and password, or complete CAPTCHA, MFA or SSO manually before retrying."
+                return _authentication_required_report(target, page.url, message), b"", screenshots
+            if otp_visible:
                 browser.close()
                 return _authentication_required_report(target, page.url, "The website requires a one-time code or additional verification. This runner does not bypass MFA; complete the site's verification and retry."), b"", screenshots
             if on_progress:
