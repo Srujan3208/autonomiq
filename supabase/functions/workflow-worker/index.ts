@@ -788,6 +788,17 @@ async function processRun(job:any,workerId:string,workspaceIds:string[]){
  if(runError||!run) throw new Error("Execution record not found");
  if(!workspaceIds.includes(run.workspace_id)||run.workspace_id!==job.workspace_id) throw new Error("Workspace access denied");
  if(job.locked_by!==workerId) throw new WorkflowLeaseLostError();
+ const {data:recoveryPolicy,error:recoveryPolicyError}=await admin.from("workflow_recovery_policies")
+  .select("enabled,max_attempts,backoff_strategy,base_delay_seconds,retryable_error_codes")
+  .eq("workspace_id",run.workspace_id).eq("workflow_id",run.workflow_id).maybeSingle();
+ if(recoveryPolicyError)throw new Error("Recovery policy lookup failed: "+recoveryPolicyError.message);
+ if(recoveryPolicy){
+  const configuredAttempts=recoveryPolicy.enabled?Math.max(1,Math.min(9,Number(recoveryPolicy.max_attempts||0)+1)):1;
+  const {error:policyApplyError}=await admin.from("workflow_jobs").update({max_attempts:configuredAttempts})
+   .eq("id",job.id).eq("locked_by",workerId);
+  if(policyApplyError)throw new Error("Recovery policy could not be applied to this job");
+ }
+
  const requestPlanId=await syncRequestPlan(run.workflow_id,run.workspace_id,"running");
  const {data:version,error:versionError}=await admin.from("workflow_versions").select("definition").eq("workflow_id",run.workflow_id).eq("version",run.workflow_version).single();
  if(versionError||!version) throw new Error("Pinned workflow version not found");
@@ -961,13 +972,19 @@ Deno.serve(async (req: Request) => {
         results.push({ runId: job.run_id, status: "lease_lost" });
         continue;
       }
+      const {data:failedRunRef}=await admin.from("workflow_runs").select("workflow_id").eq("id",job.run_id).maybeSingle();
+      const {data:retryPolicy}=failedRunRef?.workflow_id?await admin.from("workflow_recovery_policies").select("enabled,backoff_strategy,base_delay_seconds").eq("workspace_id",job.workspace_id).eq("workflow_id",failedRunRef.workflow_id).maybeSingle():{data:null};
+      const attemptNumber=Math.max(1,Number(job.attempts||1));
+      const baseDelay=Math.max(1,Math.min(3600,Number(retryPolicy?.base_delay_seconds??15)));
+      const policyDelay=retryPolicy?.backoff_strategy==="fixed"?baseDelay:retryPolicy?.backoff_strategy==="linear"?baseDelay*attemptNumber:baseDelay*Math.pow(2,attemptNumber-1);
+      const retryDelaySeconds=Math.max(1,Math.min(3600,Math.floor(policyDelay)));
       const { data: completionStatus, error: completionError } = await admin.rpc("complete_workflow_run_owned", {
         p_job_id: job.id,
         p_worker_id: workerId,
         p_success: false,
         p_output: null,
         p_error: { message, retryable: !isPermanentWorkflowError(error) },
-        p_retry_seconds: Math.min(900, 15 * Math.pow(2, Math.max(0, Number(job.attempts || 1)-1))),
+        p_retry_seconds: retryDelaySeconds,
         p_usage_metadata: {}
       });
       if (completionError) {
