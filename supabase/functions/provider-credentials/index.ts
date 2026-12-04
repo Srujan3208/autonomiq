@@ -12,6 +12,7 @@ Deno.serve(async(req)=>{
  const {data:{user},error}=await client.auth.getUser(token);if(error||!user)return json({error:"Unauthorized"},401);
  const b=await req.json().catch(()=>({})),provider=String(b.provider??"").toLowerCase(),apiKey=String(b.apiKey??""),workspaceId=String(b.workspaceId??"");
  if(!presets[provider]||apiKey.length<12||apiKey.length>512||!workspaceId)return json({error:"Valid provider, API key and workspaceId are required"},400);
+ if(provider==="coarena"&&b.coarenaConsent!==true)return json({error:"Review and acknowledge Coarena data-use terms before connecting this provider."},400);
  const {data:ws}=await admin.from("workspaces").select("id").eq("id",workspaceId).eq("owner_id",user.id).maybeSingle();
  const {data:members}=await admin.from("workspace_members").select("role").eq("workspace_id",workspaceId).eq("user_id",user.id).not("accepted_at","is",null).limit(1);
  const role=members?.[0]?.role;if(!ws&&!["owner","admin","editor"].includes(String(role)))return json({error:"Workspace editor permission or above is required to add a private provider key"},403);
