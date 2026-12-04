@@ -1,0 +1,36 @@
+name: AUTONOMIQ browser worker checks
+
+on:
+  push:
+    branches:
+      - feature/autonomiq-universal-agent
+    paths:
+      - "services/worker/**"
+      - ".github/workflows/browser-worker-checks.yml"
+  pull_request:
+    branches:
+      - main
+      - feature/autonomiq-universal-agent
+    paths:
+      - "services/worker/**"
+      - ".github/workflows/browser-worker-checks.yml"
+  workflow_dispatch:
+
+jobs:
+  browser-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install worker dependencies
+        run: pip install -r services/worker/requirements.browser.txt
+      - name: Install Chromium for browser integration tests
+        run: python -m playwright install --with-deps chromium
+      - name: Compile worker modules
+        run: python -m compileall -q services/worker/app
+      - name: Run worker tests
+        working-directory: services/worker
+        run: pytest -q
