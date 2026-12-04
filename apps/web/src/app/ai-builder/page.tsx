@@ -272,7 +272,15 @@ export default function AIBuilderPage() {
         setTranscribing(true);
         setSpeechError(null);
         try {
-          const { data, error } = await createClient().functions.invoke("voice-transcription", { body: form });
+          const supabase = createClient();
+          const { data: sessionResult, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw new Error("Could not verify your sign-in session. Sign in again and retry voice input.");
+          const accessToken = sessionResult.session?.access_token;
+          if (!accessToken) throw new Error("Your session is missing or expired. Sign in again, then retry voice input.");
+          const { data, error } = await supabase.functions.invoke("voice-transcription", {
+            body: form,
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
           if (error) throw new Error(error.message || "Voice transcription service is unavailable.");
           if (!data?.ok || typeof data.text !== "string" || !data.text.trim()) throw new Error(data?.error || "No speech was recognised. Please try again.");
           const transcript = data.text.trim();
@@ -284,6 +292,8 @@ export default function AIBuilderPage() {
         }
       };
       recorder.start(250);
+      // Reflect the active recording immediately; AudioContext.resume() may be asynchronous.
+      setListening(true);
       // Automatically stop after speech pauses, so users do not have to tap twice.
       // Manual stop remains available if the browser does not expose AudioContext.
       if (typeof window.AudioContext !== "undefined") {
@@ -319,7 +329,6 @@ export default function AIBuilderPage() {
           // The user can still tap the microphone again to stop recording manually.
         }
       }
-      setListening(true);
     } catch (error) {
       mediaStreamRef.current?.getTracks().forEach(track => track.stop());
       mediaStreamRef.current = null;
