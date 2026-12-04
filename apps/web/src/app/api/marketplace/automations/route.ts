@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Supabase JSONB workflow/agent configuration is validated at runtime. */
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SECRET_KEY=/(api.?key|secret|token|password|authorization|credential|integration.?id|account.?id|webhook.?url|refresh.?token)/i;
