@@ -1691,3 +1691,16 @@ body{
 .multi-agent-output>div small{font-size:10px;color:var(--text-muted,#aab6d0)}
 .multi-agent-output pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:12px;line-height:1.6;color:var(--text-muted,#aab6d0);margin:12px 0 0}
 @media(max-width:600px){.multi-agent-input{padding:14px}.multi-agent-footer{align-items:stretch}.multi-agent-footer button{width:100%}}
+
+/* Workflow recovery policy */
+.recovery-policy-card{display:grid;gap:14px;padding:16px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:13px;background:var(--surface,rgba(255,255,255,.025))}
+.recovery-policy-card .section-heading h3{display:flex;align-items:center;gap:7px;font-size:15px;margin:5px 0}
+.recovery-policy-card .section-heading p{font-size:12px;color:var(--text-muted,#aab6d0);margin:4px 0}
+.recovery-policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.recovery-policy-grid label{display:grid;gap:6px;font-size:12px;color:var(--text-muted,#aab6d0)}
+.recovery-policy-grid select,.recovery-policy-grid input{min-height:40px;width:100%;border:1px solid var(--border,rgba(255,255,255,.14));border-radius:9px;padding:8px 10px;background:var(--surface-raised,rgba(10,15,28,.7));color:inherit}
+.recovery-enabled{display:flex;align-items:flex-start;gap:9px;font-size:12px}
+.recovery-enabled input{accent-color:#42d9c3;margin-top:2px}
+.recovery-enabled span{display:grid;gap:3px}
+.recovery-enabled small,.recovery-policy-footer small{font-size:10px;line-height:1.5;color:var(--text-muted,#aab6d0)}
+.recovery-policy-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
