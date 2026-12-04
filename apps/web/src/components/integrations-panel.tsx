@@ -11,11 +11,11 @@ const providers = [
  {id:"github",name:"GitHub",hint:"Create issues and connect repository activity",detail:"Repositories · Issues",logo:"/brands/github.svg",tone:"github",category:"Developer tools"},
  {id:"microsoft",name:"Microsoft 365",hint:"Send email through Microsoft Graph",detail:"Outlook · Microsoft Graph",logo:"/brands/microsoft.svg",tone:"microsoft",category:"Productivity"},
  {id:"whatsapp",name:"WhatsApp Cloud API",hint:"Send approved WhatsApp messages and trigger workflows from inbound chats",detail:"WhatsApp Business Platform · Cloud API",logo:"/brands/whatsapp.svg",tone:"whatsapp",category:"Messaging"},
- {id:"instagram",name:"Instagram Business",hint:"Send approved replies to recent Instagram conversations within Meta's messaging window",detail:"Instagram Graph API · Messaging",logo:"",tone:"instagram",category:"Social media"},
- {id:"telegram",name:"Telegram Bot",hint:"Send workflow messages through a verified Telegram bot",detail:"Bot API · Messaging",logo:"",tone:"telegram",category:"Messaging"},
- {id:"discord",name:"Discord Webhooks",hint:"Send workflow alerts to Discord channels",detail:"Discord Webhook API · Notifications",logo:"",tone:"discord",category:"Communication"},
- {id:"twilio",name:"Twilio SMS",hint:"Send SMS through a verified Twilio sender number",detail:"Twilio Messaging API · SMS",logo:"",tone:"twilio",category:"Communication"},
- {id:"tavily",name:"Tavily Web Research",hint:"Search the live public web, collect sourced results and build research reports or scheduled price updates",detail:"Live web search · Research · Monitoring",logo:"",tone:"tavily",category:"Research"}
+ {id:"instagram",name:"Instagram Business",hint:"Send approved replies to recent Instagram conversations within Meta's messaging window",detail:"Instagram Graph API · Messaging",logo:"/brands/instagram.svg",tone:"instagram",category:"Social media"},
+ {id:"telegram",name:"Telegram Bot",hint:"Send workflow messages through a verified Telegram bot",detail:"Bot API · Messaging",logo:"/brands/telegram.svg",tone:"telegram",category:"Messaging"},
+ {id:"discord",name:"Discord Webhooks",hint:"Send workflow alerts to Discord channels",detail:"Discord Webhook API · Notifications",logo:"/brands/discord.svg",tone:"discord",category:"Communication"},
+ {id:"twilio",name:"Twilio SMS",hint:"Send SMS through a verified Twilio sender number",detail:"Twilio Messaging API · SMS",logo:"/brands/twilio.svg",tone:"twilio",category:"Communication"},
+ {id:"tavily",name:"Tavily Web Research",hint:"Search the live public web, collect sourced results and build research reports or scheduled price updates",detail:"Live web search · Research · Monitoring",logo:"/brands/tavily.svg",tone:"tavily",category:"Research"}
 ];
 export default function IntegrationsPanel({onManageCredentials}:{onManageCredentials?:()=>void}){
  const reduceMotion=useReducedMotion();
