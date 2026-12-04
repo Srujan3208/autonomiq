@@ -19,12 +19,13 @@ export async function POST(request: Request) {
   }
 
   const provider = body.provider.toLowerCase().trim();
-  const supported = ["openrouter", "groq", "gemini", "nvidia", "cohere"];
-  if (!supported.includes(provider)) return jsonError("Choose OpenRouter, Groq, Gemini, NVIDIA NIM or Cohere");
+  const supported = ["openrouter","groq","gemini","nvidia","coarena","openai","xai","deepseek","mistral","together","fireworks","cerebras","sambanova","cohere","deepinfra","qwen","moonshot"];
+  if (!supported.includes(provider)) return jsonError("Choose a supported model provider");
+  if (provider === "coarena" && body.coarenaConsent !== true) return jsonError("Review and acknowledge Coarena's data-use terms before connecting this provider", 400);
   if (body.apiKey.length < 12 || body.apiKey.length > 512) return jsonError("Invalid API key length");
 
   const { data, error } = await supabase.functions.invoke("provider-credentials", {
-    body: { workspaceId, provider, apiKey: body.apiKey }
+    body: { workspaceId, provider, apiKey: body.apiKey, coarenaConsent: body.coarenaConsent === true }
   });
   if (error || !data?.ok) {
     return jsonError(data?.error || error?.message || "Provider credential registration failed", 400);

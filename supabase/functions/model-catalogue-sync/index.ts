@@ -10,12 +10,24 @@ const configs:Record<string,ProviderConfig>={
  gemini:{name:"Google Gemini",base:"https://generativelanguage.googleapis.com/v1beta",envNames:["GEMINI_API_KEY","GOOGLE_GEMINI_API_KEY","GOOGLE_AI_API_KEY","GOOGLE_API_KEY"],kind:"gemini"},
  groq:{name:"Groq",base:"https://api.groq.com/openai/v1",envNames:["GROQ_API_KEY","GROQ_KEY"],kind:"openai"},
  nvidia:{name:"NVIDIA NIM",base:"https://integrate.api.nvidia.com/v1",envNames:["NVIDIA_NIM_API_KEY","NVIDIA_API_KEY","NIM_API_KEY"],kind:"openai"},
- coarena:{name:"Coarena",base:"https://coarena.ai/api/v1",envNames:["COARENA_API_KEY"],kind:"openai"}
+ coarena:{name:"Coarena",base:"https://coarena.ai/api/v1",envNames:["COARENA_API_KEY"],kind:"openai"},
+ openai:{name:"OpenAI",base:"https://api.openai.com/v1",envNames:["OPENAI_API_KEY"],kind:"openai"},
+ xai:{name:"xAI",base:"https://api.x.ai/v1",envNames:["XAI_API_KEY"],kind:"openai"},
+ deepseek:{name:"DeepSeek",base:"https://api.deepseek.com",envNames:["DEEPSEEK_API_KEY"],kind:"openai"},
+ mistral:{name:"Mistral AI",base:"https://api.mistral.ai/v1",envNames:["MISTRAL_API_KEY"],kind:"openai"},
+ together:{name:"Together AI",base:"https://api.together.xyz/v1",envNames:["TOGETHER_API_KEY"],kind:"openai"},
+ fireworks:{name:"Fireworks AI",base:"https://api.fireworks.ai/inference/v1",envNames:["FIREWORKS_API_KEY"],kind:"openai"},
+ cerebras:{name:"Cerebras",base:"https://api.cerebras.ai/v1",envNames:["CEREBRAS_API_KEY"],kind:"openai"},
+ sambanova:{name:"SambaNova",base:"https://api.sambanova.ai/v1",envNames:["SAMBANOVA_API_KEY"],kind:"openai"},
+ cohere:{name:"Cohere",base:"https://api.cohere.com/compatibility/v1",envNames:["COHERE_API_KEY","CO_API_KEY"],kind:"openai"},
+ deepinfra:{name:"DeepInfra",base:"https://api.deepinfra.com/v1/openai",envNames:["DEEPINFRA_API_KEY"],kind:"openai"},
+ qwen:{name:"Qwen / DashScope",base:"https://dashscope-intl.aliyuncs.com/compatible-mode/v1",envNames:["QWEN_API_KEY","DASHSCOPE_API_KEY"],kind:"openai"},
+ moonshot:{name:"Moonshot AI",base:"https://api.moonshot.ai/v1",envNames:["MOONSHOT_API_KEY"],kind:"openai"}
 };
 function envCredential(provider:string):{key:string;envName:string}|null{
  const all=Deno.env.toObject();
  for(const name of configs[provider].envNames){const value=all[name];if(value&&value.length>=12)return {key:value,envName:name};}
- const aliases:Record<string,RegExp>={openrouter:/OPENROUTER.*(API_KEY|TOKEN)$/i,gemini:/(GEMINI|GOOGLE_AI).*(API_KEY|TOKEN)$/i,groq:/GROQ.*(API_KEY|TOKEN)$/i,nvidia:/(NVIDIA|NIM).*(API_KEY|TOKEN)$/i,coarena:/COARENA.*(API_KEY|TOKEN)$/i};
+ const aliases:Record<string,RegExp>={openrouter:/OPENROUTER.*(API_KEY|TOKEN)$/i,gemini:/(GEMINI|GOOGLE_AI).*(API_KEY|TOKEN)$/i,groq:/GROQ.*(API_KEY|TOKEN)$/i,nvidia:/(NVIDIA|NIM).*(API_KEY|TOKEN)$/i,coarena:/COARENA.*(API_KEY|TOKEN)$/i,openai:/OPENAI.*(API_KEY|TOKEN)$/i,xai:/XAI.*(API_KEY|TOKEN)$/i,deepseek:/DEEPSEEK.*(API_KEY|TOKEN)$/i,mistral:/MISTRAL.*(API_KEY|TOKEN)$/i,together:/TOGETHER.*(API_KEY|TOKEN)$/i,fireworks:/FIREWORKS.*(API_KEY|TOKEN)$/i,cerebras:/CEREBRAS.*(API_KEY|TOKEN)$/i,sambanova:/SAMBANOVA.*(API_KEY|TOKEN)$/i,cohere:/COHERE.*(API_KEY|TOKEN)$/i,deepinfra:/DEEPINFRA.*(API_KEY|TOKEN)$/i,qwen:/QWEN.*(API_KEY|TOKEN)$/i,moonshot:/MOONSHOT.*(API_KEY|TOKEN)$/i};
  const re=aliases[provider];if(re){for(const [name,value] of Object.entries(all)){if(re.test(name)&&value.length>=12)return {key:value,envName:name};}}
  return null;
 }
@@ -66,26 +78,31 @@ Deno.serve(async req=>{
   if(auth.error||!user)return json({error:"Unauthorized"},401);
  }
  const body=await req.json().catch(()=>({})),wid=String(body.workspaceId??"");if(!wid)return json({error:"workspaceId required"},400);
+ let workspaceOwnerId:string|null=null;
  if(internalCall){
-  const {data:workspace,error}=await admin.from("workspaces").select("id").eq("id",wid).maybeSingle();
+  const {data:workspace,error}=await admin.from("workspaces").select("id,owner_id").eq("id",wid).maybeSingle();
   if(error||!workspace)return json({error:"Workspace not found"},404);
+  workspaceOwnerId=String(workspace.owner_id??"");
  }else{
   const [ws,mem]=await Promise.all([
    admin.from("workspaces").select("id").eq("id",wid).eq("owner_id",user.id).maybeSingle(),
    admin.from("workspace_members").select("role").eq("workspace_id",wid).eq("user_id",user.id).not("accepted_at","is",null).limit(1)
   ]);
   if(ws.error||mem.error)return json({error:"Workspace access lookup failed"},500);
-  if(!ws.data&&!["owner","admin"].includes(String(mem.data?.[0]?.role)))return json({error:"Workspace owner/admin required"},403);
+  if(!ws.data&&!["owner","admin","editor"].includes(String(mem.data?.[0]?.role)))return json({error:"Workspace owner/admin required"},403);
  }
  const results:any[]=[];
  for(const provider of Object.keys(configs)){
   const c=configs[provider];
   try{
-   const {data:existing,error:existingError}=await admin.from("model_providers").select("id,credential_secret_id,default_model,base_url,enabled").eq("workspace_id",wid).eq("provider",provider).maybeSingle();
+   const syncOwnerId=internalCall?String(workspaceOwnerId??""):user.id;
+   if(!syncOwnerId)throw new Error("Workspace provider owner could not be resolved");
+   const {data:existing,error:existingError}=await admin.from("model_providers").select("id,credential_secret_id,default_model,base_url,enabled,owner_user_id,sharing_scope").eq("workspace_id",wid).eq("provider",provider).eq("owner_user_id",syncOwnerId).maybeSingle();
    if(existingError)throw new Error("Provider registry lookup failed");
+   if(internalCall&&existing&&existing.sharing_scope!=="workspace"){results.push({provider,status:"private_credential_not_shared"});continue;}
    let key:string|null=null,secretId=existing?.credential_secret_id??null,sourceName="vault";
    if(secretId){const read=await admin.rpc("read_vault_secret",{p_secret_id:secretId});if(!read.error&&typeof read.data==="string"&&read.data.length>=12)key=read.data;}
-   if(!key){
+   if(!key&&internalCall){
     const env=envCredential(provider);
     if(env){
      key=env.key;sourceName="edge_environment";
@@ -96,10 +113,10 @@ Deno.serve(async req=>{
    }
    if(!key||!secretId){results.push({provider,status:"credential_not_detected"});continue;}
    const {data:providerRow,error:upsertError}=await admin.from("model_providers").upsert({
-    workspace_id:wid,provider,display_name:c.name,base_url:c.base,credential_secret_id:secretId,enabled:true,
-    default_model:existing?.default_model??null,created_by:user?.id??null,
+    workspace_id:wid,provider,owner_user_id:syncOwnerId,sharing_scope:internalCall?"workspace":(existing?.sharing_scope??"private"),display_name:c.name,base_url:c.base,credential_secret_id:secretId,enabled:true,
+    default_model:existing?.default_model??null,created_by:existing?.owner_user_id??user?.id??syncOwnerId,
     configuration:{adapter:c.kind,credential_source:sourceName,credential_validated:true,last_catalogue_sync_at:new Date().toISOString()}
-   },{onConflict:"workspace_id,provider"}).select("id").single();
+   },{onConflict:"workspace_id,provider,owner_user_id"}).select("id").single();
    if(upsertError||!providerRow)throw new Error("Provider registry upsert failed");
    const raw=await getCatalogue(provider,key);
    const rows=modelRows(provider,providerRow.id,wid,raw);
@@ -107,6 +124,8 @@ Deno.serve(async req=>{
     const {error}=await admin.from("provider_models").upsert(rows.slice(i,i+100),{onConflict:"provider_id,model_id"});
     if(error)throw new Error("Model catalogue upsert failed");
    }
+   const {error:catalogueMetaError}=await admin.from("model_providers").update({configuration:{adapter:c.kind,credential_source:sourceName,credential_validated:true,last_catalogue_sync_at:new Date().toISOString(),catalogue_count:rows.length}}).eq("id",providerRow.id).eq("workspace_id",wid);
+   if(catalogueMetaError)throw new Error("Provider catalogue metadata update failed");
    const {data:previousHealth,error:previousHealthError}=await admin.from("provider_health").select("status,consecutive_failures,last_error_code,cooldown_until,last_latency_ms,metadata").eq("workspace_id",wid).eq("provider_id",providerRow.id).maybeSingle();
    if(previousHealthError)throw new Error("Provider health lookup failed");
    const preserveDegraded=previousHealth?.status==="degraded"||previousHealth?.status==="down";
