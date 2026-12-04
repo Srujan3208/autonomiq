@@ -191,7 +191,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  const incoming=input&&typeof input==="object"?input:{};
   const workflowOutputs=incoming.__workflowOutputs&&typeof incoming.__workflowOutputs==="object"?incoming.__workflowOutputs:{};
   const outputEntries=Object.entries(workflowOutputs);
-  const latestOutput=outputEntries.length?outputEntries[outputEntries.length-1][1]:undefined;
+  const structuredEntries=outputEntries.filter(([,output]:any)=>output&&typeof output==="object"&&!Array.isArray(output)&&["value","text","summary","content","result","data","results","items"].some((key:string)=>output[key]!==undefined&&output[key]!==null));
+  const latestOutput=structuredEntries.length?structuredEntries[structuredEntries.length-1][1]:(outputEntries.length?outputEntries[outputEntries.length-1][1]:undefined);
   const unresolvedTemplates:string[]=[];
   const outputText=(output:any):any=>{
    if(output===undefined||output===null)return undefined;
@@ -215,7 +216,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
     if(!path||["output","text","value","result","summary","content","data","items","results"].includes(path)){
      const selected=path&& !["output","text","result"].includes(path)?output[path]:output;
      const rendered=outputText(selected);
-     if(rendered===undefined){unresolvedTemplates.push(nodeId+(path?"."+path:""));return _match;}
+     if(rendered===undefined||(typeof rendered==="string"&&!rendered.trim())){unresolvedTemplates.push(nodeId+(path?"."+path:""));return _match;}
      return typeof rendered==="string"?rendered:JSON.stringify(rendered);
     }
     const selected=path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],output);
