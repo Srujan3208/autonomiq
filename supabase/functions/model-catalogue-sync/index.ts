@@ -69,6 +69,7 @@ Deno.serve(async req=>{
  if(internalCall){
   const {data:workspace,error}=await admin.from("workspaces").select("id,owner_id").eq("id",wid).maybeSingle();
   if(error||!workspace)return json({error:"Workspace not found"},404);
+  workspaceOwnerId=String(workspace.owner_id??"");
  }else{
   const [ws,mem]=await Promise.all([
    admin.from("workspaces").select("id").eq("id",wid).eq("owner_id",user.id).maybeSingle(),
@@ -77,11 +78,12 @@ Deno.serve(async req=>{
   if(ws.error||mem.error)return json({error:"Workspace access lookup failed"},500);
   if(!ws.data&&!["owner","admin","editor"].includes(String(mem.data?.[0]?.role)))return json({error:"Workspace owner/admin required"},403);
  }
+ let workspaceOwnerId:string|null=null;
  const results:any[]=[];
  for(const provider of Object.keys(configs)){
   const c=configs[provider];
   try{
-   const syncOwnerId=internalCall?String(workspace.owner_id??""):user.id;
+   const syncOwnerId=internalCall?String(workspaceOwnerId??""):user.id;
    if(!syncOwnerId)throw new Error("Workspace provider owner could not be resolved");
    const {data:existing,error:existingError}=await admin.from("model_providers").select("id,credential_secret_id,default_model,base_url,enabled,owner_user_id,sharing_scope").eq("workspace_id",wid).eq("provider",provider).eq("owner_user_id",syncOwnerId).maybeSingle();
    if(existingError)throw new Error("Provider registry lookup failed");
