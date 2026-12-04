@@ -1621,3 +1621,22 @@ body{
 .memory-actions button{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border,rgba(255,255,255,.14));border-radius:8px;padding:6px 9px;background:transparent;color:inherit;font-size:11px;cursor:pointer}
 .memory-actions button.danger{color:#ff8d8d}
 @media(max-width:600px){.memory-form-grid{grid-template-columns:1fr}.memory-create-card{padding:14px}}
+
+/* Agent and automation marketplace */
+.marketplace-panel{display:grid;gap:18px;margin-top:18px}
+.marketplace-publish-card{padding:18px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:14px;background:var(--surface,rgba(255,255,255,.025));display:grid;gap:12px}
+.marketplace-publish-card h3,.marketplace-list-head h3{display:flex;align-items:center;gap:8px;margin:0;font-size:15px}
+.marketplace-publish-card label{display:grid;gap:6px;font-size:12px;color:var(--text-muted,#aab6d0)}
+.marketplace-publish-card input,.marketplace-publish-card select,.marketplace-publish-card textarea{width:100%;min-width:0;border:1px solid var(--border,rgba(255,255,255,.14));border-radius:9px;padding:10px 11px;background:var(--surface-raised,rgba(10,15,28,.7));color:inherit;font:inherit;font-size:13px}
+.marketplace-form-grid{display:grid;grid-template-columns:1.2fr 1fr .8fr;gap:12px}
+.marketplace-publish-footer,.marketplace-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.marketplace-publish-footer small{font-size:11px;color:var(--text-muted,#aab6d0)}
+.marketplace-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.marketplace-card{padding:16px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:13px;background:var(--surface,rgba(255,255,255,.025));min-width:0;display:flex;flex-direction:column;gap:10px}
+.marketplace-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.marketplace-category,.marketplace-visibility{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--text-muted,#aab6d0);text-transform:capitalize}
+.marketplace-card h3{margin:0;font-size:15px;overflow-wrap:anywhere}
+.marketplace-card p{margin:0;color:var(--text-muted,#aab6d0);font-size:12px;line-height:1.5;min-height:36px}
+.marketplace-card-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:10px;color:var(--text-muted,#aab6d0);margin-top:auto}
+.marketplace-card .integration-connect{width:100%;justify-content:center}
+@media(max-width:680px){.marketplace-form-grid{grid-template-columns:1fr}.marketplace-publish-card{padding:14px}}
