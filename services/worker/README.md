@@ -4,7 +4,7 @@ AUTONOMIQ production uses **Vercel + Supabase Project2**. Supabase owns the dura
 
 ## Website Lab — production browser runner
 
-The primary Website Lab worker is the Supabase-scheduled `website-audit-browserless-worker` Edge Function. It reports the `browserless` heartbeat, claims durable `website_audit_jobs`, and calls Browserless Cloud's managed Chromium API. `.github/workflows/website-audit-runner.yml` remains a manual emergency fallback.
+The primary Website Lab worker is the Supabase-triggered `website-audit-browserless-worker` Edge Function. It reports the `browserless` heartbeat, claims durable `website_audit_jobs` with `SKIP LOCKED`, and calls Browserless Cloud's managed Chromium API. `.github/workflows/website-audit-runner.yml` remains a manual emergency fallback.
 
 - Supabase Cron invokes the Browserless worker every minute. When a workspace has connected Browserless, queued audits are claimed automatically. The GitHub fallback is not needed for normal customer operation.
 - Uses Python 3.12 and Playwright 1.56.0 with Chromium on an isolated GitHub-hosted Linux runner.
