@@ -24,6 +24,26 @@ const catalog = [
   { id: "moonshot", name: "Moonshot AI", hint: "Connect your own Moonshot AI API key" },
 ];
 
+const keyGuides:Record<string,{label:string;url:string;source:string}>={
+ openrouter:{label:"OpenRouter API key",url:"https://openrouter.ai/settings/keys",source:"OpenRouter dashboard"},
+ groq:{label:"Groq API key",url:"https://console.groq.com/keys",source:"Groq Console"},
+ gemini:{label:"Google AI Studio API key",url:"https://aistudio.google.com/app/apikey",source:"Google AI Studio"},
+ nvidia:{label:"NVIDIA NIM API key",url:"https://build.nvidia.com/settings/api-keys",source:"NVIDIA Build"},
+ coarena:{label:"Coarena API key",url:"https://coarena.ai/developers",source:"Coarena developer portal"},
+ openai:{label:"OpenAI API key",url:"https://platform.openai.com/api-keys",source:"OpenAI Platform"},
+ xai:{label:"xAI API key",url:"https://console.x.ai/",source:"xAI Console"},
+ deepseek:{label:"DeepSeek API key",url:"https://platform.deepseek.com/api_keys",source:"DeepSeek Platform"},
+ mistral:{label:"Mistral API key",url:"https://console.mistral.ai/api-keys/",source:"Mistral Console"},
+ together:{label:"Together AI API key",url:"https://api.together.ai/settings/api-keys",source:"Together AI dashboard"},
+ fireworks:{label:"Fireworks API key",url:"https://fireworks.ai/account/api-keys",source:"Fireworks dashboard"},
+ cerebras:{label:"Cerebras API key",url:"https://cloud.cerebras.ai/",source:"Cerebras Cloud"},
+ sambanova:{label:"SambaNova API key",url:"https://cloud.sambanova.ai/apis",source:"SambaNova Cloud"},
+ cohere:{label:"Cohere API key",url:"https://dashboard.cohere.com/api-keys",source:"Cohere dashboard"},
+ deepinfra:{label:"DeepInfra API key",url:"https://deepinfra.com/dash/api_keys",source:"DeepInfra dashboard"},
+ qwen:{label:"Qwen / DashScope API key",url:"https://bailian.console.aliyun.com/",source:"Alibaba Cloud Model Studio"},
+ moonshot:{label:"Moonshot API key",url:"https://platform.moonshot.ai/console/api-keys",source:"Moonshot platform"}
+};
+
 const providerMarks:Record<string,{label:string;color:string;background:string}>={
  openrouter:{label:"OR",color:"#fff",background:"#5146d8"},groq:{label:"G",color:"#fff",background:"#ef5b35"},gemini:{label:"✦",color:"#fff",background:"#4285f4"},nvidia:{label:"N",color:"#101820",background:"#76b900"},coarena:{label:"C",color:"#fff",background:"#b7791f"},openai:{label:"AI",color:"#fff",background:"#147d64"},xai:{label:"𝕏",color:"#fff",background:"#171717"},deepseek:{label:"DS",color:"#fff",background:"#2468d8"},mistral:{label:"M",color:"#1b1b1b",background:"#f59e0b"},together:{label:"T",color:"#fff",background:"#d97706"},fireworks:{label:"FW",color:"#fff",background:"#ea580c"},cerebras:{label:"C",color:"#fff",background:"#2563eb"},sambanova:{label:"SN",color:"#fff",background:"#6d28d9"},cohere:{label:"co",color:"#fff",background:"#315a4a"},deepinfra:{label:"DI",color:"#fff",background:"#4f46e5"},qwen:{label:"Q",color:"#fff",background:"#7c3aed"},moonshot:{label:"K",color:"#fff",background:"#1d4ed8"}
 };
@@ -102,13 +122,14 @@ export default function ModelProviderConnections() {
     </div>
     {selected === "coarena" && <div style={{ margin: "0 0 14px", padding: 12, border: "1px solid rgba(245,158,11,.35)", borderRadius: 10, background: "rgba(245,158,11,.07)", fontSize: 12 }}><b>Coarena data-use notice</b><p style={{ margin: "6px 0" }}>Coarena states that every prompt, reply, reasoning trace and tool call is stored and may be used in datasets licensed to third parties. It says this data cannot be withdrawn later. Never send sensitive personal data, passwords, API keys, government identifiers or another person&apos;s information without their consent. You must be 18 or older, and must accept Coarena&apos;s current terms in your Coarena account before connecting.</p><a href="https://coarena.ai/developers" target="_blank" rel="noreferrer">Review Coarena API terms and documentation</a><label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 10 }}><input type="checkbox" checked={coarenaConsent} onChange={e => setCoarenaConsent(e.target.checked)} /><span>I have reviewed the provider terms and want to connect this key.</span></label></div>}
     <div style={{ display: "grid", gridTemplateColumns: "minmax(130px, .7fr) minmax(180px, 1fr) auto", gap: 9, alignItems: "end" }}>
+    {keyGuides[selected] && <p style={{ gridColumn: "1 / -1", margin: "0 0 8px", fontSize: 11, color: "var(--text-muted, #9aa4b2)" }}>Required credential: <b>{keyGuides[selected].label}</b>. Get it from <a href={keyGuides[selected].url} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>{keyGuides[selected].source}</a>. The key is stored in Supabase Vault and never returned to this page.</p>}
       <label style={{ display: "grid", gap: 6, fontSize: 12 }}>Provider
         <select value={selected} onChange={e => { setSelected(e.target.value); setCoarenaConsent(false); }} style={{ minHeight: 42, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}>
           {catalog.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
-      <label style={{ display: "grid", gap: 6, fontSize: 12 }}>API key
-        <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Paste provider API key" style={{ minHeight: 42, minWidth: 0, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}/>
+      <label style={{ display: "grid", gap: 6, fontSize: 12 }}>{keyGuides[selected]?.label || "API key"}
+        <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={"Paste " + (keyGuides[selected]?.label || "provider API key")} style={{ minHeight: 42, minWidth: 0, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}/>
       </label>
       <button type="button" className="integration-connect" disabled={saving || apiKey.trim().length < 12 || (selected === "coarena" && !coarenaConsent)} onClick={() => void connect()}>{saving ? <Loader2 size={15} className="spin"/> : <Plus size={15}/>} Verify & save</button>
     </div>
