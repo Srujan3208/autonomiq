@@ -8,7 +8,7 @@ const json=(x:unknown,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return json({error:{code:"METHOD_NOT_ALLOWED"}},405);
- const bearer=(req.headers.get("Authorization")??"").replace(/^Bearer\\s+/i,"");
+ const bearer=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");
  if(!bearer)return json({error:{code:"UNAUTHORIZED"}},401);
  const client=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+bearer}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data:{user},error:authError}=await client.auth.getUser(bearer);

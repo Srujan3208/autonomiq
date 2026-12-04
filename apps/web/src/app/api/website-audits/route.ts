@@ -62,9 +62,12 @@ export async function GET(request: Request) {
     return Response.json({ job }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.searchParams.get("runner") === "1") {
-    const { data: runnerRows } = await supabase.rpc("get_website_audit_runner_status");
+    const [{ data: runnerRows }, { data: browserlessIntegration }] = await Promise.all([
+      supabase.rpc("get_website_audit_runner_status"),
+      supabase.from("integrations").select("id").eq("workspace_id", workspaceId).eq("provider", "browserless").eq("status", "connected").eq("connected_by", user.id).maybeSingle(),
+    ]);
     const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
-    return Response.json({ runnerStatus }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ runnerStatus, browserlessConfigured: Boolean(browserlessIntegration?.id) }, { headers: { "Cache-Control": "no-store" } });
   }
 
   const { data, error } = await supabase.from("website_audit_jobs")
@@ -72,9 +75,12 @@ export async function GET(request: Request) {
     .eq("workspace_id", workspaceId).eq("user_id", user.id)
     .order("created_at", { ascending: false }).limit(100);
   if (error) return jsonError("Could not load website audit history.", 500);
-  const { data: runnerRows } = await supabase.rpc("get_website_audit_runner_status");
+  const [{ data: runnerRows }, { data: browserlessIntegration }] = await Promise.all([
+    supabase.rpc("get_website_audit_runner_status"),
+    supabase.from("integrations").select("id").eq("workspace_id", workspaceId).eq("provider", "browserless").eq("status", "connected").eq("connected_by", user.id).maybeSingle(),
+  ]);
   const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
-  return Response.json({ jobs: data ?? [], runnerStatus }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ jobs: data ?? [], runnerStatus, browserlessConfigured: Boolean(browserlessIntegration?.id) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 
