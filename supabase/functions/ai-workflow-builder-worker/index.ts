@@ -7,6 +7,114 @@ const redact=(x:any):any=>{if(Array.isArray(x))return x.map(redact);if(!x||typeo
 const safeError=(result:any,status:number)=>{const code=String(result?.error?.code??(status===429?"RATE_LIMITED":status>=500?"MODEL_PROVIDER_FAILURE":"MODEL_REQUEST_FAILED")).slice(0,80);const message=String(result?.error?.message??"The AI provider could not complete the request.").slice(0,240);const attempts=result?.error?.attempts??result?.attempts;return {code,message,attempts:Array.isArray(attempts)?attempts.slice(0,8).map((a:any)=>({provider:String(a.provider??"unknown").slice(0,50),model:String(a.model??"").slice(0,100),status:Number(a.status??0)||null,code:String(a.code??"PROVIDER_ERROR").slice(0,80),message:String(a.message??"").slice(0,180)})):[]};};
 async function heartbeat(id:string,workerId:string,stage:string,progress:number){const {data,error}=await admin.rpc("heartbeat_ai_builder_job",{p_job_id:id,p_worker_id:workerId,p_stage:stage,p_progress:progress});if(error||data!==true)throw new Error("JOB_LEASE_LOST");}
 
+function parseWorkflowJson(raw:string):any{
+ const source=String(raw??"").trim().replace(/^\uFEFF/,"");
+ const fenced=source.match(/^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i);
+ const text=fenced?fenced[1]:source;
+ const start=text.indexOf("{");
+ if(start<0)throw new Error("The AI provider did not return a JSON object");
+ let depth=0,quoted=false,escaped=false;
+ for(let i=start;i<text.length;i++){
+  const ch=text[i];
+  if(quoted){if(escaped)escaped=false;else if(ch==="\\")escaped=true;else if(ch==='"')quoted=false;continue;}
+  if(ch==='"'){quoted=true;continue;}
+  if(ch==="{")depth++;
+  else if(ch==="}"){
+   depth--;
+   if(depth===0){const value=JSON.parse(text.slice(start,i+1));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Workflow JSON root must be an object");return value;}
+  }
+ }
+ throw new Error("The AI provider returned incomplete or truncated workflow JSON");
+}
+function normalizeWorkflowSpec(parsed:any,clarificationResponse:string,accountEmail:string,prompt:string){
+ if(!parsed||typeof parsed!=="object")return parsed;
+ const definition=parsed.definition??parsed.workflowDefinition??parsed.workflow??(Array.isArray(parsed.nodes)?{nodes:parsed.nodes,edges:parsed.edges??[]}:null);
+ if(!definition||!Array.isArray(definition.nodes))return parsed;
+ definition.edges=Array.isArray(definition.edges)?definition.edges:[];
+ const nodes=definition.nodes;
+ const byId=new Map(nodes.map((node:any)=>[String(node?.id??""),node]));
+ const answer=String(clarificationResponse??"");
+ const toMatch=answer.match(/(?:^|\n)\s*(?:to|recipient(?:\s+email\s+address)?|email\s+address)\s*:\s*([^\s\n]+)/i);
+ const subjectMatch=answer.match(/(?:^|\n)\s*subject\s*:\s*([^\n]+)/i);
+ const messageMatch=answer.match(/(?:^|\n)\s*(?:message|body|email\s+message)\s*:\s*([\s\S]*?)(?=\n\s*(?:schedule|date|time|timezone)\s*:|$)/i);
+ const suppliedBody=String(messageMatch?.[1]??"").trim();
+ const bodyIsPlaceholder=/(?:will\s+be\s+inserted|insert(?:ed)?\s+here|previous\s+step|placeholder|ai\s+agent\s+based\s+on\s+live)/i.test(suppliedBody);
+ const upstreamAgent=(targetId:string)=>{
+  const queue=[targetId],seen=new Set<string>([targetId]);
+  while(queue.length){
+   const current=queue.shift()!;
+   for(const edge of definition.edges.filter((e:any)=>String(e?.target??"")===current)){
+    const sourceId=String(edge?.source??"");if(!sourceId||seen.has(sourceId))continue;seen.add(sourceId);
+    const source=byId.get(sourceId) as any;
+    const category=String(source?.data?.category??source?.type??"").toLowerCase();
+    if(category==="agent")return source;
+    queue.push(sourceId);
+   }
+  }
+  return null;
+ };
+ const rewriteAgentAnswer=(value:string)=>{
+  return value.replace(/\{\{\s*([A-Za-z0-9_-]+)\.answer\s*\}\}/g,(whole,id)=>{
+   const source=byId.get(id) as any;
+   return String(source?.data?.category??source?.type??"").toLowerCase()==="agent"?"{{"+id+".text}}":whole;
+  });
+ };
+ for(const node of nodes){
+  if(!node||typeof node!=="object")continue;
+  node.data=node.data&&typeof node.data==="object"?node.data:{};
+  const category=String(node.data.category??node.type??"").toLowerCase();
+  const cfg=node.data.config&&typeof node.data.config==="object"?node.data.config:(node.data.config={});
+  if(category==="trigger"){
+   const trigger=cfg.trigger??cfg.type??cfg.triggerType;
+   if(trigger)cfg.trigger=trigger;
+  }
+  if(category==="agent"){
+   if(typeof cfg.input==="string")cfg.input=rewriteAgentAnswer(cfg.input);
+  }
+  if(category!=="integration")continue;
+  const action=String(cfg.action??"");
+  const params=cfg.params&&typeof cfg.params==="object"&&!Array.isArray(cfg.params)?cfg.params:{};
+  const existing=cfg.payload&&typeof cfg.payload==="object"&&!Array.isArray(cfg.payload)?cfg.payload:{};
+  const payload:any={...params};
+  const fieldsByAction:any={
+   "web.search":["query","search","maxResults","searchDepth","topic","timeRange"],
+   "gmail.send":["to","subject","body","attachments"],
+   "gmail.search":["query","maxResults","pageToken"],
+   "gmail.digest":["query","maxResults"],
+   "gmail.get":["messageId"],
+   "gmail.reply":["messageId","body","text"],
+   "sheets.append":["spreadsheetId","range","values"],
+   "browser.open":["url"],"browser.inspect":["url"],
+   "chat.postMessage":["channel","text"],"issues.create":["owner","repo","title","body"],
+   "whatsapp.send":["to","text"],"mail.send":["to","subject","body","message"]
+  };
+  for(const key of fieldsByAction[action]??[]){
+   if((payload[key]===undefined||payload[key]===null||payload[key]==="")&&cfg[key]!==undefined)payload[key]=cfg[key];
+  }
+  Object.assign(payload,existing);
+  if(action==="web.search"&&!String(payload.query??"").trim())payload.query=String(payload.search??"").trim();
+  if(action==="gmail.send"){
+   if(toMatch?.[1])payload.to=toMatch[1].replace(/[>,;]+$/,"");
+   if(subjectMatch?.[1])payload.subject=subjectMatch[1].trim().slice(0,250);
+   if(suppliedBody&&!bodyIsPlaceholder)payload.body=suppliedBody;
+   if(typeof payload.body==="string")payload.body=rewriteAgentAnswer(payload.body);
+   const producer=upstreamAgent(String(node.id??""));
+   if((!String(payload.body??"").trim()||bodyIsPlaceholder)&&producer)payload.body="{{"+String(producer.id)+".text}}";
+   if(!payload.to&&/\b(?:email\s+me|send\s+me|my\s+email|my\s+account)\b/i.test(prompt))payload.to=accountEmail;
+   if(!String(payload.subject??"").trim())payload.subject="Message from AUTONOMIQ";
+   if(payload.to&&String(payload.body??"").trim()){
+    const template=/\{\{[^{}]+\}\}/.test(String(payload.body));
+    parsed.emailDraft={to:String(payload.to),subject:String(payload.subject),body:template?"The result from the preceding AI step will be added here after the research completes.":String(payload.body),schedule:"now",date:"",time:"",timezone:"Asia/Kolkata"};
+   }
+  }
+  cfg.payload=payload;
+  delete cfg.params;
+ }
+ parsed.definition=definition;
+ return parsed;
+}
+
+
 function localParts(date:Date,timezone:string){
  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(p=>[p.type,p.value]));
  return {year:Number(parts.year),month:Number(parts.month),day:Number(parts.day),hour:Number(parts.hour),minute:Number(parts.minute)};
@@ -189,20 +297,42 @@ async function process(job:any,workerId:string){
  const weeklyEmailReportIntent=/\b(?:read|check|summari[sz]e|digest|organis[sz]e|organize)\b/i.test(userPrompt)&&/\b(?:email|mail|gmail|inbox)\b/i.test(userPrompt)&&/\b(?:pdf|docx)\b/i.test(userPrompt);
 let result:any={};
  let parsed:any;
- if(weeklyEmailReportIntent){
+ const resumePlanId=String(job.result?.parentPlanId??((job.parent_job_id||job.clarification_response)?(job.result?.planId??""):""));
+ if(resumePlanId){
+  const {data:savedPlan,error:savedPlanError}=await admin.from("ai_request_plans").select("request_plan").eq("id",resumePlanId).eq("workspace_id",job.workspace_id).eq("user_id",job.created_by).maybeSingle();
+  if(savedPlanError)throw Object.assign(new Error("Could not load the saved workflow while resuming your answers"),{code:"RESUME_PLAN_LOOKUP_FAILED"});
+  const saved=savedPlan?.request_plan;
+  const savedDefinition=saved?.workflowDefinition;
+  if(saved&&Array.isArray(savedDefinition?.nodes)&&Array.isArray(savedDefinition?.edges)){
+   job.result={...((job.result&&typeof job.result==="object")?job.result:{}),parentPlanId:resumePlanId};
+   parsed={name:String(saved.name??"Resumed AUTONOMIQ workflow"),description:String(saved.description??job.prompt??""),definition:savedDefinition,emailDraft:saved.emailDraft??null};
+   result={model:"saved-workflow-resume",provider:"autonomiq"};
+  }
+ }
+ if(!parsed&&weeklyEmailReportIntent){
   result={model:"AUTONOMIQ deterministic weekly email compiler",provider:"autonomiq"};
   parsed={name:"Weekly Email Summary and Action Report",description:"Read the last seven days of Gmail, analyze messages and generate the requested report files.",definition:null};
  }else{
   const messages=[{role:"system",content:systemPrompt},{role:"user",content:job.prompt+(job.clarification_response?"\n\nUSER CLARIFICATION / CREDENTIAL CONNECTION CONTEXT:\n"+job.clarification_response:"")}];
-  const callCompiler=async(maxTokens:number)=>fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json","x-request-id":"ai-builder-"+job.id+"-attempt-"+job.attempts+"-t"+maxTokens},body:JSON.stringify({workspaceId:job.workspace_id,userId:job.created_by,task:"json",responseFormat:"json",mode:"auto",maxTokens,temperature:0.1,messages}),signal:AbortSignal.timeout(55000)});
-  let response=await callCompiler(950);
-  if(response.status===413)response=await callCompiler(550);
+  const callCompiler=async(maxTokens:number,mode:"auto"|"fallback"="auto",requestMessages:any[]=messages)=>fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json","x-request-id":"ai-builder-"+job.id+"-attempt-"+job.attempts+"-t"+maxTokens+"-"+mode},body:JSON.stringify({workspaceId:job.workspace_id,userId:job.created_by,task:"json",responseFormat:"json",mode,maxTokens,temperature:0.05,messages:requestMessages}),signal:AbortSignal.timeout(55000)});
+  let response=await callCompiler(4200);
+  if(response.status===413)response=await callCompiler(3000,"fallback");
   result=await response.json().catch(()=>({}));
   if(!response.ok||!result?.ok)throw Object.assign(new Error(safeError(result,response.status).message),{code:safeError(result,response.status).code,details:safeError(result,response.status)});
   await heartbeat(job.id,""+workerId,"validating_workflow_graph",75);
-  const raw=String(result.content??"").trim().replace(/^\x60\x60\x60(?:json)?/i,"").replace(/\x60\x60\x60$/,"").trim();
-  try{parsed=JSON.parse(raw);}catch{throw Object.assign(new Error("AI provider returned invalid workflow JSON. Retry with a clearer request."),{code:"INVALID_MODEL_OUTPUT"});}
+  let raw=String(result.content??"");
+  try{parsed=parseWorkflowJson(raw);}catch(firstParseError){
+   await heartbeat(job.id,workerId,"repairing_invalid_workflow_json",78);
+   const retryMessages=[...messages,{role:"assistant",content:raw.slice(0,12000)},{role:"user",content:"Your previous response was not a complete valid JSON object. Return the entire workflow again as one valid JSON object only. No markdown fences, no prose, no comments. Required root shape: {name,description,definition:{nodes:[],edges:[]},requirements:[],questions:[]}. Each integration node must use data.config.integrationId, data.config.action and data.config.payload (never params or top-level to/body/query). Each agent node must use data.config.systemPrompt. Use the connected integration IDs and enabled node kinds from the system message. Make the graph complete and concise."}];
+   const retryResponse=await callCompiler(5200,"fallback",retryMessages);
+   const retryResult=await retryResponse.json().catch(()=>({}));
+   if(!retryResponse.ok||!retryResult?.ok)throw Object.assign(new Error(safeError(retryResult,retryResponse.status).message),{code:safeError(retryResult,retryResponse.status).code,details:safeError(retryResult,retryResponse.status)});
+   raw=String(retryResult.content??"");
+   result=retryResult;
+   try{parsed=parseWorkflowJson(raw);}catch(secondParseError){throw Object.assign(new Error("The AI provider returned incomplete workflow JSON twice. AUTONOMIQ retried with a fallback model, but no valid workflow could be recovered. Check the provider's model availability or select another JSON-capable model."),{code:"INVALID_MODEL_OUTPUT",details:{firstError:String(firstParseError).slice(0,160),retryError:String(secondParseError).slice(0,160),provider:result.provider??null,model:result.model??null}});}
+  }
  }
+ parsed=normalizeWorkflowSpec(parsed,String(job.clarification_response??""),accountEmail,userPrompt);
  let questions=Array.isArray(parsed.questions)?parsed.questions.filter((q:any)=>typeof q==="string"&&q.trim()).slice(0,8):[];
  let requirements=Array.isArray(parsed.requirements)?parsed.requirements.slice(0,12):[];
  const serializedWorkflow=JSON.stringify(parsed);
@@ -216,7 +346,7 @@ let result:any={};
  if(requirements.length||questions.length){
   const normalized=requirements.length?requirements:questions.map((message:string)=>({type:"clarification",message}));
   const planId=await persistRequestPlan(job,parsed,null,normalized,"awaiting_input",undefined,result.model??null,result.provider??null);
-  const {error}=await admin.from("ai_builder_jobs").update({status:"needs_input",stage:normalized.some((r:any)=>/credential|integration|provider/i.test(String(r.type??"")+" "+String(r.provider??"")) )?"needs_integration":"needs_clarification",progress:100,requirements:normalized,result:{questions,emailDraft:parsed.emailDraft??null,planId},error:null,locked_by:null,locked_at:null,lease_expires_at:null,finished_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",job.id).eq("locked_by",workerId);
+  const {error}=await admin.from("ai_builder_jobs").update({status:"needs_input",stage:normalized.some((r:any)=>/credential|integration|provider/i.test(String(r.type??"")+" "+String(r.provider??"")) )?"needs_integration":"needs_clarification",progress:100,requirements:normalized,result:{...((job.result&&typeof job.result==="object")?job.result:{}),questions,emailDraft:parsed.emailDraft??null,planId},error:null,locked_by:null,locked_at:null,lease_expires_at:null,finished_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",job.id).eq("locked_by",workerId);
   if(error)throw error;return;
  }
  let definition=parsed.definition;
@@ -251,7 +381,7 @@ let result:any={};
     if(integration.provider==="google"&&action==="youtube.search"&&!grantedScopes.includes(youtubeReadScope)&&!grantedScopes.includes(youtubeWriteScope))compileRequirements.push({type:"integration_permission",provider:"google",action,field:"youtube.readonly",message:"Reconnect Google Workspace and grant YouTube read access.",reason:"The connected OAuth credential does not include YouTube read scope."});
     if(integration.provider==="google"&&action==="youtube.comment"&&!grantedScopes.includes(youtubeWriteScope))compileRequirements.push({type:"integration_permission",provider:"google",action,field:"youtube.force-ssl",message:"Reconnect Google Workspace and grant YouTube comment access.",reason:"The connected OAuth credential does not include YouTube comment scope."});
    const payload=cfg.payload&&typeof cfg.payload==="object"?cfg.payload:{};
-   const required:any={"gmail.send":["to","body"],"gmail.search":[],"gmail.get":[],"gmail.reply":[],"gmail.digest":[],"youtube.search":["query"],"youtube.comment":["videoId","text"],"chat.postMessage":["channel","text"],"issues.create":["owner","repo","title"],"mail.send":["message"],"whatsapp.send":["to","text"]};
+   const required:any={"gmail.send":["to","subject","body"],"gmail.search":[],"web.search":["query"],"gmail.get":[],"gmail.reply":[],"gmail.digest":[],"youtube.search":["query"],"youtube.comment":["videoId","text"],"chat.postMessage":["channel","text"],"issues.create":["owner","repo","title"],"mail.send":["message"],"whatsapp.send":["to","text"]};
    const missing=(required[action]??[]).filter((key:string)=>payload[key]===undefined||payload[key]===null||String(payload[key]).trim()==="");
    if(action==="gmail.send"&&payload.to&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(payload.to)))compileRequirements.push({type:"integration_input",provider:"google",action,field:"to",message:"Provide a valid recipient email address.",reason:"Recipient email address is invalid."});
    if(action==="gmail.send"&&payload.body&&String(payload.body).length>100000)compileRequirements.push({type:"integration_input",provider:"google",action,field:"body",message:"Email body is too long. Keep it under 100,000 characters.",reason:"Email body exceeds the supported size."});
