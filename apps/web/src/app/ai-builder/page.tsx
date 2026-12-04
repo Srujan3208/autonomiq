@@ -326,7 +326,7 @@ export default function AIBuilderPage() {
       mediaRecorderRef.current = null;
       setListening(false);
       const name = error instanceof Error ? error.name : "";
-      if (name === "NotAllowedError" || name === "SecurityError") setSpeechError("Microphone permission was denied. Allow microphone access for AUTONOMIQ in your browser site settings.");
+      if (name === "NotAllowedError" || name === "SecurityError") setSpeechError("Microphone access is blocked. In Chrome, click the site controls icon left of the address bar → Site settings → Microphone → Allow, then reload AUTONOMIQ. Also check Windows Settings → Privacy & security → Microphone and allow desktop apps.");
       else if (name === "NotFoundError" || name === "DevicesNotFoundError") setSpeechError("No microphone was found on this device.");
       else if (name === "NotReadableError" || name === "TrackStartError") setSpeechError("The microphone is busy in another app. Close other recording apps and retry.");
       else setSpeechError("The microphone could not start. Check browser permissions and try again.");

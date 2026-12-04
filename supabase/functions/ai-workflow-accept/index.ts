@@ -24,6 +24,13 @@ Deno.serve(async(req)=>{
   const {data:plan,error:planError}=await admin.from("ai_request_plans").select("id,risk_level,approval_state,state,request_plan").eq("id",planId).eq("workspace_id",workspaceId).eq("user_id",user.id).maybeSingle();
   if(planError||!plan)return json({error:"Shared request plan not found",code:"REQUEST_PLAN_NOT_FOUND"},404);
   requestPlan=plan;
+  const requestedAttachments=Array.isArray(plan.request_plan?.emailDraft?.attachments)&&plan.request_plan.emailDraft.attachments.length>0;
+  if(requestedAttachments){
+   const nodes=Array.isArray(draft.proposed_definition?.nodes)?draft.proposed_definition.nodes:[];
+   const hasDocument=nodes.some((node:any)=>node?.data?.category==="document");
+   const hasGmailSend=nodes.some((node:any)=>node?.data?.category==="integration"&&node?.data?.config?.action==="gmail.send");
+   if(!hasDocument||!hasGmailSend)return json({error:"This email draft promises file attachments, but its workflow is missing the document-generation or Gmail-send step. Rebuild the draft before approving it; no email was sent.",code:"INCOMPLETE_EMAIL_WORKFLOW"},422);
+  }
   const existingWorkflowId=String(plan.request_plan?.workflowId??"");
   if(existingWorkflowId){
    const {data:existingWorkflow,error:existingWorkflowError}=await admin.from("workflows").select("*").eq("id",existingWorkflowId).eq("workspace_id",workspaceId).maybeSingle();
