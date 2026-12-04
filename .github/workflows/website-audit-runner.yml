@@ -2,18 +2,10 @@ name: AUTONOMIQ full-site browser audit runner
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/autonomiq-universal-agent
-    paths:
-      - ".github/workflows/website-audit-runner.yml"
-      - "services/worker/**"
-      - "supabase/functions/website-audit-*/**"
 concurrency:
   group: autonomiq-website-audit-runner
-  # A code push or manual restart replaces the long-lived runner so it loads
-  # the latest worker. A future scheduled invocation must never cancel an audit.
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+  # Manual fallback only. Supabase Cron + Browserless is the primary queue executor.
+  cancel-in-progress: false
 
 permissions:
   contents: read
