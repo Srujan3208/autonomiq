@@ -32,8 +32,10 @@ jobs:
         run: |
           if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::error::SUPABASE_SERVICE_ROLE_KEY is missing. Browser audit jobs cannot be claimed until this repository Actions secret is configured."
-            exit 1
+            echo "::warning::SUPABASE_SERVICE_ROLE_KEY is missing. Website Lab browser execution remains offline until the repository owner configures this Actions secret."
+            echo "## Website Lab runner is waiting for setup" >> "$GITHUB_STEP_SUMMARY"
+            echo "Add the repository Actions secret `SUPABASE_SERVICE_ROLE_KEY` for Supabase Project2. Customer accounts do not need GitHub access." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
