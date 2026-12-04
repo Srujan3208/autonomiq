@@ -22,6 +22,10 @@ type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string
 type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string; format?: string; title?: string; fileName?: string } } };
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; missing?: string[]; helpUrl?: string }; 
 function requirementDetail(item: BuilderRequirement) {
+  if (item.type === "integration_input" && item.action === "gmail.send" && item.missing?.length) {
+    const labels: Record<string,string> = { to: "recipient email address", subject: "email subject", body: "email body" };
+    return "Gmail send requires: " + item.missing.map(key => labels[String(key)] || String(key)).join(", ") + ".";
+  }
   return item.message || item.reason || (item.field ? `Add the ${item.field} value in the secure connection settings.` : "Open Integrations to connect this service and grant the required permissions.");
 }
 type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean; jobId?: string; requirements?: BuilderRequirement[] };
@@ -91,7 +95,8 @@ function emailDraftForMessage(messages: Message[], message: Message): PlanResult
   // A mail composer is shown only when the backend returns an actual structured
   // email draft or explicit email fields. Never infer mail from generic text.
   const structuredEmailRequirement = (message.requirements || []).some(item =>
-    /^(to|recipient|recipient_email|email|subject|body|message)$/i.test(String(item.field || "").trim())
+    (/^(to|recipient|recipient_email|email|subject|body|message)$/i.test(String(item.field || "").trim())
+      || (item.type === "integration_input" && item.action === "gmail.send" && (item.missing || []).some(key => ["to","subject","body"].includes(String(key).toLowerCase()))))
     && /email|gmail|mail/i.test([item.integration,item.provider,item.action,item.type,item.message,item.reason].filter(Boolean).join(" "))
   );
   return structuredEmailRequirement
@@ -880,7 +885,7 @@ export default function AIBuilderPage() {
                         <div className="builder-gmail-preview-body">{m.plan!.emailDraft.body}</div>
                         <div className="builder-gmail-timezone"><Clock3 size={12}/> {m.plan!.emailDraft.schedule==="now"?"Send immediately after approval":`${m.plan!.emailDraft.schedule} · ${m.plan!.emailDraft.date||""} · ${m.plan!.emailDraft.time} · ${m.plan!.emailDraft.timezone}`}</div>{m.plan!.emailDraft.attachments?.length ? <div className="builder-gmail-timezone"><FileText size={12}/> {m.plan!.emailDraft.attachments.map(a=>a.fileName||"Attachment").join(", ")}</div> : null}<small className="builder-gmail-approval-note">Review this draft. AUTONOMIQ will not send it until you approve.</small>
                       </div>}
-                      {m.plan!.status === "needs_input" ? <div className="builder-plan-status"><b>Waiting for required connection</b><span>Reconnect Gmail to finish generating this workflow.</span></div> : <div className="builder-plan-status">
+                      {m.plan!.status === "needs_input" ? <div className="builder-plan-status"><b>{m.requirements?.some(item => ["integration","integration_permission","model_provider"].includes(String(item.type))) ? "Connection or permission required" : "Additional information required"}</b><span>{(m.requirements || []).map(requirementDetail).join(" ") || m.text}</span></div> : <div className="builder-plan-status">
                         <b>{m.plan!.steps?.length||0} workflow steps</b>
                         <span>{m.plan!.integrations?.length||0} connected services detected</span>
                       </div>}
