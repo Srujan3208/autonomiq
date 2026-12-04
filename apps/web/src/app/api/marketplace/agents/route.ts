@@ -26,7 +26,8 @@ export async function POST(request:Request){
   if(error||!agent)return jsonError("Agent not found in this workspace",404);
   if(!agent.is_active)return jsonError("Enable the agent before publishing it");
   const prompt=String(agent.system_prompt??"");if(containsSecret(prompt))return jsonError("The agent instructions appear to contain a credential. Remove it before publishing.");
-  const snapshot={name:agent.name,description:agent.description,model_provider:agent.model_provider,model_name:agent.model_name,system_prompt:prompt,configuration:safe(agent.configuration??{})};\n  if(containsSecret(JSON.stringify(snapshot)))return jsonError("The agent snapshot contains a secret-like value. Remove it before publishing.");
+  const snapshot={name:agent.name,description:agent.description,model_provider:agent.model_provider,model_name:agent.model_name,system_prompt:prompt,configuration:safe(agent.configuration??{})};
+  if(containsSecret(JSON.stringify(snapshot)))return jsonError("The agent snapshot contains a secret-like value. Remove it before publishing.");
   const {data,error:insertError}=await supabase.from("agent_marketplace_listings").insert({
    publisher_workspace_id:workspaceId,publisher_user_id:user.id,source_agent_id:agent.id,slug:b.slug.trim().toLowerCase(),
    name:typeof b.name==="string"&&b.name.trim()?b.name.trim().slice(0,120):agent.name,
