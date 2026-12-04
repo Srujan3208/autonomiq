@@ -25,7 +25,7 @@
 - Region: `ap-south-1` (Mumbai)
 - Database: PostgreSQL 17
 - Vercel project: `autonomiq`
-- Development branch: `feature/autonomiq-render-worker-foundation`
+- Development branch: `feature/autonomiq-universal-agent`
 
 **Environment safety:** make AUTONOMIQ backend changes only in Project2. Never modify the unrelated Primary Supabase project or RAILNOVA resources. Never put service-role keys, OAuth tokens, bot tokens or provider secrets in frontend code, workflow definitions, logs or Git.
 
@@ -103,3 +103,13 @@ Review [the backend capability audit](docs/backend-current-state.md) and [docs/a
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+
+## Website Lab: GitHub Actions browser runtime
+
+- The Website Lab browser queue is executed by the GitHub Actions workflow `.github/workflows/website-lab-browser-runner.yml` on the default branch. It checks out `feature/autonomiq-universal-agent`, installs Playwright Chromium and polls the Supabase Project2 queue every five minutes.
+- Configure the repository Actions secrets `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the Project2 instance. The workflow fails closed if either is missing. Only the repository owner needs GitHub access; customers run tests from AUTONOMIQ and do not need GitHub accounts or repository permissions.
+- When Chromium reaches a password form, the job pauses with `awaiting_credentials`. The Website Lab UI asks for the login URL, username and password. A user-scoped RPC stores the credential payload encrypted in Supabase Vault; it is never included in job options, AI prompts, logs or screenshots. Input values are masked in browser screenshots. The secret expires after 60 minutes and is deleted after completion, terminal failure, user deletion or queue expiry cleanup.
+- The login handoff is limited to the target website and its subdomains and common username/password forms. CAPTCHA, MFA and third-party SSO are not bypassed and may remain partially testable.
+- The live panel displays refreshed Chromium screenshots and an event timeline, not a continuous video stream. Clicks are counted only when Playwright confirms the interaction; purchases, messages, form submissions and destructive actions remain blocked or approval-gated.
+- The Render deployment manifest was removed. The Project2 claim RPC now requires the `github-actions` runner identity; the previous no-argument worker claim is no longer authorized. Any already-provisioned Render service must still be removed from its provider dashboard by the account owner; no Render service was accessed or deprovisioned here.
