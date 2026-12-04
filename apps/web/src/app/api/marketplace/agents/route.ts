@@ -8,7 +8,7 @@ function containsSecret(s:string){return /(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-
 export async function GET(){
  const {supabase,user,workspaceId}=await getRequestContext();if(!user||!workspaceId)return jsonError("Unauthorized",401);
  const [listings,agents]=await Promise.all([
-  supabase.from("agent_marketplace_listings").select("id,publisher_workspace_id,publisher_user_id,source_agent_id,slug,name,description,category,version,tags,visibility,status,install_count,created_at,updated_at").order("updated_at",{ascending:false}).limit(100),
+  supabase.from("agent_marketplace_listings").select("id,publisher_workspace_id,publisher_user_id,source_agent_id,slug,name,description,category,version,tags,visibility,status,install_count,created_at,updated_at").or("visibility.eq.public,visibility.eq.workspace,publisher_user_id.eq."+user.id).order("updated_at",{ascending:false}).limit(100),
   supabase.from("agents").select("id,name,description").eq("workspace_id",workspaceId).eq("is_active",true).order("name")
  ]);
  if(listings.error||agents.error)return jsonError("Could not load agent marketplace",500);
