@@ -195,7 +195,7 @@ let result:any={};
  let questions=Array.isArray(parsed.questions)?parsed.questions.filter((q:any)=>typeof q==="string"&&q.trim()).slice(0,8):[];
  let requirements=Array.isArray(parsed.requirements)?parsed.requirements.slice(0,12):[];
  const serializedWorkflow=JSON.stringify(parsed);
- if(/\\[(?:details|data|results?)[^\\]]{0,120}(?:insert|previous step|placeholder)[^\\]]*\\]|\\bTODO\\b|insert result here/i.test(serializedWorkflow))throw Object.assign(new Error("AUTONOMIQ rejected an unresolved placeholder in the generated workflow. Retry the request or connect the required data source."),{code:"UNRESOLVED_WORKFLOW_PLACEHOLDER"});
+ if(/\[(?:details|data|results?)[^\]]{0,120}(?:insert|previous step|placeholder)[^\]]*\]|\bTODO\b|insert result here/i.test(serializedWorkflow))throw Object.assign(new Error("AUTONOMIQ rejected an unresolved placeholder in the generated workflow. Retry the request or connect the required data source."),{code:"UNRESOLVED_WORKFLOW_PLACEHOLDER"});
  
  if(weeklyEmailReportIntent){
   const google=integrationCapabilities.find((x:any)=>x.provider==="google");
