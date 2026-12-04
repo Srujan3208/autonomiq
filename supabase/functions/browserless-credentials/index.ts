@@ -45,7 +45,7 @@ Deno.serve(async(req)=>{
  },{onConflict:"workspace_id,provider,external_account_id,connected_by"}).select("id,provider,display_name,status,external_account_id").single();
  if(integrationError||!integration)return json({error:{code:"INTEGRATION_SAVE_FAILED",message:"Verified Browserless account could not be linked to the workspace."}},500);
  const {error:credentialError}=await admin.from("integration_credentials").upsert({
-  integration_id:integration.id,workspace_id:workspaceId,vault_secret_id:secretId,credential_type:"api_key",scopes:["browser_automation","website_audit"],created_by:user.id,owner_user_id:user.id,sharing_scope:"private",revoked_at:null,updated_at:new Date().toISOString()
+  integration_id:integration.id,workspace_id:workspaceId,vault_secret_id:secretId,credential_type:"api_key",scopes:["browser_automation","website_audit"],created_by:user.id,owner_user_id:user.id,sharing_scope:"workspace",revoked_at:null,updated_at:new Date().toISOString()
  },{onConflict:"integration_id"});
  if(credentialError)return json({error:{code:"CREDENTIAL_LINK_FAILED",message:"Token was stored but could not be linked. Reconnect to repair the integration."}},500);
  await admin.from("audit_events").insert({workspace_id:workspaceId,actor_id:user.id,action:"integration.connect",resource_type:"integration",resource_id:integration.id,outcome:"success",metadata:{provider:"browserless",verified:true}});
