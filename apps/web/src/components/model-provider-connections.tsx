@@ -57,7 +57,7 @@ export default function ModelProviderConnections() {
       const response = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: selected, apiKey: apiKey.trim() }),
+        body: JSON.stringify({ provider: selected, apiKey: apiKey.trim(), coarenaConsent: selected === "coarena" && coarenaConsent }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Provider verification failed");
