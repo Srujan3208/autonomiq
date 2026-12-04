@@ -1,11 +1,17 @@
 name: AUTONOMIQ full-site browser audit runner
 
 on:
+  push:
+    branches:
+      - feature/autonomiq-universal-agent
+    paths:
+      - "services/worker/**"
+      - ".github/workflows/website-audit-runner.yml"
   workflow_dispatch:
 concurrency:
   group: autonomiq-website-audit-runner
-  # Manual fallback only. Supabase Cron + Browserless is the primary queue executor.
-  cancel-in-progress: false
+  # Restart the single queue executor when its worker code changes.
+  cancel-in-progress: true
 
 permissions:
   contents: read
