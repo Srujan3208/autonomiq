@@ -61,12 +61,20 @@ export async function GET(request: Request) {
     };
     return Response.json({ job }, { headers: { "Cache-Control": "no-store" } });
   }
+  if (url.searchParams.get("runner") === "1") {
+    const { data: runnerRows } = await supabase.rpc("get_website_audit_runner_status");
+    const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
+    return Response.json({ runnerStatus }, { headers: { "Cache-Control": "no-store" } });
+  }
+
   const { data, error } = await supabase.from("website_audit_jobs")
     .select("id,target_url,status,progress,stage,result,error,report_path,report_file_name,events,created_at,updated_at,finished_at")
     .eq("workspace_id", workspaceId).eq("user_id", user.id)
     .order("created_at", { ascending: false }).limit(100);
   if (error) return jsonError("Could not load website audit history.", 500);
-  return Response.json({ jobs: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  const { data: runnerRows } = await supabase.rpc("get_website_audit_runner_status");
+  const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
+  return Response.json({ jobs: data ?? [], runnerStatus }, { headers: { "Cache-Control": "no-store" } });
 }
 
 
