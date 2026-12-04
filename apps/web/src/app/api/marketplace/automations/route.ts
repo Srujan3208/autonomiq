@@ -27,7 +27,8 @@ export async function POST(request:Request){
   const {data:version,error:versionError}=await supabase.from("workflow_versions").select("definition,version").eq("workflow_id",workflow.id).order("version",{ascending:false}).limit(1).maybeSingle();
   if(versionError||!version||!validateGraph(version.definition))return jsonError("Workflow must have a valid saved version before publishing",422);
   const snapshot=safe(version.definition);
-  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");\n  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");
+  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");
+  if(SECRET_VALUE.test(JSON.stringify(snapshot)))return jsonError("The workflow snapshot still contains a secret-like value. Remove it before publishing.");
   const {data,error:insertError}=await supabase.from("automation_marketplace_listings").insert({
    publisher_workspace_id:workspaceId,publisher_user_id:user.id,source_workflow_id:workflow.id,slug:b.slug.trim().toLowerCase(),
    name:typeof b.name==="string"&&b.name.trim()?b.name.trim().slice(0,120):workflow.name,
