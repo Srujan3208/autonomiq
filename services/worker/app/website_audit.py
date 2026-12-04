@@ -376,9 +376,58 @@ def _discover_sitemap_urls(page, target: str, origin: tuple) -> list[str]:
     return discovered_pages
 
 
+def _mask_sensitive_inputs(page) -> None:
+    try:
+        page.add_style_tag(content="""
+          input[type="password"], input[type="email"], input[autocomplete="username"],
+          input[autocomplete="email"], input[name*="user" i], input[name*="email" i] {
+            -webkit-text-security: disc !important;
+            text-security: disc !important;
+            color: #111 !important;
+            text-shadow: none !important;
+          }
+        """)
+    except Exception:
+        pass
+
+
+def _safe_screenshot(page, **kwargs) -> bytes:
+    _mask_sensitive_inputs(page)
+    return page.screenshot(**kwargs)
+
+
+def _safe_element_screenshot(page, element, **kwargs) -> bytes:
+    _mask_sensitive_inputs(page)
+    return element.screenshot(**kwargs)
+
+
+def _safe_display_url(value: str) -> str:
+    parsed = urlparse(value)
+    return parsed._replace(query="", fragment="").geturl()
+
+
+def _authentication_required_report(target_url: str, login_url: str, message: str) -> dict:
+    return {
+        "engine": "playwright-chromium-v2",
+        "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "targetUrl": target_url,
+        "score": None,
+        "pagesTested": 0,
+        "pagesAttempted": 0,
+        "testability": "partial",
+        "requiresAuthentication": True,
+        "loginUrl": _safe_display_url(login_url),
+        "authMessage": message[:500],
+        "summary": "Website sign-in is required before protected pages can be tested.",
+        "summaryCounts": {"passed": 0, "findings": 0, "critical": 0, "high": 0, "medium": 0, "low": 0},
+        "pages": [],
+        "findings": [],
+    }
+
+
 def _live_screenshot(page) -> bytes | None:
     try:
-        return page.screenshot(type="jpeg", quality=55, timeout=5000)
+        return _safe_screenshot(page, type="jpeg", quality=55, timeout=5000)
     except Exception:
         return None
 
@@ -538,7 +587,7 @@ def _exercise_controls(
                     if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                         try:
                             screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
-                            screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
+                            screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = _safe_screenshot(page, type="png", timeout=6000)
                         except Exception:
                             pass
                     if on_progress:
@@ -606,7 +655,7 @@ def _exercise_controls(
             if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
-                    screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = page.screenshot(type="png", timeout=6000)
+                    screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = _safe_screenshot(page, type="png", timeout=6000)
                 except Exception:
                     pass
             if on_progress:
@@ -928,7 +977,7 @@ def _normalize_viewport_profiles(raw_profiles: object) -> list[dict]:
     return profiles
 
 
-def run_website_audit(target_url: str, options: dict | None = None, on_progress=None, ai_planner=None) -> tuple[dict, bytes, dict[str, bytes]]:
+def run_website_audit(target_url: str, options: dict | None = None, on_progress=None, ai_planner=None, auth_credentials: dict | None = None) -> tuple[dict, bytes, dict[str, bytes]]:
     options = options if isinstance(options, dict) else {}
     raw_max_pages = int(options.get("maxPages") or 0)
     max_pages = max(0, raw_max_pages)
@@ -985,6 +1034,47 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
 
         context.route("**/*", guard)
         page = context.new_page()
+        if auth_credentials:
+            login_url = validate_target_url(str(auth_credentials.get("loginUrl") or target))
+            target_host = (urlparse(target).hostname or "").lower()
+            login_host = (urlparse(login_url).hostname or "").lower()
+            same_site = login_host == target_host or login_host.endswith("." + target_host) or target_host.endswith("." + login_host)
+            if not same_site:
+                browser.close()
+                return _authentication_required_report(target, login_url, "For safety, the login page must belong to the same website as the audit target."), b"", screenshots
+            page.goto(login_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+            password_field = page.locator('input[type="password"]:visible').first
+            if password_field.count() == 0:
+                browser.close()
+                return _authentication_required_report(target, page.url, "A password field was not found on the supplied login page. Check the login URL or use the site's standard password sign-in page."), b"", screenshots
+            login_form = password_field.locator("xpath=ancestor::form[1]")
+            form_scope = login_form if login_form.count() else page
+            username_field = form_scope.locator('input[autocomplete="username"]:visible, input[type="email"]:visible, input[name*="user" i]:visible, input[name*="email" i]:visible, input[type="text"]:visible').first
+            if username_field.count() == 0:
+                browser.close()
+                return _authentication_required_report(target, page.url, "The browser found a password field but could not identify a username or email field. This login form needs a supported selector or manual sign-in."), b"", screenshots
+            username_field.fill(str(auth_credentials.get("username") or ""))
+            password_field.fill(str(auth_credentials.get("password") or ""))
+            if on_progress:
+                on_progress(12, "authenticating", "Entering the supplied credentials into the website login form. Values are masked in screenshots and are never sent to the AI agent.", _live_screenshot(page), _safe_display_url(page.url))
+            submit_button = form_scope.locator('button[type="submit"]:visible, input[type="submit"]:visible').first
+            if submit_button.count():
+                submit_button.click(timeout=8000)
+            else:
+                password_field.press("Enter")
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=10000)
+            except PlaywrightTimeoutError:
+                pass
+            page.wait_for_timeout(1200)
+            if page.locator('input[type="password"]:visible').count() > 0:
+                browser.close()
+                return _authentication_required_report(target, page.url, "The website did not complete sign-in. Check the username and password, or complete CAPTCHA, MFA or SSO manually before retrying."), b"", screenshots
+            if page.locator('input[autocomplete="one-time-code"]:visible, input[name*="otp" i]:visible').count() > 0:
+                browser.close()
+                return _authentication_required_report(target, page.url, "The website requires a one-time code or additional verification. This runner does not bypass MFA; complete the site's verification and retry."), b"", screenshots
+            if on_progress:
+                on_progress(18, "authenticated_session", "The website accepted the sign-in step. Continuing the protected-page audit in the same isolated browser context.", _live_screenshot(page), _safe_display_url(page.url))
         sitemap_pages = _discover_sitemap_urls(page, target, origin)
         queue.extend(url for url in sitemap_pages if url not in queue)
         page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text}") if msg.type == "error" else None)
@@ -1008,6 +1098,13 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             seen.add(current)
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
             page_number = len(pages) + 1
+            if not auth_credentials and page.locator('input[type="password"]:visible').count() > 0:
+                login_url = _safe_display_url(page.url)
+                message = "This website requires sign-in. Enter the website username and password below to continue testing its protected pages."
+                if on_progress:
+                    on_progress(20, "awaiting_credentials", message, _live_screenshot(page), login_url)
+                browser.close()
+                return _authentication_required_report(target, login_url, message), b"", screenshots
             if on_progress:
                 if result.get("rendered"):
                     on_progress(18 if page_number == 1 else 70, "discovering_pages",
@@ -1020,7 +1117,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             if result.get("rendered") and len(screenshots) < 60:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{page_number}").lower()).strip("-")[:42] or f"page-{page_number}"
-                    screenshots[f"page-{page_number:02d}-{screenshot_slug}.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
+                    screenshots[f"page-{page_number:02d}-{screenshot_slug}.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
             if result.get("rendered"):
@@ -1037,7 +1134,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                             section = heading.locator("xpath=..")
                         try:
                             if section.is_visible(timeout=800):
-                                screenshots[f"section-{page_number:02d}-{section_index+1:02d}-{section_slug}.png"] = section.screenshot(type="png", timeout=6000)
+                                screenshots[f"section-{page_number:02d}-{section_index+1:02d}-{section_slug}.png"] = _safe_element_screenshot(page, section, type="png", timeout=6000)
                         except Exception:
                             continue
                 except Exception:
@@ -1135,7 +1232,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             if len(pages) == 1:
                 _security_headers(result.get("headers", {}), current, findings)
                 try:
-                    screenshots["desktop-home.png"] = page.screenshot(full_page=True, type="png", timeout=10000)
+                    screenshots["desktop-home.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
             for link in result.get("links", []) + interactions.get("navigationUrls", []):
@@ -1177,7 +1274,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     screenshot_name = {"phones": "mobile-home.png", "tablets": "tablet-home.png", "laptops & desktops": "desktop-home.png"}.get(group)
                     if screenshot_name and group not in captured_groups:
                         try:
-                            screenshots[screenshot_name] = page.screenshot(full_page=True, type="png", timeout=15000)
+                            screenshots[screenshot_name] = _safe_screenshot(page, full_page=True, type="png", timeout=15000)
                             captured_groups.add(group)
                         except Exception:
                             pass
