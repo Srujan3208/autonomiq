@@ -8,7 +8,7 @@ function validateGraph(def:any){if(!def||!Array.isArray(def.nodes)||!Array.isArr
 export async function GET(){
  const {supabase,user,workspaceId}=await getRequestContext();if(!user||!workspaceId)return jsonError("Unauthorized",401);
  const [listings,workflows]=await Promise.all([
-  supabase.from("automation_marketplace_listings").select("id,publisher_workspace_id,publisher_user_id,source_workflow_id,slug,name,description,category,version,tags,visibility,status,install_count,created_at,updated_at").order("updated_at",{ascending:false}).limit(100),
+  supabase.from("automation_marketplace_listings").select("id,publisher_workspace_id,publisher_user_id,source_workflow_id,slug,name,description,category,version,tags,visibility,status,install_count,created_at,updated_at").or("visibility.eq.public,visibility.eq.workspace,publisher_user_id.eq."+user.id).order("updated_at",{ascending:false}).limit(100),
   supabase.from("workflows").select("id,name,description,status").eq("workspace_id",workspaceId).order("updated_at",{ascending:false}).limit(100)
  ]);
  if(listings.error||workflows.error)return jsonError("Could not load automation marketplace",500);
