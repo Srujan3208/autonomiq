@@ -11,6 +11,7 @@ import AiMemoryPanel from "@/components/ai-memory-panel";
 import MarketplacePanel from "@/components/marketplace-panel";
 import WorkflowSimulationPanel from "@/components/workflow-simulation-panel";
 import MultiAgentPanel from "@/components/multi-agent-panel";
+import RecoveryPolicyPanel from "@/components/recovery-policy-panel";
 import { Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, Sparkle, LockKeyhole, Palette, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string; config?: Record<string, unknown> };
@@ -394,7 +395,7 @@ export default function Home() {
 
         {activeView==="Multi-agent"&&<><PageHeading eyebrow="COLLABORATIVE INTELLIGENCE" title="Multi-agent Studio" description="Coordinate specialist agents to research, plan, draft and verify a task."/><MultiAgentPanel/></>}
 
-        {activeView==="Simulation"&&<><PageHeading eyebrow="PRE-FLIGHT CHECKS" title="Automation Simulation" description="Run a static dry-run and inspect risks before activating a workflow."/><WorkflowSimulationPanel/></>}
+        {activeView==="Simulation"&&<><PageHeading eyebrow="PRE-FLIGHT CHECKS" title="Automation Simulation" description="Run a static dry-run and inspect risks before activating a workflow."/><WorkflowSimulationPanel/><RecoveryPolicyPanel/></>}
 
         {activeView==="Agent Marketplace"&&<><PageHeading eyebrow="DISCOVER & SHARE" title="Agent Marketplace" description="Find reusable AI agents or publish your own for other workspaces."/><MarketplacePanel kind="agents"/></>}
         {activeView==="Automation Marketplace"&&<><PageHeading eyebrow="REUSABLE AUTOMATION" title="Automation Marketplace" description="Import ready-made workflows or publish reusable automations from your workspace."/><MarketplacePanel kind="automations"/></>}
