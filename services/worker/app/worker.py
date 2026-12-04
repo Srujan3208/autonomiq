@@ -108,7 +108,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             previous_screenshot_to_remove = None
             update_data = {
                 'progress': value, 'stage': stage, 'events': events,
-                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1800)),
+                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 900)),
                 'updated_at': stamp
             }
             if screenshot:
