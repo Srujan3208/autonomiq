@@ -66,6 +66,8 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         auth_expiry = row.get("auth_session_expires_at")
         if auth_session_id and auth_expiry:
             expiry = datetime.fromisoformat(str(auth_expiry).replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
             if expiry <= datetime.now(timezone.utc):
                 client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
                 finished = datetime.now(timezone.utc).isoformat()
