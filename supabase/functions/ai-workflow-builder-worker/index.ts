@@ -195,8 +195,8 @@ let result:any={};
  }else{
   const messages=[{role:"system",content:systemPrompt},{role:"user",content:job.prompt+(job.clarification_response?"\n\nUSER CLARIFICATION / CREDENTIAL CONNECTION CONTEXT:\n"+job.clarification_response:"")}];
   const callCompiler=async(maxTokens:number)=>fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json","x-request-id":"ai-builder-"+job.id+"-attempt-"+job.attempts+"-t"+maxTokens},body:JSON.stringify({workspaceId:job.workspace_id,userId:job.created_by,task:"json",responseFormat:"json",mode:"auto",maxTokens,temperature:0.1,messages}),signal:AbortSignal.timeout(55000)});
-  let response=await callCompiler(1100);
-  if(response.status===413)response=await callCompiler(650);
+  let response=await callCompiler(950);
+  if(response.status===413)response=await callCompiler(550);
   result=await response.json().catch(()=>({}));
   if(!response.ok||!result?.ok)throw Object.assign(new Error(safeError(result,response.status).message),{code:safeError(result,response.status).code,details:safeError(result,response.status)});
   await heartbeat(job.id,""+workerId,"validating_workflow_graph",75);
