@@ -266,7 +266,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const query=String(payload.query||payload.search||"").trim().slice(0,500);
   if(!query)throw new Error("Web search requires a query");
   endpoint="https://api.tavily.com/search";method="POST";
-  requestBody={query,max_results:Math.max(1,Math.min(10,Number(payload.maxResults||5))),search_depth:payload.searchDepth==="advanced"?"advanced":"basic",include_answer:true,include_raw_content:false};
+  requestBody={query,max_results:Math.max(1,Math.min(10,Number(payload.maxResults||5))),search_depth:payload.searchDepth==="advanced"?"advanced":"basic",topic:["general","news","finance"].includes(String(payload.topic))?String(payload.topic):"general",...(payload.timeRange&&["day","week","month","year"].includes(String(payload.timeRange))?{time_range:String(payload.timeRange)}:{}),include_answer:true,include_raw_content:false};
  }
  if(action==="gmail.search"){
   const query=String(payload.query||"").slice(0,500),maxResults=Math.max(1,Math.min(50,Number(payload.maxResults||20)));
