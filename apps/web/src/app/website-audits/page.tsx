@@ -79,6 +79,7 @@ const devicePresets: DevicePreset[] = [
   { id:"desktop-2560",label:"Desktop QHD / wide",maker:"Generic",group:"Laptops & desktops",width:2560,height:1440 },
 ];
 
+type RunnerStatus = { is_online: boolean; last_seen_at: string | null; runner_version: string | null };
 type AuditJob = {
   id: string; target_url: string; status: "queued" | "running" | "awaiting_credentials" | "completed" | "failed" | "cancelled";
   progress: number; stage: string; result?: AuditResult; error?: { message?: string }; report_path?: string;
@@ -124,6 +125,7 @@ export default function WebsiteAuditsPage() {
   const [authPassword, setAuthPassword] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [jobs, setJobs] = useState<AuditJob[]>([]);
+  const [runnerStatus, setRunnerStatus] = useState<RunnerStatus | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -210,6 +212,7 @@ export default function WebsiteAuditsPage() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Could not load website audit history.");
     setJobs(Array.isArray(data.jobs) ? data.jobs : []);
+    setRunnerStatus(data.runnerStatus ?? null);
   }, []);
 
   useEffect(() => {
@@ -222,12 +225,29 @@ export default function WebsiteAuditsPage() {
       if (!response.ok) throw new Error(data.error || "Could not load website audit history.");
       if (alive) {
         const items = Array.isArray(data.jobs) ? data.jobs : [];
+        setRunnerStatus(data.runnerStatus ?? null);
         setJobs(items);
         if (items[0]) { setActiveId(items[0].id); setPreviewUrl(items[0].target_url); setPreviewInput(items[0].target_url); }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const refreshRunnerStatus = async () => {
+      try {
+        const response = await fetch("/api/website-audits?runner=1", { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (alive && response.ok) setRunnerStatus(data.runnerStatus ?? null);
+      } catch {
+        if (alive) setRunnerStatus(null);
+      }
+    };
+    void refreshRunnerStatus();
+    const timer = window.setInterval(refreshRunnerStatus, 15000);
+    return () => { alive = false; window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -515,7 +535,7 @@ export default function WebsiteAuditsPage() {
                           <p className="audit-auth-security"><ShieldCheck size={14}/> Encrypted in Supabase Vault · one-time use · excluded from AI prompts, screenshots and logs.</p>
                           <button className="audit-button" type="submit" disabled={authSubmitting || !authUsername.trim() || !authPassword}>{authSubmitting ? <Loader2 size={15} className="audit-spin"/> : <ShieldCheck size={15}/>} {authSubmitting ? "Securing credentials…" : "Continue authenticated browser test"}</button>
                         </form>
-                      </div> : active.status==="queued" ? <div className="audit-browser-wait"><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Waiting for secure Chromium</strong><p>The job is saved in your workspace queue. GitHub Actions will launch the isolated Playwright runner and open the target website.</p><small>No click or screenshot is counted before the browser produces evidence.</small></div> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Latest real browser screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || livePhase}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Latest screenshot from the isolated Chromium session"}</small></div></div> : navigationBlocked ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Chromium could not render this page</strong><span>{latestEvent?.detail}</span><small>Interaction and responsive checks are paused. No control is counted as passed without browser evidence.</small></div> : <div className="audit-browser-wait"><div className="audit-browser-loader"><span/><span/><span/></div><span className="audit-browser-wait-kicker">LIVE EXECUTION · ISOLATED CHROMIUM</span><strong>{active.stage==="launching_browser" ? "Launching the real browser" : active.stage==="discovering_pages" ? "Opening and discovering website pages" : active.stage==="testing_functionality" ? "AI agent is inspecting safe controls" : active.stage==="checking_responsive" ? "Checking responsive device profiles" : active.stage==="analyzing_results" ? "AI agent is evaluating browser evidence" : active.stage==="generating_report" ? "Building the screenshot-backed PDF report" : "Chromium is preparing the website"}</strong><p>{livePhase}</p><small>The live screen appears as soon as the runner captures its first rendered page. Click counts increase only after an actual Playwright interaction.</small></div>}
+                      </div> : active.status==="queued" ? runnerStatus && !runnerStatus.is_online ? <div className="audit-browser-wait audit-runner-offline"><CircleAlert size={25}/><strong>Browser runner is offline</strong><p>Your audit is safely queued. The Project2 Chromium runner has not sent a heartbeat recently, so live clicks and screenshots cannot start yet.</p><small>Workspace owner: configure the GitHub Actions secret SUPABASE_SERVICE_ROLE_KEY and run the Website Lab runner once. Customers do not need GitHub access.</small></div> : <div className="audit-browser-wait"><div className="audit-browser-loader waiting"><span/><span/><span/></div><strong>Waiting for secure Chromium</strong><p>The job is saved in your workspace queue. GitHub Actions will launch the isolated Playwright runner and open the target website.</p><small>No click or screenshot is counted before the browser produces evidence.</small></div> : active.liveScreenshotUrl ? <div className="audit-live-screenshot"><img key={active.liveUpdatedAt || active.liveScreenshotUrl} src={active.liveScreenshotUrl} alt="Latest real browser screenshot captured by the Chromium audit runner"/><div><strong>{active.liveAction || livePhase}</strong><small>{active.livePageUrl ? shortUrl(active.livePageUrl) : "Latest screenshot from the isolated Chromium session"}</small></div></div> : navigationBlocked ? <div className="audit-browser-complete error"><CircleAlert size={25}/><strong>Chromium could not render this page</strong><span>{latestEvent?.detail}</span><small>Interaction and responsive checks are paused. No control is counted as passed without browser evidence.</small></div> : <div className="audit-browser-wait"><div className="audit-browser-loader"><span/><span/><span/></div><span className="audit-browser-wait-kicker">LIVE EXECUTION · ISOLATED CHROMIUM</span><strong>{active.stage==="launching_browser" ? "Launching the real browser" : active.stage==="discovering_pages" ? "Opening and discovering website pages" : active.stage==="testing_functionality" ? "AI agent is inspecting safe controls" : active.stage==="checking_responsive" ? "Checking responsive device profiles" : active.stage==="analyzing_results" ? "AI agent is evaluating browser evidence" : active.stage==="generating_report" ? "Building the screenshot-backed PDF report" : "Chromium is preparing the website"}</strong><p>{livePhase}</p><small>The live screen appears as soon as the runner captures its first rendered page. Click counts increase only after an actual Playwright interaction.</small></div>}
                     </div>
                     <div className="audit-browser-foot"><span><i className="audit-dot running"/> Audit activity</span><span>{active.status.toUpperCase()}</span></div>
                   </div>
