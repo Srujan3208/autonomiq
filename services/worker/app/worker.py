@@ -4,6 +4,7 @@ import os
 import signal
 import time
 import uuid
+from urllib.parse import urlsplit, urlunsplit
 from threading import Event, Thread
 from datetime import datetime, timezone
 from typing import Any
@@ -60,6 +61,28 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
     job_id = str(uuid.UUID(str(row["id"])))
     try:
         user_id = str(uuid.UUID(str(row["user_id"])))
+        auth_session_id = row.get("auth_session_id")
+        auth_credentials = None
+        auth_expiry = row.get("auth_session_expires_at")
+        if auth_session_id and auth_expiry:
+            expiry = datetime.fromisoformat(str(auth_expiry).replace("Z", "+00:00"))
+            if expiry <= datetime.now(timezone.utc):
+                client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
+                finished = datetime.now(timezone.utc).isoformat()
+                client.table("website_audit_jobs").update({
+                    "status": "awaiting_credentials", "stage": "awaiting_credentials",
+                    "progress": 20, "attempt_count": 0, "lease_expires_at": None,
+                    "error": {"code": "AUTH_SESSION_EXPIRED", "message": "The secure login handoff expired. Please enter your website credentials again."},
+                    "updated_at": finished
+                }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+                return {"status": "awaiting_credentials", "jobId": job_id}
+        if auth_session_id:
+            secret_value = client.rpc("read_vault_secret", {"p_secret_id": auth_session_id}).execute().data
+            if not isinstance(secret_value, str) or not secret_value:
+                raise RuntimeError("The encrypted website login session could not be read.")
+            auth_credentials = json.loads(secret_value)
+            if not isinstance(auth_credentials, dict):
+                raise RuntimeError("The encrypted website login session is invalid.")
         base = f"{workspace_id}/audits/{user_id}/{job_id}"
         storage = client.storage.from_("autonomiq-artifacts")
         live_screenshot_path = row.get("live_screenshot_path")
@@ -69,6 +92,14 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             nonlocal live_screenshot_path
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             event_detail = (detail or f'Browser test progress: {value}%')[:500]
+            safe_page_url = None
+            if page_url:
+                try:
+                    parsed_url = urlsplit(str(page_url))
+                    safe_page_url = urlunsplit((parsed_url.scheme, parsed_url.netloc, parsed_url.path, "", ""))
+                    event_detail = event_detail.replace(str(page_url), safe_page_url)
+                except Exception:
+                    safe_page_url = None
             event_status = 'done' if event_detail.startswith(("Clicked '", "Selected '", "Loaded page ", "Browser opened ")) else 'running'
             event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
                      'detail': event_detail, 'status': event_status}
@@ -90,7 +121,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                     live_screenshot_path = new_path
                     update_data.update({
                         "live_screenshot_path": new_path,
-                        "live_page_url": str(page_url or "")[:1000],
+                        "live_page_url": str(safe_page_url or "")[:1000],
                         "live_action": (detail or "Live browser preview")[:500],
                         "live_updated_at": datetime.now(timezone.utc).isoformat(),
                     })
@@ -112,8 +143,22 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         ai_planner, ai_agent_state = build_control_planner(workspace_id, user_id)
         report, pdf, screenshots = run_website_audit(
             row['target_url'], row.get('options') or {}, on_progress=progress,
-            ai_planner=ai_planner,
+            ai_planner=ai_planner, auth_credentials=auth_credentials,
         )
+        if report.get("requiresAuthentication"):
+            if auth_session_id:
+                client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
+            finished = datetime.now(timezone.utc).isoformat()
+            auth_message = str(report.get("authMessage") or "This website requires sign-in before its protected pages can be tested.")
+            event = {"at": finished, "label": "Website sign-in required", "detail": auth_message[:300], "status": "waiting"}
+            client.table("website_audit_jobs").update({
+                "status": "awaiting_credentials", "stage": "awaiting_credentials",
+                "progress": 20, "attempt_count": 0, "lease_expires_at": None,
+                "finished_at": None, "error": {"code": "AUTH_REQUIRED", "message": auth_message[:500]},
+                "events": (row.get("events") or []) + [event],
+                "updated_at": finished
+            }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+            return {"status": "awaiting_credentials", "jobId": job_id}
         progress(90, 'analyzing_results', 'AUTONOMIQ AI QA Agent is reviewing verified browser evidence and preparing a prioritized explanation.')
         ai_analysis = analyze_website_audit(workspace_id, user_id, report)
         if ai_analysis:
@@ -152,11 +197,18 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             "finished_at": finished, "updated_at": finished,
             "lease_expires_at": None, "error": None
         }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
+        if auth_session_id:
+            client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
         return {"status": "completed", "jobId": job_id, "score": report["score"], "pagesTested": report["pagesTested"]}
     except Exception as exc:
         finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         attempts = int(row.get("attempt_count") or 1)
         terminal = isinstance(exc, ValueError) or attempts >= int(row.get("max_attempts") or 2)
+        if terminal and row.get("auth_session_id"):
+            try:
+                client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
+            except Exception:
+                log.exception("Could not delete expired website audit login secret for %s", job_id)
         client.table("website_audit_jobs").update({
             "status": "failed" if terminal else "queued",
             "stage": "failed" if terminal else "retry_wait",
@@ -171,7 +223,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
 
 
 def claim_website_audit(client: Client) -> dict[str, Any] | None:
-    response = client.rpc("claim_website_audit_job").execute()
+    response = client.rpc("claim_website_audit_job", {"p_runner_id": "github-actions"}).execute()
     rows = response.data or []
     return rows[0] if rows else None
 
@@ -188,43 +240,9 @@ def main() -> None:
         log.warning("RENDER_REDIS_URL is not configured; document queue is disabled, Supabase website-audit queue remains enabled")
     log.info("ready Supabase website-audit queue")
 
-    # The hosted browser worker owns this heartbeat. Customer GitHub accounts and
-    # GitHub Actions are not part of the production execution path.
-    heartbeat_stop = Event()
-
-    def write_runner_heartbeat() -> None:
-        try:
-            supabase.table("website_audit_runner_status").upsert({
-                "id": "primary",
-                "last_seen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "runner_version": "website-audit-playwright-render-v5",
-            }, on_conflict="id").execute()
-        except Exception:
-            log.exception("Could not update hosted browser worker heartbeat.")
-
-    def heartbeat_loop() -> None:
-        while not heartbeat_stop.wait(60):
-            write_runner_heartbeat()
-
-    write_runner_heartbeat()
-    heartbeat_thread = Thread(target=heartbeat_loop, name="website-audit-heartbeat", daemon=True)
-    heartbeat_thread.start()
     try:
         while not STOP:
-            try:
-                try:
-                    audit_job = claim_website_audit(supabase)
-                except Exception:
-                    log.exception("could not claim website audit job")
-                    audit_job = None
-                if audit_job:
-                    try:
-                        result = process_website_audit(supabase, audit_job)
-                        log.info("completed website audit job_id=%s result=%s", audit_job.get("id"), result)
-                    except Exception:
-                        log.exception("website audit job failed or was rescheduled")
-                    continue
-                if broker is None:
+            if broker is None:
                     time.sleep(2)
                     continue
                 message = broker.blpop(QUEUE, timeout=5)
@@ -260,8 +278,7 @@ def main() -> None:
                 log.exception("queue unavailable")
                 time.sleep(3)
     finally:
-        heartbeat_stop.set()
-        heartbeat_thread.join(timeout=3)
+        pass
     if broker is not None:
         broker.close()
     log.info("stopped")
