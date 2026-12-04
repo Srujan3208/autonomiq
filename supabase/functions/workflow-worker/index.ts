@@ -89,7 +89,7 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
   let provider: string | undefined;
   let model: string | undefined;
   let temperature = Number(cfg.temperature ?? 0.2);
-  let maxTokens = Number(cfg.maxTokens ?? 1800);
+  let maxTokens = Number(cfg.maxTokens ?? 2800);
   if (agentId && agentId !== "autonomiq-default") {
     const { data: agent, error: agentError } = await admin.from("agents").select("*").eq("id", agentId).eq("workspace_id", workspaceId).eq("is_active", true).single();
     if (agentError || !agent) throw new Error("Configured agent is unavailable");
@@ -99,6 +99,7 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
     temperature = Number(agent.configuration?.temperature ?? temperature);
     maxTokens = Number(agent.configuration?.maxTokens ?? maxTokens);
   }
+  maxTokens = Math.max(300, Math.min(4000, Math.round(Number(maxTokens) || 2800)));
   if (requestedBy && /^[0-9a-f-]{36}$/i.test(requestedBy)) {
     let memoryQuery = admin.from("agent_memories")
       .select("memory_type,memory_key,content,confidence")
