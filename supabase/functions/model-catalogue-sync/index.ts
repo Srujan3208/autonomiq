@@ -67,7 +67,7 @@ Deno.serve(async req=>{
  }
  const body=await req.json().catch(()=>({})),wid=String(body.workspaceId??"");if(!wid)return json({error:"workspaceId required"},400);
  if(internalCall){
-  const {data:workspace,error}=await admin.from("workspaces").select("id").eq("id",wid).maybeSingle();
+  const {data:workspace,error}=await admin.from("workspaces").select("id,owner_id").eq("id",wid).maybeSingle();
   if(error||!workspace)return json({error:"Workspace not found"},404);
  }else{
   const [ws,mem]=await Promise.all([
@@ -75,17 +75,19 @@ Deno.serve(async req=>{
    admin.from("workspace_members").select("role").eq("workspace_id",wid).eq("user_id",user.id).not("accepted_at","is",null).limit(1)
   ]);
   if(ws.error||mem.error)return json({error:"Workspace access lookup failed"},500);
-  if(!ws.data&&!["owner","admin"].includes(String(mem.data?.[0]?.role)))return json({error:"Workspace owner/admin required"},403);
+  if(!ws.data&&!["owner","admin","editor"].includes(String(mem.data?.[0]?.role)))return json({error:"Workspace owner/admin required"},403);
  }
  const results:any[]=[];
  for(const provider of Object.keys(configs)){
   const c=configs[provider];
   try{
-   const {data:existing,error:existingError}=await admin.from("model_providers").select("id,credential_secret_id,default_model,base_url,enabled").eq("workspace_id",wid).eq("provider",provider).maybeSingle();
+   const syncOwnerId=internalCall?String(workspace.owner_id??""):user.id;
+   if(!syncOwnerId)throw new Error("Workspace provider owner could not be resolved");
+   const {data:existing,error:existingError}=await admin.from("model_providers").select("id,credential_secret_id,default_model,base_url,enabled,owner_user_id,sharing_scope").eq("workspace_id",wid).eq("provider",provider).eq("owner_user_id",syncOwnerId).maybeSingle();
    if(existingError)throw new Error("Provider registry lookup failed");
    let key:string|null=null,secretId=existing?.credential_secret_id??null,sourceName="vault";
    if(secretId){const read=await admin.rpc("read_vault_secret",{p_secret_id:secretId});if(!read.error&&typeof read.data==="string"&&read.data.length>=12)key=read.data;}
-   if(!key){
+   if(!key&&internalCall){
     const env=envCredential(provider);
     if(env){
      key=env.key;sourceName="edge_environment";
@@ -96,10 +98,10 @@ Deno.serve(async req=>{
    }
    if(!key||!secretId){results.push({provider,status:"credential_not_detected"});continue;}
    const {data:providerRow,error:upsertError}=await admin.from("model_providers").upsert({
-    workspace_id:wid,provider,display_name:c.name,base_url:c.base,credential_secret_id:secretId,enabled:true,
-    default_model:existing?.default_model??null,created_by:user?.id??null,
+    workspace_id:wid,provider,owner_user_id:syncOwnerId,sharing_scope:internalCall?"workspace":"private",display_name:c.name,base_url:c.base,credential_secret_id:secretId,enabled:true,
+    default_model:existing?.default_model??null,created_by:existing?.owner_user_id??user?.id??syncOwnerId,
     configuration:{adapter:c.kind,credential_source:sourceName,credential_validated:true,last_catalogue_sync_at:new Date().toISOString()}
-   },{onConflict:"workspace_id,provider"}).select("id").single();
+   },{onConflict:"workspace_id,provider,owner_user_id"}).select("id").single();
    if(upsertError||!providerRow)throw new Error("Provider registry upsert failed");
    const raw=await getCatalogue(provider,key);
    const rows=modelRows(provider,providerRow.id,wid,raw);
