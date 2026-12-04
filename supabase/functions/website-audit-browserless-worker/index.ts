@@ -9,11 +9,12 @@ const browserCode = `export default async ({page,context}) => {
  page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
  page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
+ const visiblePasswordField=async()=>{const fields=await page.$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
  let authAttempted=false,authSucceeded=false,challenge=false;
- const password=await page.$('input[type="password"]');
+ const password=await visiblePasswordField();
  if(password){
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
@@ -21,17 +22,19 @@ const browserCode = `export default async ({page,context}) => {
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
-  const user=await page.$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  const userFields=await page.$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  let user=null;for(const field of userFields){if(await field.isVisible().catch(()=>false)){user=field;break;}}
   if(user){
    await user.click({clickCount:3});await user.type(String(context.auth.username),{delay:15});
    await password.click({clickCount:3});await password.type(String(context.auth.password),{delay:15});
    const submit=await page.$('button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    if(submit)await submit.click();else await password.press("Enter");
-   await sleep(2500);
+   await sleep(3500);
    const body=await safeText();
    challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
-   const still=await page.$('input[type="password"]');
-   authSucceeded=!still&&!challenge;
+   const loginError=/incorrect password|invalid credentials|invalid login credentials|invalid email|wrong password|unable to sign in|could not sign in|sign[- ]in failed|login failed|authentication failed|email or password/i.test(body);
+   const still=await visiblePasswordField();
+   authSucceeded=!still&&!challenge&&!loginError;
    if(!authSucceeded){
     await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
@@ -157,7 +160,7 @@ Deno.serve(async(req)=>{
    if(!response.ok||result?.ok!==true)throw Object.assign(new Error(response.status===401||response.status===403?"Browserless rejected its API token. Reconnect Browserless in Integrations.":"Browserless could not complete the browser audit."),{code:"BROWSERLESS_EXECUTION_FAILED"});
    if(result.requiresAuthentication){
     if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
-    addEvent("Website sign-in required",String(result.authMessage||"Enter website credentials to continue."),"waiting");
+    addEvent(result.authAttempted?"Website sign-in was not confirmed":"Website sign-in required",String(result.authMessage||"Enter website credentials to continue."),"waiting");
     let liveScreenshotPath=row.live_screenshot_path||null;
     if(typeof result.screenshotBase64==="string"&&result.screenshotBase64.length<8_000_000){
      const imageBytes=Uint8Array.from(atob(result.screenshotBase64),c=>c.charCodeAt(0));
@@ -165,7 +168,7 @@ Deno.serve(async(req)=>{
      const {error:imageError}=await admin.storage.from("autonomiq-artifacts").upload(imagePath,imageBytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
      if(!imageError)liveScreenshotPath=imagePath;
     }
-    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:"Sign-in page detected; no credentials were entered.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
+    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:result.authAttempted?"Credentials were entered, but the website did not confirm sign-in. They were erased; check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
     processed.push({id:row.id,status:"awaiting_credentials"});continue;
    }
    const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
