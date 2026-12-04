@@ -7,6 +7,7 @@ const functions: Record<string, string> = {
   discord: "discord-credentials",
   twilio: "twilio-credentials",
   tavily: "tavily-credentials",
+  browserless: "browserless-credentials",
 };
 
 export async function POST(request: Request) {
@@ -32,6 +33,9 @@ export async function POST(request: Request) {
       return jsonError("A Discord webhook URL is required", 400);
     }
     payload.webhookUrl = body.webhookUrl;
+  } else if (provider === "browserless") {
+    if (typeof body?.apiKey !== "string" || body.apiKey.trim().length < 20 || body.apiKey.length > 256) return jsonError("A valid Browserless API token is required", 400);
+    payload.apiKey = body.apiKey.trim();
   } else if (provider === "tavily") {
     if (typeof body?.apiKey !== "string" || body.apiKey.trim().length < 20 || body.apiKey.length > 256) return jsonError("A valid Tavily API key is required", 400);
     payload.apiKey = body.apiKey.trim();

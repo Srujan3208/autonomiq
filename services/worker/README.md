@@ -4,9 +4,9 @@ AUTONOMIQ production uses **Vercel + Supabase Project2**. Supabase owns the dura
 
 ## Website Lab — production browser runner
 
-The current Website Lab Playwright process is launched by `.github/workflows/website-audit-runner.yml`. It reports the `github-actions` heartbeat and polls the durable `website_audit_jobs` queue. A separate always-on or managed-browser executor is still required to remove GitHub Actions from the execution path.
+The primary Website Lab worker is the Supabase-triggered `website-audit-browserless-worker` Edge Function. It reports the `browserless` heartbeat, claims durable `website_audit_jobs` with `SKIP LOCKED`, and calls Browserless Cloud's managed Chromium API. `.github/workflows/website-audit-runner.yml` remains a manual emergency fallback.
 
-- The workflow starts on code pushes affecting the browser worker or by manual dispatch. It is not currently a permanent Supabase-hosted worker and can stop after its five-hour safety window. If it is not running, queued audits wait.
+- Supabase Cron invokes the Browserless worker every minute. When a workspace has connected Browserless, queued audits are claimed automatically. The GitHub fallback is not needed for normal customer operation.
 - Uses Python 3.12 and Playwright 1.56.0 with Chromium on an isolated GitHub-hosted Linux runner.
 - Claims durable jobs from Supabase Project2 using the `claim_website_audit_job` RPC.
 - Writes job progress, click events, live browser screenshots and runner heartbeats to Supabase Project2.
@@ -14,15 +14,15 @@ The current Website Lab Playwright process is launched by `.github/workflows/web
 - The dashboard reads the workspace-scoped job, signs screenshot URLs and serves the PDF only to the authenticated owner/workspace.
 - Customers do not need GitHub access, but the current backend still depends on the repository's GitHub Actions runtime. This is a known infrastructure limitation, not a customer configuration step.
 
-### Current GitHub Actions worker credentials
+### Browserless Cloud connection
 
 The primary Playwright worker needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in its own secure runtime environment. The key must belong to Supabase Project2 only (project `bfcqbiewvpngscjybosp`, Mumbai `ap-south-1`). Never add the Primary project key, a user OAuth token, or a provider API key. Do not put this secret in chat or browser storage.
 
-### Required GitHub Actions runner secret
+### Manual GitHub fallback
 
-Configure `SUPABASE_SERVICE_ROLE_KEY` in the AUTONOMIQ repository's Actions secrets. The current browser runner cannot claim jobs without it.
+Configure `SUPABASE_SERVICE_ROLE_KEY` in the AUTONOMIQ repository's Actions secrets. Connect a Browserless API token in **Integrations → Browserless Cloud Browser**. The token is validated server-side and stored in Supabase Vault. The Browserless worker runs from the Supabase queue without a GitHub secret. Browserless Cloud receives website URLs and any credentials you explicitly submit through Website Lab; only use accounts and websites you are authorized to test.
 
-The workflow pins the Project2 URL in its environment. If the secret is absent, the runner intentionally fails before claiming jobs. It must never fall back to HTTP-only checks and mark a browser audit complete.
+The manual workflow pins the Project2 URL in its environment. If the secret is absent, the fallback runner fails before claiming jobs. It must never fall back to HTTP-only checks and mark a browser audit complete.
 
 ### Run locally
 

@@ -1,0 +1,203 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+const url=Deno.env.get("SUPABASE_URL")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
+const json=(x:unknown,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+const browserCode = `export default async ({page,context}) => {
+ const started=Date.now(), errors=[], failedRequests=[]; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ page.on("console",m=>{if(m.type()==="error"&&errors.length<30)errors.push(String(m.text()).slice(0,400));});
+ page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
+ page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
+ const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
+ let response=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
+ await sleep(900);
+ let authAttempted=false,authSucceeded=false,challenge=false;
+ const password=await page.$('input[type="password"]');
+ if(password){
+  if(!context.auth?.username||!context.auth?.password){
+   const body=await safeText();
+   const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+   return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
+  }
+  authAttempted=true;
+  const user=await page.$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  if(user){
+   await user.click({clickCount:3});await user.type(String(context.auth.username),{delay:15});
+   await password.click({clickCount:3});await password.type(String(context.auth.password),{delay:15});
+   const submit=await page.$('button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
+   if(submit)await submit.click();else await password.press("Enter");
+   await sleep(2500);
+   const body=await safeText();
+   challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
+   const still=await page.$('input[type="password"]');
+   authSucceeded=!still&&!challenge;
+   if(!authSucceeded)return {requiresAuthentication:true,authMessage:challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step in the website and retry the audit.":"The website did not complete sign-in. Check the test account credentials and retry.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),authAttempted:true};
+  }else{
+   return {requiresAuthentication:true,authMessage:"The login form was detected, but an identifiable username/email field was not found. Please use a supported login page or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true};
+  }
+ }
+ const origin=new URL(context.targetUrl).origin;
+ const pageData=[];
+ const visited=new Set();
+ const inspect=async()=>{
+  const data=await page.evaluate(()=>({
+   title:document.title||"",url:location.href,
+   description:document.querySelector('meta[name="description"]')?.getAttribute("content")||"",
+   h1:Array.from(document.querySelectorAll("h1")).slice(0,8).map(x=>(x.innerText||"").trim()).filter(Boolean),
+   headings:Array.from(document.querySelectorAll("h1,h2,h3")).slice(0,30).map(x=>(x.innerText||"").trim()).filter(Boolean),
+   links:Array.from(document.querySelectorAll("a[href]")).slice(0,200).map(a=>({label:(a.innerText||a.getAttribute("aria-label")||"").trim().slice(0,120),href:a.href})),
+   controls:Array.from(document.querySelectorAll("button,[role=button],input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
+   forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
+   images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
+   metrics:(()=>{const n=performance.getEntriesByType("navigation")[0];return {loadMs:n?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n?Math.round(n.domContentLoadedEventEnd-n.startTime):null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
+  }));
+  const status=pageData.length===0?null:null;
+  return data;
+ };
+ const linksToVisit=[];
+ const safeInteract=async(data)=>{
+  const details=[],handles=await page.$('button,[role="button"],summary,[role="tab"]');
+  let tested=0,skipped=0,failures=0;
+  for(const el of handles.slice(0,24)){
+   const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
+   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
+   const safe=/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous/i.test(meta.label);
+   const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save changes/i.test(meta.label);
+   if(!safe||dangerous){skipped++;continue;}
+   try{await el.click();await sleep(160);tested++;details.push({label:meta.label||"Safe control",status:"clicked",durationMs:160});}
+   catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
+  }
+  return {tested,skipped,failures,details};
+ };
+ const first=await inspect();visited.add(page.url());
+ for(const a of first.links){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(a.label+" "+u.pathname)){linksToVisit.push(u.href);}}catch{}}
+ const maxPages=Math.max(1,Math.min(12,Number(context.maxPages||8)));
+ const collect=async(data,resp,interaction)=>{
+  const viewportChecks=[];
+  const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(8,Math.max(2,Number(context.maxProfiles||6))));
+  const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
+  for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
+  return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
+ };
+ const pages=[];
+ const firstInteractions=await safeInteract(first);const firstPage=await collect(first,response,firstInteractions);pages.push(firstPage);
+ for(const href of linksToVisit.slice(0,maxPages-1)){
+  if(visited.has(href))continue;visited.add(href);
+  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await sleep(350);const data=await inspect();const interactions=await safeInteract(data);pages.push(await collect(data,resp,interactions));}
+  catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
+ }
+ const home=pages[0];
+ await page.setViewport({width:1440,height:900});
+ await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
+ const desktop=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
+ await page.setViewport({width:390,height:844});await sleep(150);
+ const mobile=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
+ const findings=[];
+ for(const p of pages){
+  if(!p.title)findings.push({severity:"medium",category:"SEO",title:"Missing page title",description:"This page does not expose a document title.",evidence:p.url,recommendation:"Add a concise, unique title element."});
+  if(!p.guide.headings.length)findings.push({severity:"low",category:"Accessibility",title:"No heading structure detected",description:"No H1, H2 or H3 headings were found.",evidence:p.url,recommendation:"Use semantic headings to structure the page."});
+  if(p.metrics?.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:"Horizontal overflow detected",description:"The page content exceeds the viewport width.",evidence:p.url,recommendation:"Inspect fixed-width elements, tables and oversized media."});
+  if(p.httpStatus&&p.httpStatus>=400)findings.push({severity:"high",category:"Reliability",title:"Page returned an HTTP error",description:"The page returned HTTP "+p.httpStatus+".",evidence:p.url,recommendation:"Verify route handling and server response."});
+ }
+ const score=Math.max(0,100-findings.reduce((n,f)=>n+(f.severity==="critical"?25:f.severity==="high"?12:f.severity==="medium"?6:2),0));
+ const summaryCounts={passed:Math.max(0,pages.length*3-findings.length),findings:findings.length,critical:findings.filter(f=>f.severity==="critical").length,high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length};
+ const htmlEscape=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const reportHtml='<html><head><style>body{font-family:Arial,sans-serif;color:#172033;padding:32px}h1{font-size:24px}h2{margin-top:28px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #dce2ec;padding:8px;text-align:left;font-size:11px}small{color:#64748b}.score{font-size:32px;font-weight:bold}</style></head><body><h1>AUTONOMIQ Website Audit</h1><p>'+htmlEscape(context.targetUrl)+'</p><p class="score">'+score+'/100</p><p>'+pages.length+' pages inspected · '+findings.length+' findings</p><h2>Pages</h2><table><tr><th>Page</th><th>Title</th><th>HTTP</th><th>Load</th></tr>'+pages.map(p=>'<tr><td>'+htmlEscape(p.url)+'</td><td>'+htmlEscape(p.title)+'</td><td>'+htmlEscape(p.httpStatus)+'</td><td>'+htmlEscape(p.metrics?.loadMs)+' ms</td></tr>').join("")+'</table><h2>Findings</h2><table><tr><th>Severity</th><th>Finding</th><th>Evidence</th><th>Recommendation</th></tr>'+findings.map(f=>'<tr><td>'+htmlEscape(f.severity)+'</td><td>'+htmlEscape(f.title)+'</td><td>'+htmlEscape(f.evidence)+'</td><td>'+htmlEscape(f.recommendation)+'</td></tr>').join("")+'</table><h2>Browser screenshots</h2><h3>Desktop · 1440 × 900</h3><img style="width:100%;border:1px solid #dce2ec" src="data:image/jpeg;base64,'+desktop+'"/><h3>Mobile · 390 × 844</h3><img style="width:55%;border:1px solid #dce2ec" src="data:image/jpeg;base64,'+mobile+'"/><small>Generated by AUTONOMIQ Browserless Chromium. Safe navigation and non-destructive control checks only; no form submissions, purchases, messages, account changes or destructive actions were performed.</small></body></html>';
+ await page.setContent(reportHtml,{waitUntil:"domcontentloaded"});const pdf=await page.pdf({format:"A4",printBackground:true});
+ const pdfBytes=new Uint8Array(pdf);let pdfBinary="";for(let i=0;i<pdfBytes.length;i+=0x8000)pdfBinary+=String.fromCharCode(...pdfBytes.subarray(i,i+0x8000));const pdfBase64=btoa(pdfBinary);
+ await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
+ return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage:{pagesDiscovered:linksToVisit.length+1,sitemapPagesDiscovered:0,pagesTested:pages.length,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:0,controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:0,interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,crawlComplete:linksToVisit.length+1<=maxPages},errors,failedRequests,screenshots:{desktop:desktop,mobile:mobile},pdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
+};`;
+Deno.serve(async(req)=>{
+ if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
+ const bearer=(req.headers.get("Authorization")??"").replace(/^Bearer\\s+/i,"");
+ const {data:tokenValid,error:tokenError}=await admin.rpc("verify_browserless_worker_token",{p_token:bearer});
+ if(tokenError||tokenValid!==true)return json({error:"UNAUTHORIZED"},401);
+ const {count:connectedCount}=await admin.from("integrations").select("id",{count:"exact",head:true}).eq("provider","browserless").eq("status","connected");
+ if(!connectedCount)return json({ok:true,runner:"browserless",configured:false,processed:[]});
+ const body=await req.json().catch(()=>({}));const limit=Math.max(1,Math.min(1,Number(body.limit)||1));
+ await admin.from("website_audit_runner_status").upsert({id:"browserless",last_seen_at:new Date().toISOString(),runner_version:"browserless-puppeteer-v1"},{onConflict:"id"});
+ const processed=[];
+ for(let i=0;i<limit;i++){
+  const {data:job,error:claimError}=await admin.rpc("claim_website_audit_job",{p_runner_id:"browserless"});
+  if(claimError)throw claimError;
+  const row=Array.isArray(job)?job[0]:job;
+  if(!row)break;
+  const stamp=()=>new Date().toISOString();
+  const events=Array.isArray(row.events)?row.events:[];
+  const addEvent=(label,detail,status="running")=>events.push({at:stamp(),label,detail,status});
+  try{
+   const {data:integration,error:integrationError}=await admin.from("integrations").select("id").eq("workspace_id",row.workspace_id).eq("provider","browserless").eq("status","connected").order("created_at",{ascending:false}).limit(1).maybeSingle();
+   if(integrationError||!integration)throw Object.assign(new Error("Connect Browserless Cloud Browser in Integrations to run Website Lab without GitHub Actions."),{code:"BROWSERLESS_NOT_CONNECTED"});
+   const {data:credential,error:credentialError}=await admin.from("integration_credentials").select("vault_secret_id").eq("integration_id",integration.id).is("revoked_at",null).or("owner_user_id.eq."+row.user_id+",sharing_scope.eq.workspace").order("created_at",{ascending:false}).limit(1).maybeSingle();
+   if(credentialError||!credential?.vault_secret_id)throw Object.assign(new Error("Browserless credential is missing. Reconnect Browserless in Integrations."),{code:"BROWSERLESS_CREDENTIAL_MISSING"});
+   const {data:secret,error:secretError}=await admin.rpc("read_vault_secret",{p_secret_id:credential.vault_secret_id});
+   if(secretError||typeof secret!=="string")throw Object.assign(new Error("Browserless token could not be read from Vault."),{code:"BROWSERLESS_SECRET_UNAVAILABLE"});
+   const token=JSON.parse(secret).api_key;if(typeof token!=="string"||token.length<20)throw Object.assign(new Error("Browserless token is invalid. Reconnect the integration."),{code:"BROWSERLESS_SECRET_INVALID"});
+   let auth:any=null;
+   if(row.auth_session_id&&row.auth_session_expires_at&&new Date(row.auth_session_expires_at).getTime()>Date.now()){
+    const {data:authSecret,error:authError}=await admin.rpc("read_vault_secret",{p_secret_id:row.auth_session_id});
+    if(authError||typeof authSecret!=="string")throw Object.assign(new Error("The encrypted website login session could not be read."),{code:"AUTH_SESSION_UNAVAILABLE"});
+    auth=JSON.parse(authSecret);
+   }
+   addEvent("Launching Browser","Starting managed Chromium through Browserless Cloud.");
+   await admin.from("website_audit_jobs").update({stage:"launching_browser",progress:8,events,updated_at:stamp()}).eq("id",row.id);
+   const options=row.options&&typeof row.options==="object"?row.options:{};
+   const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,8):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
+   const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,maxPages:Math.min(12,Number(options.maxPages)||8),viewportProfiles:profiles,maxProfiles:8}}),signal:AbortSignal.timeout(75000)});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||result?.ok!==true)throw Object.assign(new Error(response.status===401||response.status===403?"Browserless rejected its API token. Reconnect Browserless in Integrations.":"Browserless could not complete the browser audit."),{code:"BROWSERLESS_EXECUTION_FAILED"});
+   if(result.requiresAuthentication){
+    if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
+    addEvent("Website sign-in required",String(result.authMessage||"Enter website credentials to continue."),"waiting");
+    let liveScreenshotPath=row.live_screenshot_path||null;
+    if(typeof result.screenshotBase64==="string"&&result.screenshotBase64.length<8_000_000){
+     const imageBytes=Uint8Array.from(atob(result.screenshotBase64),c=>c.charCodeAt(0));
+     const imagePath=row.workspace_id+"/audits/"+row.user_id+"/"+row.id+"/live/sign-in.jpg";
+     const {error:imageError}=await admin.storage.from("autonomiq-artifacts").upload(imagePath,imageBytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
+     if(!imageError)liveScreenshotPath=imagePath;
+    }
+    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:"Sign-in page detected; no credentials were entered.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
+    processed.push({id:row.id,status:"awaiting_credentials"});continue;
+   }
+   const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
+   const screenshotPaths:any={};
+   for(const [name,b64] of Object.entries(result.screenshots||{})){
+    if(typeof b64!=="string"||b64.length>8_000_000)continue;
+    const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),path=base+"/"+name+".jpg";
+    const {error:uploadError}=await storage.upload(path,bytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
+    if(!uploadError)screenshotPaths[name==="desktop"?"desktop-home.png":name==="mobile"?"mobile-home.png":name+".jpg"]=path;
+   }
+   if(typeof result.pdfBase64!=="string"||result.pdfBase64.length>20_000_000)throw new Error("Browser audit PDF is missing or exceeds the safe report size.");
+   const pdfBytes=Uint8Array.from(atob(result.pdfBase64),c=>c.charCodeAt(0)),reportPath=base+"/report.pdf";
+   const {error:pdfError}=await storage.upload(reportPath,pdfBytes,{contentType:"application/pdf",upsert:true,cacheControl:"0"});
+   if(pdfError)throw new Error("Could not store the private PDF audit report.");
+   const pages=Array.isArray(result.pages)?result.pages:[],findings=Array.isArray(result.findings)?result.findings:[];
+   let aiAnalysis:any=null,aiProvider:string|undefined,aiModel:string|undefined;
+   try{
+    const aiResponse=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json","x-request-id":"website-audit-"+row.id+"-analysis"},body:JSON.stringify({workspaceId:row.workspace_id,userId:row.user_id,task:"json",responseFormat:"json",mode:"auto",maxTokens:1400,temperature:0.1,messages:[
+     {role:"system",content:"You are AUTONOMIQ's website QA analyst. Analyze only the supplied verified browser evidence. Return ONLY valid JSON with keys executiveSummary:string, rootCauses:array of {issue,title,evidence,impact,confidence}, priorityActions:array of {priority,title,why,steps,expectedResult}, verifiedBehavior:string[], blockedOrSkipped:string[], nextSteps:string[]. Do not invent tests, metrics, page content or causes. Distinguish observed facts from likely causes. Never recommend unsafe or destructive actions."},
+     {role:"user",content:JSON.stringify({targetUrl:row.target_url,score:result.score,pages,findings,summaryCounts:result.summaryCounts,coverage:result.coverage}).slice(0,18000)}
+    ]}),signal:AbortSignal.timeout(22000)});
+    const modelResult=await aiResponse.json().catch(()=>({}));
+    if(aiResponse.ok&&modelResult?.ok&&typeof modelResult.content==="string"){
+     const parsed=JSON.parse(modelResult.content);
+     if(parsed&&typeof parsed.executiveSummary==="string"){aiAnalysis={status:"passed",...parsed,provider:modelResult.provider,model:modelResult.model};aiProvider=modelResult.provider;aiModel=modelResult.model;}
+    }
+   }catch{}
+   const report={engine:"browserless-chromium-v1",score:result.score??null,pagesTested:pages.length,pagesAttempted:pages.length,testability:pages.length?"testable":"partial",targetUrl:row.target_url,summary:"Inspected "+pages.length+" same-origin pages with managed Chromium. "+findings.length+" findings were recorded. This Browserless engine performs safe same-origin navigation and non-destructive control checks; it does not submit forms or perform purchases, message sends, account changes or destructive actions.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,coverage:result.coverage||{},viewportResults:pages.flatMap((p:any)=>p.responsiveChecks||[]),aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:pages.length,fallbackPages:aiAnalysis?0:pages.length,provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
+   addEvent("Generating report","Saved screenshots and PDF evidence to private Supabase Storage.","done");
+   const completed=stamp();
+   await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,error:null,updated_at:completed}).eq("id",row.id);
+   if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
+   processed.push({id:row.id,status:"completed",pages:pages.length,findings:findings.length});
+  }catch(error){
+   const code=String((error as any)?.code||"BROWSERLESS_AUDIT_FAILED"),message=String(error instanceof Error?error.message:"Browser audit failed").slice(0,500);
+   addEvent("Browser audit failed",message,"waiting");
+   const attempts=Number(row.attempt_count)||1,failed=attempts>=Number(row.max_attempts||3);
+   await admin.from("website_audit_jobs").update({status:failed?"failed":"queued",stage:failed?"failed":"queued",progress:0,lease_expires_at:null,next_attempt_at:new Date(Date.now()+(failed?0:120000)).toISOString(),error:{code,message},events,finished_at:failed?stamp():null,updated_at:stamp()}).eq("id",row.id);
+   processed.push({id:row.id,status:failed?"failed":"queued",code});
+  }
+ }
+ return json({ok:true,runner:"browserless",processed});
+});
