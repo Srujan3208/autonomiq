@@ -6,7 +6,6 @@ on:
       - feature/autonomiq-universal-agent
     paths:
       - "services/worker/**"
-      - ".github/workflows/browser-worker-checks.yml"
   pull_request:
     branches:
       - main
