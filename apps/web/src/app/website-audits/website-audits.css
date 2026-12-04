@@ -435,3 +435,27 @@
 .audit-runner-offline>svg{color:#ffbf69}
 .audit-runner-offline>strong{color:#ffe1b7}
 .audit-runner-offline>small{color:#d8c4a9;line-height:1.55}
+
+
+/* Secure website login handoff: modal overlay shown only while this audit needs credentials. */
+.audit-auth-handoff{
+  position:fixed;
+  z-index:1000;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  width:min(620px,calc(100vw - 24px));
+  max-height:calc(100dvh - 24px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  box-shadow:0 0 0 100vmax rgba(2,4,15,.84),0 22px 70px rgba(0,0,0,.55);
+}
+.audit-auth-copy>strong{font-size:16px}
+.audit-auth-form{gap:10px}
+.audit-auth-form .audit-input{min-height:44px}
+.audit-auth-form .audit-button{min-height:44px}
+@media(max-width:640px){
+  .audit-auth-handoff{padding:13px;gap:11px;max-height:calc(100dvh - 16px);width:calc(100vw - 16px)}
+  .audit-auth-screenshot{max-height:180px}
+  .audit-auth-form .audit-input{font-size:16px}
+}
