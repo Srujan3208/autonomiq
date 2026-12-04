@@ -5,7 +5,6 @@ import signal
 import time
 import uuid
 from urllib.parse import urlsplit, urlunsplit
-from threading import Event, Thread
 from datetime import datetime, timezone
 from typing import Any
 
@@ -59,10 +58,10 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
     from .website_audit_agent import analyze_website_audit, build_control_planner
     workspace_id = str(uuid.UUID(str(row["workspace_id"])))
     job_id = str(uuid.UUID(str(row["id"])))
+    auth_session_id = row.get("auth_session_id")
+    auth_credentials = None
     try:
         user_id = str(uuid.UUID(str(row["user_id"])))
-        auth_session_id = row.get("auth_session_id")
-        auth_credentials = None
         auth_expiry = row.get("auth_session_expires_at")
         if auth_session_id and auth_expiry:
             expiry = datetime.fromisoformat(str(auth_expiry).replace("Z", "+00:00"))
@@ -147,6 +146,8 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             row['target_url'], row.get('options') or {}, on_progress=progress,
             ai_planner=ai_planner, auth_credentials=auth_credentials,
         )
+        if isinstance(auth_credentials, dict):
+            auth_credentials.clear()
         if report.get("requiresAuthentication"):
             if auth_session_id:
                 client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
@@ -203,6 +204,8 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             client.rpc("delete_website_audit_auth_session", {"p_job_id": job_id}).execute()
         return {"status": "completed", "jobId": job_id, "score": report["score"], "pagesTested": report["pagesTested"]}
     except Exception as exc:
+        if isinstance(auth_credentials, dict):
+            auth_credentials.clear()
         finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         attempts = int(row.get("attempt_count") or 1)
         terminal = isinstance(exc, ValueError) or attempts >= int(row.get("max_attempts") or 2)
@@ -232,21 +235,23 @@ def claim_website_audit(client: Client) -> dict[str, Any] | None:
 
 def main() -> None:
     supabase = create_client(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"))
-    redis_url = os.getenv("RENDER_REDIS_URL", "").strip()
+    redis_url = os.getenv("REDIS_URL", "").strip()
     broker = None
     if redis_url:
-        broker = redis.Redis.from_url(redis_url, decode_responses=False, socket_connect_timeout=10, socket_timeout=35, health_check_interval=30)
+        broker = redis.Redis.from_url(
+            redis_url, decode_responses=False, socket_connect_timeout=10,
+            socket_timeout=35, health_check_interval=30
+        )
         broker.ping()
         log.info("Redis document queue enabled: %s", QUEUE)
     else:
-        log.warning("RENDER_REDIS_URL is not configured; document queue is disabled, Supabase website-audit queue remains enabled")
-    log.info("ready Supabase website-audit queue")
-
+        log.warning("REDIS_URL is not configured; document generation queue is disabled.")
     try:
         while not STOP:
             if broker is None:
-                    time.sleep(2)
-                    continue
+                time.sleep(2)
+                continue
+            try:
                 message = broker.blpop(QUEUE, timeout=5)
                 if not message:
                     continue
@@ -258,32 +263,37 @@ def main() -> None:
                     job = json.loads(raw.decode("utf-8"))
                     if not isinstance(job, dict):
                         raise ValueError("Queue message must be a JSON object")
-                    kind = job.get("kind")
-                    if kind == "document.generate":
-                        result = process(supabase, job)
-                        run_id = str(job.get("run_id", ""))
-                        if run_id:
-                            broker.setex(f"autonomiq:results:{run_id}", 86400, json.dumps({"status":"succeeded","result":result}))
-                        log.info("completed document job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
-                    else:
+                    if job.get("kind") != "document.generate":
                         raise ValueError("Unsupported queue job type")
+                    result = process(supabase, job)
+                    run_id = str(job.get("run_id", ""))
+                    if run_id:
+                        broker.setex(
+                            f"autonomiq:results:{run_id}", 86400,
+                            json.dumps({"status": "succeeded", "result": result})
+                        )
+                    log.info("completed document job_id=%s artifact_id=%s", job.get("job_id"), result["id"])
                 except Exception as exc:
-                    log.exception("worker job failed")
+                    log.exception("document worker job failed")
                     if job.get("kind") == "document.generate":
-                        job_id, workspace_id = str(job.get("job_id", "")), str(job.get("workspace_id", ""))
+                        job_id = str(job.get("job_id", ""))
+                        workspace_id = str(job.get("workspace_id", ""))
                         if job_id and workspace_id:
                             try:
-                                supabase.table("workflow_jobs").update({"status":"failed","error":{"code":"DOCUMENT_WORKER_FAILED","message":str(exc)[:500]},"finished_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"updated_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())}).eq("id",job_id).eq("workspace_id",workspace_id).execute()
+                                supabase.table("workflow_jobs").update({
+                                    "status": "failed",
+                                    "error": {"code": "DOCUMENT_WORKER_FAILED", "message": str(exc)[:500]},
+                                    "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                    "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                }).eq("id", job_id).eq("workspace_id", workspace_id).execute()
                             except Exception:
                                 log.exception("could not persist document failure state")
             except redis.RedisError:
-                log.exception("queue unavailable")
+                log.exception("document queue unavailable")
                 time.sleep(3)
     finally:
-        pass
-    if broker is not None:
-        broker.close()
-    log.info("stopped")
+        if broker is not None:
+            broker.close()
 
 
 if __name__ == "__main__":
