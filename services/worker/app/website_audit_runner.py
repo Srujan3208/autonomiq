@@ -17,7 +17,7 @@ log = logging.getLogger("autonomiq.website-audit-github-runner")
 
 RUNNER_ID = "github-actions"
 RUNNER_VERSION = "website-audit-playwright-github-actions-v1"
-RUN_WINDOW_SECONDS = 270
+RUN_WINDOW_SECONDS = 270  # Poll within the five-minute GitHub Actions schedule cadence.
 HEARTBEAT_SECONDS = 25
 
 
