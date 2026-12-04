@@ -187,7 +187,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  if(["calendar.list","calendar.create"].includes(action)&&!scopes.includes(calendarEvents))throw new Error("Reconnect Google Workspace and grant Google Calendar events access before using this action.");
  if(action==="youtube.search"&&!scopes.includes(youtubeRead)&&!scopes.includes(youtubeWrite))throw new Error("Reconnect Google Workspace and grant YouTube read access before using this action.");
  if(action==="youtube.comment"&&!scopes.includes(youtubeWrite))throw new Error("Reconnect Google Workspace and grant YouTube comment access before using this action.");
- if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","youtube.search","outlook.search","outlook.get","outlook.calendar.list","onedrive.search"].includes(action)){
+ if(!["gmail.search","gmail.get","gmail.digest","drive.search","calendar.list","youtube.search","outlook.search","outlook.get","outlook.calendar.list","onedrive.search","web.search","browser.open","browser.inspect"].includes(action)){
   if(!requestPlanId)throw new Error("External write action requires an approved request plan");
   const {data:approval,error:approvalError}=await admin.from("ai_request_plans").select("approval_state,state,workspace_id").eq("id",requestPlanId).eq("workspace_id",workspaceId).maybeSingle();
   if(approvalError||!approval||!["approved","not_required"].includes(String(approval.approval_state))||["failed","cancelled"].includes(String(approval.state)))throw new Error("External write action is blocked until the exact request plan is approved");
@@ -249,6 +249,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   };
   const resolveTemplates=(value:any):any=>{
    if(typeof value==="string")return value.replace(/\{\{\s*([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_.-]+))?\s*\}\}/g,(_match:string,nodeId:string,path:string|undefined)=>{
+    if(!path&&nodeId.toLowerCase()==="today")return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    if(!path&&nodeId.toLowerCase()==="now")return new Date().toISOString();
     const alias=!path&&["value","output","result","text","summary","content","data","items","results"].includes(nodeId.toLowerCase());
     const output=alias?(latestOutput??incoming.value??incoming.result??incoming.output):workflowOutputs[nodeId];
     if(output===undefined||output===null){unresolvedTemplates.push(path?nodeId:nodeId);return _match;}
