@@ -34,7 +34,7 @@ def main() -> None:
     def write_heartbeat() -> None:
         try:
             client.table("website_audit_runner_status").upsert({
-                "id": "primary",
+                "id": runner_id,
                 "last_seen_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "runner_version": "website-audit-playwright-v4",
             }, on_conflict="id").execute()
