@@ -28,6 +28,7 @@ def main() -> None:
     deadline = time.monotonic() + 5 * 60 * 60
     completed = 0
     poll_seconds = max(5, min(60, int(os.getenv("AUDIT_IDLE_POLL_SECONDS", "15"))))
+    runner_id = os.getenv("WEBSITE_AUDIT_RUNNER_ID", "github-actions").strip() or "github-actions"
     idle_polls = 0
     stop_heartbeat = Event()
 
