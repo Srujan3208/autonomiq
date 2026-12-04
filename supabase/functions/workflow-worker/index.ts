@@ -789,7 +789,7 @@ async function processRun(job:any,workerId:string,workspaceIds:string[]){
  if(!workspaceIds.includes(run.workspace_id)||run.workspace_id!==job.workspace_id) throw new Error("Workspace access denied");
  if(job.locked_by!==workerId) throw new WorkflowLeaseLostError();
  const {data:recoveryPolicy,error:recoveryPolicyError}=await admin.from("workflow_recovery_policies")
-  .select("enabled,max_attempts,backoff_strategy,base_delay_seconds,retryable_error_codes")
+  .select("enabled,max_attempts,backoff_strategy,base_delay_seconds,retryable_error_codes,require_approval_for_side_effect_replay")
   .eq("workspace_id",run.workspace_id).eq("workflow_id",run.workflow_id).maybeSingle();
  if(recoveryPolicyError)throw new Error("Recovery policy lookup failed: "+recoveryPolicyError.message);
  if(recoveryPolicy){
@@ -972,8 +972,18 @@ Deno.serve(async (req: Request) => {
         results.push({ runId: job.run_id, status: "lease_lost" });
         continue;
       }
-      const {data:failedRunRef}=await admin.from("workflow_runs").select("workflow_id").eq("id",job.run_id).maybeSingle();
-      const {data:retryPolicy}=failedRunRef?.workflow_id?await admin.from("workflow_recovery_policies").select("enabled,backoff_strategy,base_delay_seconds").eq("workspace_id",job.workspace_id).eq("workflow_id",failedRunRef.workflow_id).maybeSingle():{data:null};
+      const {data:failedRunRef}=await admin.from("workflow_runs").select("workflow_id,workflow_version").eq("id",job.run_id).maybeSingle();
+      const {data:retryPolicy}=failedRunRef?.workflow_id?await admin.from("workflow_recovery_policies").select("enabled,backoff_strategy,base_delay_seconds,require_approval_for_side_effect_replay").eq("workspace_id",job.workspace_id).eq("workflow_id",failedRunRef.workflow_id).maybeSingle():{data:null};
+      let retryable=!isPermanentWorkflowError(error);
+      let requiresManualReview=false;
+      if(retryable&&retryPolicy?.enabled&&retryPolicy.require_approval_for_side_effect_replay&&failedRunRef?.workflow_id){
+        const {data:failedSteps}=await admin.from("workflow_run_steps").select("node_id").eq("run_id",job.run_id).eq("status","failed").limit(5);
+        const {data:failedVersion}=await admin.from("workflow_versions").select("definition").eq("workflow_id",failedRunRef.workflow_id).eq("version",failedRunRef.workflow_version).maybeSingle();
+        const failedIds=new Set((failedSteps??[]).map((step:any)=>String(step.node_id)));
+        const failedNodes=Array.isArray(failedVersion?.definition?.nodes)?failedVersion.definition.nodes.filter((node:any)=>failedIds.has(String(node.id))):[];
+        requiresManualReview=failedNodes.some((node:any)=>{const category=String(node.data?.category??"").toLowerCase();const action=String(node.data?.title??node.data?.label??node.data?.config?.action??node.type??"").toLowerCase();return category==="integration"||/(send|email|message|post|publish|create|update|delete|payment|order|purchase|book|sms|whatsapp|instagram|http request|api call)/.test(action);});
+        if(requiresManualReview)retryable=false;
+      }
       const attemptNumber=Math.max(1,Number(job.attempts||1));
       const baseDelay=Math.max(1,Math.min(3600,Number(retryPolicy?.base_delay_seconds??15)));
       const policyDelay=retryPolicy?.backoff_strategy==="fixed"?baseDelay:retryPolicy?.backoff_strategy==="linear"?baseDelay*attemptNumber:baseDelay*Math.pow(2,attemptNumber-1);
@@ -983,7 +993,7 @@ Deno.serve(async (req: Request) => {
         p_worker_id: workerId,
         p_success: false,
         p_output: null,
-        p_error: { message, retryable: !isPermanentWorkflowError(error) },
+        p_error: { message: requiresManualReview ? message + " · Automatic replay blocked; review the failed external action before retrying." : message, retryable, requiresManualReview },
         p_retry_seconds: retryDelaySeconds,
         p_usage_metadata: {}
       });
@@ -1005,7 +1015,7 @@ Deno.serve(async (req: Request) => {
       if(completionStatus!=="queued"){const {data:failedRun}=await admin.from("workflow_runs").select("workflow_id").eq("id",job.run_id).maybeSingle();if(failedRun?.workflow_id)await syncRequestPlan(failedRun.workflow_id,job.workspace_id,"failed");}
       results.push({
         runId: job.run_id,
-        status: completionStatus === "queued" ? "retry_queued" : String(completionStatus),
+        status: completionStatus === "queued" ? "retry_queued" : requiresManualReview ? "manual_review_required" : String(completionStatus),
         error: message
       });
     }
