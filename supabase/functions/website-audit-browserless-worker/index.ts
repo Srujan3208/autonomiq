@@ -111,7 +111,8 @@ const browserCode = `export default async ({page,context}) => {
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
  const bearer=(req.headers.get("Authorization")??"").replace(/^Bearer\\s+/i,"");
- if(!service||bearer!==service)return json({error:"UNAUTHORIZED"},401);
+ const {data:tokenValid,error:tokenError}=await admin.rpc("verify_browserless_worker_token",{p_token:bearer});
+ if(tokenError||tokenValid!==true)return json({error:"UNAUTHORIZED"},401);
  const {count:connectedCount}=await admin.from("integrations").select("id",{count:"exact",head:true}).eq("provider","browserless").eq("status","connected");
  if(!connectedCount)return json({ok:true,runner:"browserless",configured:false,processed:[]});
  const body=await req.json().catch(()=>({}));const limit=Math.max(1,Math.min(1,Number(body.limit)||1));
