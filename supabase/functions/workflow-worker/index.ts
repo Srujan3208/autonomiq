@@ -223,15 +223,24 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const outputText=(output:any):any=>{
    if(output===undefined||output===null)return undefined;
    if(typeof output==="string")return output;
-   for(const key of ["value","text","summary","content","result","data","results","items"]){
+   if(Array.isArray(output))return output.map((item:any)=>outputText(item)).filter((item:any)=>typeof item==="string"&&item.trim()).join("\\n\\n");
+   if(typeof output!=="object")return String(output);
+   if(typeof output.answer==="string"&&output.answer.trim())return output.answer;
+   const renderResults=(items:any[])=>items.map((item:any)=>{
+    if(typeof item==="string")return item;
+    if(!item||typeof item!=="object")return String(item??"");
+    return [item.title,item.content??item.description??item.snippet,item.url?"Source: "+item.url:""].map((part:any)=>String(part??"").trim()).filter(Boolean).join("\\n");
+   }).filter(Boolean).join("\\n\\n");
+   if(Array.isArray(output.results)&&output.results.length)return renderResults(output.results);
+   if(Array.isArray(output.items)&&output.items.length)return renderResults(output.items);
+   for(const key of ["value","text","summary","content","result","data"]){
     const candidate=output[key];
     if(candidate!==undefined&&candidate!==null){
-     if(typeof candidate==="string")return candidate;
-     if(Array.isArray(candidate)||typeof candidate==="object")return JSON.stringify(candidate);
+     if(typeof candidate==="string"&&candidate.trim())return candidate;
+     if(Array.isArray(candidate)||typeof candidate==="object")return outputText(candidate);
      return String(candidate);
     }
    }
-   if(output.result&&typeof output.result==="object")return outputText(output.result);
    return JSON.stringify(output);
   };
   const resolveTemplates=(value:any):any=>{
@@ -247,7 +256,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
     }
     const selected=path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],output);
     if(selected===undefined||selected===null){unresolvedTemplates.push(nodeId+"."+path);return _match;}
-    return typeof selected==="string"?selected:JSON.stringify(selected);
+    const rendered=outputText(selected);return typeof rendered==="string"?rendered:JSON.stringify(rendered);
    });
    if(Array.isArray(value))return value.map(resolveTemplates);
    if(value&&typeof value==="object"){const out:any={};for(const [key,item] of Object.entries(value)){if(key!=="__workflowOutputs")out[key]=resolveTemplates(item);}return out;}
