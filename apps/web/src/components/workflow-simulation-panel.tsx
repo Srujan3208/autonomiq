@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Supabase JSONB workflow/agent configuration is validated at runtime. */
 "use client";
 import {useCallback,useEffect,useState} from "react";
 import {Activity,AlertTriangle,CheckCircle2,RefreshCw,Play,ShieldCheck,Loader2,AlertCircle} from "lucide-react";
