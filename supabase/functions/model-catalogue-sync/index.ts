@@ -66,6 +66,7 @@ Deno.serve(async req=>{
   if(auth.error||!user)return json({error:"Unauthorized"},401);
  }
  const body=await req.json().catch(()=>({})),wid=String(body.workspaceId??"");if(!wid)return json({error:"workspaceId required"},400);
+ let workspaceOwnerId:string|null=null;
  if(internalCall){
   const {data:workspace,error}=await admin.from("workspaces").select("id,owner_id").eq("id",wid).maybeSingle();
   if(error||!workspace)return json({error:"Workspace not found"},404);
@@ -78,7 +79,6 @@ Deno.serve(async req=>{
   if(ws.error||mem.error)return json({error:"Workspace access lookup failed"},500);
   if(!ws.data&&!["owner","admin","editor"].includes(String(mem.data?.[0]?.role)))return json({error:"Workspace owner/admin required"},403);
  }
- let workspaceOwnerId:string|null=null;
  const results:any[]=[];
  for(const provider of Object.keys(configs)){
   const c=configs[provider];
@@ -87,6 +87,7 @@ Deno.serve(async req=>{
    if(!syncOwnerId)throw new Error("Workspace provider owner could not be resolved");
    const {data:existing,error:existingError}=await admin.from("model_providers").select("id,credential_secret_id,default_model,base_url,enabled,owner_user_id,sharing_scope").eq("workspace_id",wid).eq("provider",provider).eq("owner_user_id",syncOwnerId).maybeSingle();
    if(existingError)throw new Error("Provider registry lookup failed");
+   if(internalCall&&existing&&existing.sharing_scope!=="workspace"){results.push({provider,status:"private_credential_not_shared"});continue;}
    let key:string|null=null,secretId=existing?.credential_secret_id??null,sourceName="vault";
    if(secretId){const read=await admin.rpc("read_vault_secret",{p_secret_id:secretId});if(!read.error&&typeof read.data==="string"&&read.data.length>=12)key=read.data;}
    if(!key&&internalCall){
@@ -100,7 +101,7 @@ Deno.serve(async req=>{
    }
    if(!key||!secretId){results.push({provider,status:"credential_not_detected"});continue;}
    const {data:providerRow,error:upsertError}=await admin.from("model_providers").upsert({
-    workspace_id:wid,provider,owner_user_id:syncOwnerId,sharing_scope:internalCall?"workspace":"private",display_name:c.name,base_url:c.base,credential_secret_id:secretId,enabled:true,
+    workspace_id:wid,provider,owner_user_id:syncOwnerId,sharing_scope:internalCall?"workspace":(existing?.sharing_scope??"private"),display_name:c.name,base_url:c.base,credential_secret_id:secretId,enabled:true,
     default_model:existing?.default_model??null,created_by:existing?.owner_user_id??user?.id??syncOwnerId,
     configuration:{adapter:c.kind,credential_source:sourceName,credential_validated:true,last_catalogue_sync_at:new Date().toISOString()}
    },{onConflict:"workspace_id,provider,owner_user_id"}).select("id").single();
@@ -111,6 +112,8 @@ Deno.serve(async req=>{
     const {error}=await admin.from("provider_models").upsert(rows.slice(i,i+100),{onConflict:"provider_id,model_id"});
     if(error)throw new Error("Model catalogue upsert failed");
    }
+   const {error:catalogueMetaError}=await admin.from("model_providers").update({configuration:{adapter:c.kind,credential_source:sourceName,credential_validated:true,last_catalogue_sync_at:new Date().toISOString(),catalogue_count:rows.length}}).eq("id",providerRow.id).eq("workspace_id",wid);
+   if(catalogueMetaError)throw new Error("Provider catalogue metadata update failed");
    const {data:previousHealth,error:previousHealthError}=await admin.from("provider_health").select("status,consecutive_failures,last_error_code,cooldown_until,last_latency_ms,metadata").eq("workspace_id",wid).eq("provider_id",providerRow.id).maybeSingle();
    if(previousHealthError)throw new Error("Provider health lookup failed");
    const preserveDegraded=previousHealth?.status==="degraded"||previousHealth?.status==="down";
