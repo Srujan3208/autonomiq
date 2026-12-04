@@ -1,0 +1,100 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { KeyRound, Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+
+type Provider = { id: string; provider: string; display_name: string; base_url: string; enabled: boolean; default_model?: string | null; configuration?: Record<string, unknown> };
+const catalog = [
+  { id: "openrouter", name: "OpenRouter", hint: "One API for a broad model catalogue" },
+  { id: "groq", name: "Groq", hint: "Fast inference for supported open models" },
+  { id: "gemini", name: "Google Gemini", hint: "Gemini models and Google AI API" },
+  { id: "nvidia", name: "NVIDIA NIM", hint: "NVIDIA-hosted inference endpoints" },
+  { id: "coarena", name: "Coarena", hint: "Coarena model endpoint (if enabled on your account)" },
+];
+
+export default function ModelProviderConnections() {
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [selected, setSelected] = useState("openrouter");
+  const [apiKey, setApiKey] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/providers", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load model providers");
+      setProviders(Array.isArray(data.providers) ? data.providers : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load model providers");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function connect() {
+    if (!apiKey.trim()) return;
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: selected, apiKey: apiKey.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Provider verification failed");
+      setApiKey("");
+      setMessage(data.validated
+        ? `${catalog.find(p => p.id === selected)?.name || selected} key verified and stored in Supabase Vault. Model catalogue discovery started.`
+        : "Provider credential saved.");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Provider connection failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <section className="workspace-connections" style={{ marginTop: 24 }}>
+    <div className="workspace-connections-head">
+      <div><span className="integrations-kicker">AI MODEL ACCESS</span><h3>Connect your own AI API keys</h3></div>
+      <span className="connection-count">{providers.filter(p => p.enabled).length} configured</span>
+    </div>
+    <p style={{ color: "var(--text-muted, #9aa4b2)", margin: "8px 0 16px", fontSize: 13 }}>
+      Bring your own provider keys. AUTONOMIQ validates the key, discovers available models and stores the secret in Supabase Vault. Keys are never sent back to this page.
+    </p>
+    {message && <p role="status" className="integrations-alert success"><CheckCircle2 size={16}/>{message}</p>}
+    {error && <p role="alert" className="integrations-alert error"><AlertCircle size={16}/>{error}</p>}
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10, marginBottom: 16 }}>
+      {catalog.map(item => {
+        const active = providers.find(p => p.provider === item.id && p.enabled);
+        return <div key={item.id} style={{ border: "1px solid var(--border, rgba(255,255,255,.12))", borderRadius: 12, padding: 13, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <b>{item.name}</b><span className={"integration-status " + (active ? "connected" : "")}><i/>{active ? "Configured" : "Not configured"}</span>
+          </div>
+          <p style={{ fontSize: 12, color: "var(--text-muted, #9aa4b2)", margin: "7px 0" }}>{item.hint}</p>
+          {active?.default_model && <small>Default model: {active.default_model}</small>}
+          {typeof active?.configuration?.catalogue_count === "number" && <small style={{ display: "block" }}>{String(active.configuration.catalogue_count)} models discovered</small>}
+        </div>;
+      })}
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(130px, .7fr) minmax(180px, 1fr) auto", gap: 9, alignItems: "end" }}>
+      <label style={{ display: "grid", gap: 6, fontSize: 12 }}>Provider
+        <select value={selected} onChange={e => setSelected(e.target.value)} style={{ minHeight: 42, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}>
+          {catalog.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <label style={{ display: "grid", gap: 6, fontSize: 12 }}>API key
+        <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Paste provider API key" style={{ minHeight: 42, minWidth: 0, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}/>
+      </label>
+      <button type="button" className="integration-connect" disabled={saving || apiKey.trim().length < 12} onClick={() => void connect()}>{saving ? <Loader2 size={15} className="spin"/> : <Plus size={15}/>} Verify & save</button>
+    </div>
+    <div className="integration-security-note" style={{ marginTop: 14 }}><ShieldCheck size={18}/><div><b>Bring-your-own-key security</b><p>Provider keys are validated server-side and held in Supabase Vault. Only the provider/model metadata is returned to the browser.</p></div></div>
+    {loading && <p style={{ fontSize: 12, marginTop: 10 }}><RefreshCw size={13} style={{ display: "inline" }}/> Refreshing provider status…</p>}
+  </section>;
+}
