@@ -9,7 +9,8 @@ const browserCode = `export default async ({page,context}) => {
  page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
  page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
- let response=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
+ const initialUrl=context.auth?.loginUrl||context.targetUrl;
+ let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
  let authAttempted=false,authSucceeded=false,challenge=false;
  const password=await page.$('input[type="password"]');
@@ -31,9 +32,16 @@ const browserCode = `export default async ({page,context}) => {
    challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
    const still=await page.$('input[type="password"]');
    authSucceeded=!still&&!challenge;
-   if(!authSucceeded)return {requiresAuthentication:true,authMessage:challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step in the website and retry the audit.":"The website did not complete sign-in. Check the test account credentials and retry.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),authAttempted:true};
+   if(!authSucceeded){
+    await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
+    const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+    return {requiresAuthentication:true,authMessage:challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step in the website and retry the audit.":"The website did not complete sign-in. Check the test account credentials and retry.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),authAttempted:true,screenshotBase64};
+   }
+   await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
+   await sleep(900);
   }else{
-   return {requiresAuthentication:true,authMessage:"The login form was detected, but an identifiable username/email field was not found. Please use a supported login page or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true};
+   const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+   return {requiresAuthentication:true,authMessage:"The login form was detected, but an identifiable username/email field was not found. Please use a supported login page or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
   }
  }
  const origin=new URL(context.targetUrl).origin;
