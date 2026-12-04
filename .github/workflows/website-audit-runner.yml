@@ -1,16 +1,7 @@
 name: AUTONOMIQ full-site browser audit runner
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
-  push:
-    branches:
-      - feature/autonomiq-universal-agent
-    paths:
-      - "services/worker/**"
-      - ".github/workflows/website-audit-runner.yml"
-
 concurrency:
   group: autonomiq-website-audit-runner
   # A code push or manual restart must replace the long-lived runner so it
