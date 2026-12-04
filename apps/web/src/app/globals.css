@@ -1706,7 +1706,7 @@ body{
 .recovery-policy-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 
 /* Compact, scroll-safe integration setup dialogs and recognizable provider marks. */
-.integration-modal-backdrop{padding:12px;overflow-y:auto;align-items:center}
+.integration-modal-backdrop{padding:12px;overflow:hidden;align-items:center}
 .integration-modal{width:min(100%,440px);max-height:min(78dvh,620px);overflow-y:auto;overscroll-behavior:contain;padding:15px 16px;scrollbar-width:thin}
 .integration-modal-copy{margin:9px 0;font-size:10px}
 .integration-modal label{margin:8px 0 4px}
