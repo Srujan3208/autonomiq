@@ -9,7 +9,7 @@
 ## Integrations and credentials
 - OAuth connections: Google Workspace, Slack, GitHub and Microsoft 365.
 - Service credentials: WhatsApp Cloud API, Telegram Bot, Discord Webhooks and Twilio SMS.
-- AI model API keys: OpenRouter, Groq, Google Gemini, NVIDIA NIM and Coarena.
+- AI model API keys: OpenRouter, Groq, Google Gemini, NVIDIA NIM, Coarena, OpenAI, xAI, DeepSeek, Mistral AI, Together AI, Fireworks AI, Cerebras, SambaNova, Cohere, DeepInfra, Qwen / DashScope and Moonshot AI.
 - Provider keys are submitted to authenticated server endpoints and stored through Supabase Vault. The browser receives provider metadata only; it must never receive the stored key.
 - Coarena's published Model API terms state that prompts, replies, reasoning and tool calls are stored and may be used in datasets it licenses. Do not route confidential or sensitive content to Coarena unless the workspace owner has reviewed and accepted those terms. Its Model API requires an account holder aged 18 or older.
 - OAuth providers still require their own developer application credentials, redirect URI registration, scopes and provider-side approval.
