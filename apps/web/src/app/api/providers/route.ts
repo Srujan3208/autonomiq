@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   if (body.apiKey.length < 12 || body.apiKey.length > 512) return jsonError("Invalid API key length");
 
   const { data, error } = await supabase.functions.invoke("provider-credentials", {
-    body: { workspaceId, provider, apiKey: body.apiKey }
+    body: { workspaceId, provider, apiKey: body.apiKey, coarenaConsent: body.coarenaConsent === true }
   });
   if (error || !data?.ok) {
     return jsonError(data?.error || error?.message || "Provider credential registration failed", 400);
