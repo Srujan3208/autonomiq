@@ -235,7 +235,19 @@ async function persistRequestPlan(job:any,parsed:any,definition:any,requirements
  const {data:planId,error}=await admin.rpc("create_ai_request_plan",{p_workspace_id:job.workspace_id,p_user_id:job.created_by,p_conversation_id:job.conversation_id??null,p_request_id:job.id,p_intent:String(parsed?.intent??"workflow_automation").slice(0,120),p_goal:String(parsed?.description??job.prompt).slice(0,4000),p_request_plan:requestPlan,p_context_snapshot:{jobId:job.id,conversationId:job.conversation_id??null,source:"ai_builder",model:model??null,provider:provider??null},p_required_inputs:requirements??[],p_requested_capabilities:capabilities,p_risk_level:risk,p_approval_state:hasExternal?"pending":"not_required",p_state:state,p_idempotency_key:String(job.id),p_steps:steps});
  if(error||!planId)throw Object.assign(new Error("Could not persist the shared AI request plan"),{code:"REQUEST_PLAN_PERSIST_FAILED",details:error?.message??null});
  const parentPlanId=String(job.result?.parentPlanId??"");
- if(parentPlanId){const {data:parentPlan}=await admin.from("ai_request_plans").select("approval_state").eq("id",parentPlanId).eq("workspace_id",job.workspace_id).eq("user_id",job.created_by).maybeSingle();if(parentPlan)await admin.rpc("set_ai_request_plan_state",{p_plan_id:parentPlanId,p_state:"cancelled",p_approval_state:parentPlan.approval_state});}
+ if(parentPlanId&&parentPlanId!==String(planId)){
+  const {data:parentPlan}=await admin.from("ai_request_plans").select("approval_state").eq("id",parentPlanId).eq("workspace_id",job.workspace_id).eq("user_id",job.created_by).maybeSingle();
+  if(parentPlan)await admin.rpc("set_ai_request_plan_state",{p_plan_id:parentPlanId,p_state:"cancelled",p_approval_state:parentPlan.approval_state});
+ }
+ if(parentPlanId&&parentPlanId===String(planId)){
+  const now=new Date().toISOString();
+  const {error:syncError}=await admin.from("ai_request_plans").update({request_plan:requestPlan,required_inputs:requirements??[],requested_capabilities:capabilities,risk_level:risk,approval_state:hasExternal?"pending":"not_required",state,updated_at:now}).eq("id",planId).eq("workspace_id",job.workspace_id).eq("user_id",job.created_by);
+  if(syncError)throw Object.assign(new Error("Could not refresh the resumed request plan"),{code:"REQUEST_PLAN_REFRESH_FAILED"});
+  const {error:resetError}=await admin.from("ai_request_plan_steps").update({status:"pending",output:null,error_code:null,started_at:null,finished_at:null,updated_at:now}).eq("request_plan_id",planId).eq("workspace_id",job.workspace_id);
+  if(resetError)throw Object.assign(new Error("Could not reset resumed request plan steps"),{code:"REQUEST_PLAN_STEP_RESET_FAILED"});
+  const {error:approvalResetError}=await admin.from("ai_request_plan_steps").update({status:"awaiting_approval",updated_at:now}).eq("request_plan_id",planId).eq("workspace_id",job.workspace_id).eq("requires_approval",true);
+  if(approvalResetError)throw Object.assign(new Error("Could not restore approval gates for the resumed request plan"),{code:"REQUEST_PLAN_APPROVAL_RESET_FAILED"});
+ }
  return planId;
 }
 
