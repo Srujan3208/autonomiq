@@ -4,6 +4,7 @@ import html
 import ipaddress
 import io
 import json
+import os
 import re
 import dns.exception
 import dns.resolver
@@ -23,7 +24,7 @@ from reportlab.platypus import (
 )
 
 NAV_TIMEOUT_MS = 22000
-MAX_RUNTIME_SECONDS = 5 * 60 * 60
+MAX_RUNTIME_SECONDS = max(60, min(900, int(os.getenv('AUTONOMIQ_AUDIT_MAX_RUNTIME_SECONDS', '600'))))
 RESPONSIVE_BREAKPOINTS = [
     {"device": "Mobile", "width": 390, "height": 844},
     {"device": "Tablet", "width": 820, "height": 1180},
