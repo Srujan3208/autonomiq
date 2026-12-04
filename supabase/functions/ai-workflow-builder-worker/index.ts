@@ -38,7 +38,7 @@ function normalizeWorkflowSpec(parsed:any,clarificationResponse:string,accountEm
  const subjectMatch=answer.match(/(?:^|\n)\s*subject\s*:\s*([^\n]+)/i);
  const messageMatch=answer.match(/(?:^|\n)\s*(?:message|body|email\s+message)\s*:\s*([\s\S]*?)(?=\n\s*(?:schedule|date|time|timezone)\s*:|$)/i);
  const suppliedBody=String(messageMatch?.[1]??"").trim();
- const bodyIsPlaceholder=/(?:will\s+be\s+inserted|insert(?:ed)?\s+here|previous\s+step|placeholder|ai\s+agent\s+based\s+on\s+live)/i.test(suppliedBody);
+ const bodyIsPlaceholder=/(?:will\s+(?:be\s+)?insert|insert(?:ed)?\s+here|insert\s+the\s+result|previous\s+step|placeholder|ai\s+agent\s+based\s+on\s+live)/i.test(suppliedBody);
  const upstreamAgent=(targetId:string)=>{
   const queue=[targetId],seen=new Set<string>([targetId]);
   while(queue.length){
