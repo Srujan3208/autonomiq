@@ -223,18 +223,18 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const outputText=(output:any):any=>{
    if(output===undefined||output===null)return undefined;
    if(typeof output==="string")return output;
-   if(Array.isArray(output))return output.map((item:any)=>outputText(item)).filter((item:any)=>typeof item==="string"&&item.trim()).join("\\n\\n");
+   if(Array.isArray(output))return output.map((item:any)=>outputText(item)).filter((item:any)=>typeof item==="string"&&item.trim()).join("\n\n");
    if(typeof output!=="object")return String(output);
    if(typeof output.answer==="string"&&output.answer.trim())return output.answer;
    if(output.title||output.url){
     const parts=[output.title,output.content??output.description??output.snippet,output.url?"Source: "+output.url:""].map((part:any)=>String(part??"").trim()).filter(Boolean);
-    if(parts.length)return parts.join("\\n");
+    if(parts.length)return parts.join("\n");
    }
    const renderResults=(items:any[])=>items.map((item:any)=>{
     if(typeof item==="string")return item;
     if(!item||typeof item!=="object")return String(item??"");
-    return [item.title,item.content??item.description??item.snippet,item.url?"Source: "+item.url:""].map((part:any)=>String(part??"").trim()).filter(Boolean).join("\\n");
-   }).filter(Boolean).join("\\n\\n");
+    return [item.title,item.content??item.description??item.snippet,item.url?"Source: "+item.url:""].map((part:any)=>String(part??"").trim()).filter(Boolean).join("\n");
+   }).filter(Boolean).join("\n\n");
    if(Array.isArray(output.results)&&output.results.length)return renderResults(output.results);
    if(Array.isArray(output.items)&&output.items.length)return renderResults(output.items);
    for(const key of ["value","text","summary","content","result","data"]){
