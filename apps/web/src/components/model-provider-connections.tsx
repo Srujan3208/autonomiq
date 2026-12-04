@@ -20,6 +20,7 @@ export default function ModelProviderConnections() {
   const [apiKey, setApiKey] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [coarenaConsent, setCoarenaConsent] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,6 +50,7 @@ export default function ModelProviderConnections() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Provider verification failed");
       setApiKey("");
+      setCoarenaConsent(false);
       setMessage(data.validated
         ? `${catalog.find(p => p.id === selected)?.name || selected} key verified and stored in Supabase Vault. Model catalogue discovery started.`
         : "Provider credential saved.");
@@ -83,6 +85,7 @@ export default function ModelProviderConnections() {
         </div>;
       })}
     </div>
+    {selected === "coarena" && <div style={{ margin: "0 0 14px", padding: 12, border: "1px solid rgba(245,158,11,.35)", borderRadius: 10, background: "rgba(245,158,11,.07)", fontSize: 12 }}><b>Coarena data-use notice</b><p style={{ margin: "6px 0" }}>Coarena states that prompts, replies, reasoning and tool calls sent through its Model API are stored and may be used in datasets it licenses. Do not send sensitive or confidential data through this provider. Its Model API requires an account holder aged 18 or older.</p><a href="https://coarena.ai/developers" target="_blank" rel="noreferrer">Review Coarena API terms and documentation</a><label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 10 }}><input type="checkbox" checked={coarenaConsent} onChange={e => setCoarenaConsent(e.target.checked)} /><span>I have reviewed the provider terms and want to connect this key.</span></label></div>}
     <div style={{ display: "grid", gridTemplateColumns: "minmax(130px, .7fr) minmax(180px, 1fr) auto", gap: 9, alignItems: "end" }}>
       <label style={{ display: "grid", gap: 6, fontSize: 12 }}>Provider
         <select value={selected} onChange={e => setSelected(e.target.value)} style={{ minHeight: 42, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}>
@@ -92,7 +95,7 @@ export default function ModelProviderConnections() {
       <label style={{ display: "grid", gap: 6, fontSize: 12 }}>API key
         <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Paste provider API key" style={{ minHeight: 42, minWidth: 0, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}/>
       </label>
-      <button type="button" className="integration-connect" disabled={saving || apiKey.trim().length < 12} onClick={() => void connect()}>{saving ? <Loader2 size={15} className="spin"/> : <Plus size={15}/>} Verify & save</button>
+      <button type="button" className="integration-connect" disabled={saving || apiKey.trim().length < 12 || (selected === "coarena" && !coarenaConsent)} onClick={() => void connect()}>{saving ? <Loader2 size={15} className="spin"/> : <Plus size={15}/>} Verify & save</button>
     </div>
     <div className="integration-security-note" style={{ marginTop: 14 }}><ShieldCheck size={18}/><div><b>Bring-your-own-key security</b><p>Provider keys are validated server-side and held in Supabase Vault. Only the provider/model metadata is returned to the browser.</p></div></div>
     {loading && <p style={{ fontSize: 12, marginTop: 10 }}><RefreshCw size={13} style={{ display: "inline" }}/> Refreshing provider status…</p>}
