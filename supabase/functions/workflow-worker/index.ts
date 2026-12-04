@@ -190,12 +190,34 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  const incoming=input&&typeof input==="object"?input:{};
   const workflowOutputs=incoming.__workflowOutputs&&typeof incoming.__workflowOutputs==="object"?incoming.__workflowOutputs:{};
+  const outputEntries=Object.entries(workflowOutputs);
+  const latestOutput=outputEntries.length?outputEntries[outputEntries.length-1][1]:undefined;
   const unresolvedTemplates:string[]=[];
+  const outputText=(output:any):any=>{
+   if(output===undefined||output===null)return undefined;
+   if(typeof output==="string")return output;
+   for(const key of ["value","text","summary","content","result","data","results","items"]){
+    const candidate=output[key];
+    if(candidate!==undefined&&candidate!==null){
+     if(typeof candidate==="string")return candidate;
+     if(Array.isArray(candidate)||typeof candidate==="object")return JSON.stringify(candidate);
+     return String(candidate);
+    }
+   }
+   if(output.result&&typeof output.result==="object")return outputText(output.result);
+   return JSON.stringify(output);
+  };
   const resolveTemplates=(value:any):any=>{
-   if(typeof value==="string")return value.replace(/\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_.-]+)\s*\}\}/g,(_match:string,nodeId:string,path:string)=>{
-    const output=workflowOutputs[nodeId];
-    if(output===undefined||output===null){unresolvedTemplates.push(nodeId);return _match;}
-    if(path==="output"||path==="text")return typeof output==="string"?output:(typeof output.text==="string"?output.text:(typeof output.summary==="string"?output.summary:(typeof output.result?.summary==="string"?output.result.summary:JSON.stringify(output))));
+   if(typeof value==="string")return value.replace(/\{\{\s*([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_.-]+))?\s*\}\}/g,(_match:string,nodeId:string,path:string|undefined)=>{
+    const alias=!path&&["value","output","result","text","summary","content","data","items","results"].includes(nodeId.toLowerCase());
+    const output=alias?(latestOutput??incoming.value??incoming.result??incoming.output):workflowOutputs[nodeId];
+    if(output===undefined||output===null){unresolvedTemplates.push(path?nodeId:nodeId);return _match;}
+    if(!path||["output","text","value","result","summary","content","data","items","results"].includes(path)){
+     const selected=path&& !["output","text","result"].includes(path)?output[path]:output;
+     const rendered=outputText(selected);
+     if(rendered===undefined){unresolvedTemplates.push(nodeId+(path?"."+path:""));return _match;}
+     return typeof rendered==="string"?rendered:JSON.stringify(rendered);
+    }
     const selected=path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],output);
     if(selected===undefined||selected===null){unresolvedTemplates.push(nodeId+"."+path);return _match;}
     return typeof selected==="string"?selected:JSON.stringify(selected);
