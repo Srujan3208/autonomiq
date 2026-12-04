@@ -132,7 +132,7 @@ async function persistRequestPlan(job:any,parsed:any,definition:any,requirements
 }
 
 function buildWeeklyEmailReport(integrationId:string,recipient:string,prompt:string){
- const wantsPdf=/\\bpdf\\b/i.test(prompt),wantsDocx=/\\bdocx\\b/i.test(prompt);
+ const wantsPdf=/\bpdf\b/i.test(prompt),wantsDocx=/\bdocx\b/i.test(prompt);
  const formats=[...(wantsPdf?["pdf"]:[]),...(wantsDocx?["docx"]:[])];
  const nodes:any[]=[
   {id:"manual-trigger",type:"workflow",position:{x:0,y:120},data:{title:"Start weekly email report",subtitle:"Run when you approve this workflow",category:"trigger",icon:"play",config:{trigger:"manual"}}},
@@ -145,11 +145,15 @@ function buildWeeklyEmailReport(integrationId:string,recipient:string,prompt:str
   nodes.push({id,type:"workflow",position:{x:660,y:format==="pdf"?40:220},data:{title:format.toUpperCase()+" weekly report",subtitle:"Generate the report from the AI summary",category:"document",icon:"file-text",config:{format,title:"Weekly Email Summary",fileName:"weekly-email-summary."+format,includeTimestamp:true,content:"{{agent-1.output}}"}}});
   edges.push({id:"edge-agent-"+format,source:"agent-1",target:id});
  }
- if(/\\b(?:send|email)\\s+(?:me|to|the|both|this|that|these|those|it|them|my|a)\\b/i.test(prompt)){
+ if(/\b(?:send|email)\\s+(?:me|to|the|both|this|that|these|those|it|them|my|a)\\b/i.test(prompt)){
   nodes.push({id:"gmail-send",type:"workflow",position:{x:920,y:120},data:{title:"Email the generated report",subtitle:"Send the generated PDF/DOCX files as attachments after approval",category:"integration",icon:"send",config:{integrationId,action:"gmail.send",payload:{to:recipient,subject:"Your Weekly Email Summary & Action Items",body:"Here is your weekly email summary and action report. The requested PDF and DOCX files are attached."}}}});
   if(formats.length){for(const format of formats)edges.push({id:"edge-"+format+"-send",source:"report-"+format,target:"gmail-send"});}
   else edges.push({id:"edge-agent-send",source:"agent-1",target:"gmail-send"});
  }
+ const shouldSendReport=/\b(?:send|email)\s+(?:me|to|the|both|this|that|these|those|it|them|my|a)\b/i.test(prompt);
+ if(formats.some(format=>!nodes.some(node=>node.id==="report-"+format&&node.data?.category==="document")))throw new Error("Requested report file node was not created");
+ if(shouldSendReport&&!nodes.some(node=>node.data?.category==="integration"&&node.data?.config?.action==="gmail.send"))throw new Error("Email delivery was requested but the Gmail send node was not created");
+
  return {nodes,edges};
 }
 async function process(job:any,workerId:string){
