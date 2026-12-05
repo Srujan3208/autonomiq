@@ -49,10 +49,15 @@ export async function POST(request: Request) {
     let message = "The secure sign-in handoff could not be saved. Please retry.";
     let status = 500;
     const context = (error as { context?: Response }).context;
-    if (context) {
+    if (context instanceof Response) {
       status = context.status || 500;
       const payload = await context.clone().json().catch(() => null);
       if (typeof payload?.error === "string") message = payload.error;
+    } else if (context && typeof context === "object") {
+      const payload = context as { status?: unknown; error?: unknown; message?: unknown };
+      if (typeof payload.status === "number") status = payload.status;
+      if (typeof payload.error === "string") message = payload.error;
+      else if (typeof payload.message === "string") message = payload.message;
     }
     return jsonError(message, status);
   }
