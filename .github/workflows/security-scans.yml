@@ -104,3 +104,42 @@ jobs:
           deno check --no-lock supabase/functions/ai-workflow-builder/index.ts
           deno check --no-lock supabase/functions/ai-workflow-builder-worker/index.ts
           deno check --no-lock supabase/functions/model-gateway/index.ts
+
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install locked application dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Audit production and development dependencies
+        working-directory: apps/web
+        run: npm audit --audit-level=high
+
+  zap-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run OWASP ZAP passive baseline scan against production
+        run: |
+          docker run --rm -v "$PWD:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t https://autonomiq-nu.vercel.app -m 3 \
+            -r zap-baseline.html -J zap-baseline.json -I
+      - name: Upload ZAP security evidence
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: owasp-zap-baseline
+          path: |
+            zap-baseline.html
+            zap-baseline.json
+          if-no-files-found: ignore
