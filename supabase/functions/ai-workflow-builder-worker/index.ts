@@ -388,6 +388,7 @@ async function process(job:any,workerId:string){
 
   const userPrompt=String(job.prompt??"");
  const weeklyEmailReportIntent=/\b(?:read|check|summari[sz]e|digest|organis[sz]e|organize)\b/i.test(userPrompt)&&/\b(?:email|mail|gmail|inbox)\b/i.test(userPrompt)&&/\b(?:pdf|docx)\b/i.test(userPrompt);
+ const formats=[...( /\bpdf\b/i.test(userPrompt)?["pdf"]:[]),...( /\bdocx\b/i.test(userPrompt)?["docx"]:[])];
 let result:any={};
  let parsed:any;
  let raw="";
