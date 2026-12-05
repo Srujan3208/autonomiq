@@ -8,6 +8,8 @@ on:
       - "apps/web/playwright.config.ts"
       - "tests/load/**"
       - ".github/workflows/performance-e2e.yml"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
