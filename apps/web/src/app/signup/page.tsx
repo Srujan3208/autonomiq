@@ -24,6 +24,6 @@ export default function SignupPage(){
  <p className="auth-password-hint">Use 12–128 characters. AUTONOMIQ checks common and known breached passwords before account creation.</p>
  {error&&<p className="auth-error" role="alert">{error}</p>}{message&&<p className="auth-success" role="status">{message}</p>}
  <button disabled={busy||googleBusy} type="submit">{busy?"Creating account…":<>Create account <ArrowRight size={16}/></>}</button>
- </form><p className="auth-switch">Already have an account? <Link href="/login">Sign in</Link></p><p className="auth-legal">By creating an account, you agree to our Terms of Service and Privacy Policy.</p>
+ </form><p className="auth-switch">Already have an account? <Link href="/login">Sign in</Link></p><p className="auth-legal">By creating an account, you acknowledge our <Link href="/privacy">Privacy & Security notice</Link>.</p>
  </section><div className="auth-side-note"><span/> SECURE WORKSPACE ACCESS <span>•</span> BUILT FOR TEAMS</div></main>;
 }
