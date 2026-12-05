@@ -153,28 +153,9 @@ const browserCode = `export default async ({page,context}) => {
  };
  const pages=[];
  const firstInteractions=await safeInteract(first);const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
- // Discover React/SPA navigation destinations as well as ordinary same-origin links.
- const appSections=(Array.isArray(first.navItems)?first.navItems:[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^home$/i.test(item.label));
- for(const section of appSections.slice(0,Math.max(0,maxPages-1))){
-  try{
-   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
-   const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:20000});
-   await sleep(350);
-   const clicked=await page.evaluate(index=>{const buttons=Array.from(document.querySelectorAll(".side-nav button"));const button=buttons[index];if(!button)return false;button.click();return true;},section.index);
-   if(!clicked){pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Navigation item unavailable",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:"Navigation item not present after workspace reload."}]}});continue;}
-   await sleep(650);
-   const data=await inspect();
-   const currentUrl=page.url();
-   data.section=section.label;
-   data.url=(currentUrl===context.targetUrl||currentUrl===context.targetUrl.replace(/\/$/,""))?context.targetUrl+"#view="+encodeURIComponent(section.label):currentUrl;
-   const interactions=await safeInteract(data);
-   pages.push(await collect(data,resp,interactions,false));
-  }catch(e){
-   pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:String(e.message||e).slice(0,300)}]}});
-  }
- }
- for(const href of linksToVisit.slice(0,Math.max(0,maxPages-pages.length))){
-  if(visited.has(href)||pages.length>=maxPages)continue;visited.add(href);
+ const appSections=[];
+ for(const href of linksToVisit.slice(0,maxPages-1)){
+  if(visited.has(href))continue;visited.add(href);
   try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await sleep(350);const data=await inspect();const interactions=await safeInteract(data);pages.push(await collect(data,resp,interactions,false));}
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
