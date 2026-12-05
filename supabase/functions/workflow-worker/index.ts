@@ -20,6 +20,43 @@ class WorkflowLeaseLostError extends Error {
     this.name = "WorkflowLeaseLostError";
   }
 }
+
+function markdownToEmailHtml(markdown:string):string {
+ const escapeHtml=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+ const inline=(source:string)=>{
+  let value=escapeHtml(source);
+  value=value.replace(/`([^`]+)`/g,'<code>$1</code>');
+  value=value.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_m,label,url)=>'<a href="'+url.replace(/&amp;/g,"&")+'" style="color:#2457c5;text-decoration:underline;">'+label+'</a>');
+  value=value.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/__(.+?)__/g,"<strong>$1</strong>");
+  value=value.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>").replace(/(^|[^_])_([^_\n]+)_(?!_)/g,"$1<em>$2</em>");
+  value=value.replace(/`([^`]+)`/g,'<code>$1</code>');
+  value=value.replace(/(?<!["'=])\b(https?:\/\/[^\s<]+)/g,(url)=>'<a href="'+url.replace(/[.,;!?]+$/,"")+'" style="color:#2457c5;text-decoration:underline;">'+url.replace(/[.,;!?]+$/,"")+'</a>'+url.match(/[.,;!?]+$/)?.[0]?.replace(/[&<>]/g,"")?.replace(/</g,"&lt;")||"");
+  return value;
+ };
+ const lines=String(markdown||"").replace(/\r\n?/g,"\n").split("\n");
+ const blocks:string[]=[];let paragraph:string[]=[];let listType:"ul"|"ol"|null=null;
+ const flushParagraph=()=>{if(paragraph.length){blocks.push('<p style="margin:0 0 14px;line-height:1.65;color:#263247;">'+paragraph.map(inline).join("<br>")+"</p>");paragraph=[];}};
+ const closeList=()=>{if(listType){blocks.push(listType==="ul"?"</ul>":"</ol>");listType=null;}};
+ for(const raw of lines){
+  const line=raw.trim();
+  if(!line){flushParagraph();closeList();continue;}
+  const heading=line.match(/^(#{1,4})\s+(.+)$/);
+  if(heading){flushParagraph();closeList();const level=heading[1].length;const size=level===1?24:level===2?20:level===3?17:15;blocks.push('<h'+level+' style="margin:'+(level<=2?"24px":"18px")+' 0 10px;color:#17243a;font-size:'+size+'px;line-height:1.3;font-weight:700;">'+inline(heading[2])+'</h'+level+'>');continue;}
+  if(/^([-*_]\s*){3,}$/.test(line)){flushParagraph();closeList();blocks.push('<hr style="border:0;border-top:1px solid #e5eaf1;margin:20px 0;">');continue;}
+  const bullet=line.match(/^[-*+]\s+(.+)$/),numbered=line.match(/^\d+[.)]\s+(.+)$/);
+  if(bullet||numbered){flushParagraph();const type=bullet?"ul":"ol";if(listType!==type){closeList();listType=type;blocks.push('<'+type+' style="margin:2px 0 16px;padding-left:26px;color:#263247;">');}blocks.push('<li style="margin:0 0 8px;padding-left:4px;line-height:1.6;">'+inline((bullet||numbered)![1])+'</li>');continue;}
+  if(line.startsWith(">")){flushParagraph();closeList();blocks.push('<blockquote style="margin:12px 0;padding:10px 16px;border-left:4px solid #8b5cf6;background:#f5f3ff;color:#39445a;">'+inline(line.replace(/^>\s?/,""))+'</blockquote>');continue;}
+  paragraph.push(line);
+ }
+ flushParagraph();closeList();
+ return blocks.join("\n");
+}
+function buildHtmlEmail(body:string,subject:string):string {
+ const content=markdownToEmailHtml(body);
+ const safeSubject=subject.replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]||c));
+ return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+safeSubject+'</title></head><body style="margin:0;padding:28px 12px;background:#f3f5f9;font-family:Arial,Helvetica,sans-serif;color:#263247;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:720px;background:#ffffff;border:1px solid #e5eaf1;border-radius:12px;overflow:hidden;"><tr><td style="padding:22px 30px;background:#172554;color:#ffffff;"><div style="font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#c7d2fe;font-weight:700;">AUTONOMIQ · RESEARCH BRIEF</div><div style="font-size:21px;line-height:1.35;font-weight:700;margin-top:8px;color:#ffffff;">'+safeSubject+'</div></td></tr><tr><td style="padding:28px 30px 32px;font-size:15px;line-height:1.65;color:#263247;">'+content+'</td></tr><tr><td style="padding:14px 30px;border-top:1px solid #e8edf4;background:#fafbfe;color:#7b8495;font-size:11px;">Prepared by AUTONOMIQ · Please verify time-sensitive details with the official source.</td></tr></table></td></tr></table></body></html>';
+}
+
 function safeWorkflowError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? "Unknown workflow error");
   return raw
@@ -445,7 +482,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   const headers=original.payload?.headers||[],messageHeader=getHeader(headers,"Message-ID")||source.rfc822MessageId||"",references=getHeader(headers,"References")||source.references||"";
   const replySubject=/^re:/i.test(subject)?subject:"Re: "+subject,crlf=String.fromCharCode(13,10);
   const b64=(value:string)=>{const bytes=new TextEncoder().encode(value);let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
-  const mime=["To: "+to,"Subject: =?UTF-8?B?"+b64(replySubject)+"?=",...(messageHeader?["In-Reply-To: "+messageHeader]:[]),...(references||messageHeader?["References: "+[references,messageHeader].filter(Boolean).join(" ")]:[]),"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",b64(body)].join(crlf);
+  const altBoundary="AUTONOMIQ_ALT_"+crypto.randomUUID().replaceAll("-","");const html=buildHtmlEmail(body,replySubject);const mime=["To: "+to,"Subject: =?UTF-8?B?"+b64(replySubject)+"?=",...(messageHeader?["In-Reply-To: "+messageHeader]:[]),...(references||messageHeader?["References: "+[references,messageHeader].filter(Boolean).join(" ")]:[]),"MIME-Version: 1.0",'Content-Type: multipart/alternative; boundary="'+altBoundary+'"',"","--"+altBoundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",b64(body).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+altBoundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",b64(html).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+altBoundary+"--",""].join(crlf);
   const raw=b64(mime).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw,threadId:String(payload.threadId||source.threadId||original.threadId||"")};
  }
   if(action==="gmail.send"){
@@ -457,11 +494,15 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   if(/\[(?:details?|insert|replace|complete|todo)[^\]]*\]|\{\{[^}]+\}\}|\b(?:TODO|TBD|inserted by previous step|will be inserted|will be filled)\b/i.test(body))throw new Error("Email contains unresolved placeholders. Complete the previous research/data step before approval; no email was sent.");
   const base64Bytes=(bytes:Uint8Array)=>{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
   const base64Text=(value:string)=>base64Bytes(new TextEncoder().encode(value));
-  const crlf=String.fromCharCode(13,10),encodedSubject="=?UTF-8?B?"+base64Text(subject)+"?=";
+  const crlf=String.fromCharCode(13,10),encodedSubject="=?UTF-8?B?"+base64Text(subject)+"?=",html=buildHtmlEmail(body,subject);
   const collectedArtifacts=Object.values(workflowOutputs).flatMap((value:any)=>value?.artifact?[value.artifact]:(Array.isArray(value?.artifacts)?value.artifacts:[]));const explicitAttachments=Array.isArray(payload.attachments)?payload.attachments:(payload.artifact?[payload.artifact]:(incoming?.artifact?[incoming.artifact]:[]));const validExplicitAttachments=explicitAttachments.filter((item:any)=>item?.bucket&&item?.path);const attachments:any[]=(validExplicitAttachments.length?validExplicitAttachments:collectedArtifacts).filter((item:any,index:number,all:any[])=>item?.bucket&&item?.path&&all.findIndex((other:any)=>other?.bucket===item.bucket&&other?.path===item.path)===index);if(explicitAttachments.length&&!attachments.length)throw new Error("The requested email attachment was not generated; refusing to send without it");
   if(attachments.length>5)throw new Error("Gmail supports at most five workflow attachments");
+  const alternativeBoundary="AUTONOMIQ_ALT_"+crypto.randomUUID().replaceAll("-","");
+  const alternativeParts=["--"+alternativeBoundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+alternativeBoundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(html).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+alternativeBoundary+"--"];
+  let mime:string[];
   if(attachments.length){
-   const boundary="AUTONOMIQ_"+crypto.randomUUID().replaceAll("-",""),parts=["To: "+to,"Subject: "+encodedSubject,"MIME-Version: 1.0",'Content-Type: multipart/mixed; boundary="'+boundary+'"',"","--"+boundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf)];
+   const boundary="AUTONOMIQ_MIXED_"+crypto.randomUUID().replaceAll("-","");
+   mime=["To: "+to,"Subject: "+encodedSubject,"MIME-Version: 1.0",'Content-Type: multipart/mixed; boundary="'+boundary+'"',"","--"+boundary,'Content-Type: multipart/alternative; boundary="'+alternativeBoundary+'"',"",...alternativeParts];
    let total=0;
    for(const attachment of attachments){
     const bucket=String(attachment?.bucket||"autonomiq-artifacts"),path=String(attachment?.path||"");
@@ -469,14 +510,14 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
     const downloaded=await admin.storage.from(bucket).download(path);if(downloaded.error||!downloaded.data)throw new Error("Could not read the generated document attachment");
     const bytes=new Uint8Array(await downloaded.data.arrayBuffer());total+=bytes.length;
     if(bytes.length>10*1024*1024||total>20*1024*1024)throw new Error("Email attachments exceed the 20 MB workflow limit");
-    const filename=String(attachment.fileName||"AUTONOMIQ-report").replace(/["\r\n]/g,"_").slice(0,120),mime=String(attachment.mimeType||"application/octet-stream").replace(/[\r\n]/g,"").slice(0,100);
-    parts.push("--"+boundary,"Content-Type: "+mime+'; name="'+filename+'"',"Content-Transfer-Encoding: base64",'Content-Disposition: attachment; filename="'+filename+'"',"",base64Bytes(bytes).replace(/.{1,76}/g,(line:string)=>line+crlf));
+    const filename=String(attachment.fileName||"AUTONOMIQ-report").replace(/["\r\n]/g,"_").slice(0,120),mimeType=String(attachment.mimeType||"application/octet-stream").replace(/[\r\n]/g,"").slice(0,100);
+    mime.push("--"+boundary,"Content-Type: "+mimeType+'; name="'+filename+'"',"Content-Transfer-Encoding: base64",'Content-Disposition: attachment; filename="'+filename+'"',"",base64Bytes(bytes).replace(/.{1,76}/g,(line:string)=>line+crlf));
    }
-   parts.push("--"+boundary+"--","");raw=base64Text(parts.join(crlf)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+   mime.push("--"+boundary+"--","");
   }else{
-   const mime=["To: "+to,"Subject: "+encodedSubject,"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf)].join(crlf);
-   raw=base64Text(mime).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+   mime=["To: "+to,"Subject: "+encodedSubject,"MIME-Version: 1.0",'Content-Type: multipart/alternative; boundary="'+alternativeBoundary+'"',"",...alternativeParts,""];
   }
+  raw=base64Text(mime.join(crlf)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
  }
  endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw};method="POST";
 }
