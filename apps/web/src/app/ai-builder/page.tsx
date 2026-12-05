@@ -43,14 +43,20 @@ const examples = [
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function normalizeVoiceTranscript(value: string): string {
   const words = value.trim().split(/\s+/).filter(Boolean);
+  const keyOf = (word: string) => word.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  const keys = words.map(keyOf);
+  if (words.length > 1 && keys[0] && keys.every(key => key === keys[0])) return words[0];
   const output: string[] = [];
   let previousKey = "";
   let runLength = 0;
   for (const word of words) {
-    const key = word.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    const key = keyOf(word);
     if (key && key === previousKey) {
       runLength += 1;
-      if (runLength >= 3) continue;
+      if (runLength >= 3) {
+        if (runLength === 3) output.pop();
+        continue;
+      }
     } else {
       previousKey = key;
       runLength = 1;
