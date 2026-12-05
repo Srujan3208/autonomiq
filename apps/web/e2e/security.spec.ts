@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-const publicPages = ["/features", "/login", "/signup", "/forgot-password", "/privacy"];
+const publicPages = ["/features", "/login", "/signup", "/forgot-password", "/privacy", "/website-audits/guide"];
 
 test("public pages render at mobile and desktop sizes without uncaught browser errors", async ({ page }) => {
   const pageErrors: string[] = [];
