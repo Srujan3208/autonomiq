@@ -230,7 +230,13 @@ export default function WebsiteAuditsPage() {
         setRunnerStatus(data.runnerStatus ?? null);
         setBrowserlessConfigured(data.browserlessConfigured === true);
         setJobs(items);
-        // Historical audits remain in the list but are not auto-opened on page load.
+        // Resume the newest pending secure sign-in handoff so the user can continue the audit immediately.
+        const pendingAuth = items.find((job: AuditJob) => job.status === "awaiting_credentials");
+        if (pendingAuth) {
+          setActiveId(pendingAuth.id);
+          setPreviewUrl(pendingAuth.target_url);
+          setPreviewInput(pendingAuth.target_url);
+        }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
       .finally(() => { if (alive) setLoading(false); });
