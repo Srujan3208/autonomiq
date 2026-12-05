@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, feature/autonomiq-universal-agent, hardening/ai-first-response-preview]
   push:
-    branches: [main, feature/autonomiq-universal-agent]
+    branches: [main, feature/autonomiq-universal-agent, hardening/ai-first-response-preview]
   schedule:
     - cron: "23 3 * * 1"
   workflow_dispatch:
