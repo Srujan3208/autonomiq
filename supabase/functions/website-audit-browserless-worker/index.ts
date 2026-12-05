@@ -33,12 +33,9 @@ const browserCode = `export default async ({page,context}) => {
   }
   if(user){
    // Clear and refill through real keyboard events so React-controlled inputs receive input/change events.
-   await user.click({clickCount:3});
-   await user.press("Control+A");
-   await user.type(String(context.auth.username),{delay:20});
-   await password.click({clickCount:3});
-   await password.press("Control+A");
-   await password.type(String(context.auth.password),{delay:20});
+   // Playwright fill() triggers the input/change events expected by React-controlled forms.
+   await user.fill(String(context.auth.username));
+   await password.fill(String(context.auth.password));
    const valuesReady=await page.evaluate(()=>({
     username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
     password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
@@ -72,7 +69,7 @@ const browserCode = `export default async ({page,context}) => {
    const still=await visiblePasswordField();
    authSucceeded=state.pathname!=="/login"&&!still&&!challenge&&!state.busy&&!loginError;
    if(!authSucceeded){
-    const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed."));
+    const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
     await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
