@@ -168,8 +168,10 @@ export async function POST(request: Request) {
       width: w, height: h
     }];
   });
+  const requestedMaxPages = Number(body?.options?.maxPages);
+  const maxPages = Number.isInteger(requestedMaxPages) && requestedMaxPages >= 1 && requestedMaxPages <= 16 ? requestedMaxPages : 16;
   const options = {
-    maxPages: 0,
+    maxPages,
     mobile: body?.options?.mobile !== false,
     viewport,
     viewportProfiles,
