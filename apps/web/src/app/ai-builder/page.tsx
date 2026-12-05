@@ -312,7 +312,8 @@ export default function AIBuilderPage() {
           });
           if (error) throw new Error(error.message || "Voice transcription service is unavailable.");
           if (!data?.ok || typeof data.text !== "string" || !data.text.trim()) throw new Error(data?.error || "No speech was recognised. Please try again.");
-          const transcript = normalizeVoiceTranscript(data.text);\n          if (!transcript) throw new Error("No clear speech was recognised. Please record again.");
+          const transcript = normalizeVoiceTranscript(data.text);
+          if (!transcript) throw new Error("No clear speech was recognised. Please record again.");
           setPrompt(current => [current.trimEnd(), transcript].filter(Boolean).join(current.trim() ? " " : ""));
         } catch (error) {
           setSpeechError(error instanceof Error ? error.message : "Could not transcribe the recording. Please retry.");
