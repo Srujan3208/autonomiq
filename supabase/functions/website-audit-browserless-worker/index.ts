@@ -21,7 +21,7 @@ function isPublicIPv4(value: string): boolean {
   );
 }
 function isPublicIP(value: string): boolean {
-  const ip = value.toLowerCase().replace(/^\\[|\\]$/g, "");
+  const ip = value.toLowerCase();
   if (ip.includes(":")) {
     const first = parseInt(ip.split(":")[0] || "0", 16);
     return first >= 0x2000 && first <= 0x3fff &&
@@ -31,13 +31,13 @@ function isPublicIP(value: string): boolean {
   return isPublicIPv4(ip);
 }
 async function assertPublicHostname(hostname: string): Promise<void> {
-  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/\.$/, "");
   if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
       host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid") ||
       host === "metadata.google.internal" || host.includes(":")) {
     throw new Error("Website Lab blocked a local, private, or unsupported host.");
   }
-  if (/^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host)) {
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
     if (!isPublicIPv4(host)) throw new Error("Website Lab blocked a private or reserved IP address.");
     return;
   }
