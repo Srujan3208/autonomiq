@@ -42,17 +42,19 @@ const examples = [
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function normalizeVoiceTranscript(value: string): string {
-  const words = value.trim().split(/\\s+/).filter(Boolean);
-  if (words.length < 3) return words.join(" ");
-  const normalized = (word: string) => word.toLocaleLowerCase().replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "");
+  const words = value.trim().split(/\s+/).filter(Boolean);
   const output: string[] = [];
+  let previousKey = "";
+  let runLength = 0;
   for (const word of words) {
-    const key = normalized(word);
-    const last = output.slice(-1)[0];
-    const previous = output.slice(-2, -1)[0];
-    const beforePrevious = output.slice(-3, -2)[0];
-    if (key && normalized(last || "") === key && normalized(previous || "") === key) continue;
-    if (key && normalized(last || "") === key && normalized(previous || "") !== key && normalized(beforePrevious || "") === key) continue;
+    const key = word.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    if (key && key === previousKey) {
+      runLength += 1;
+      if (runLength >= 3) continue;
+    } else {
+      previousKey = key;
+      runLength = 1;
+    }
     output.push(word);
   }
   return output.join(" ");
