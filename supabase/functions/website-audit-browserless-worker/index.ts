@@ -156,8 +156,15 @@ Deno.serve(async(req)=>{
    const options=row.options&&typeof row.options==="object"?row.options:{};
    const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,8):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
    const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,maxPages:Math.min(12,Number(options.maxPages)||8),viewportProfiles:profiles,maxProfiles:8}}),signal:AbortSignal.timeout(75000)});
-   const result=await response.json().catch(()=>({}));
-   if(!response.ok||result?.ok!==true)throw Object.assign(new Error(response.status===401||response.status===403?"Browserless rejected its API token. Reconnect Browserless in Integrations.":"Browserless could not complete the browser audit."),{code:"BROWSERLESS_EXECUTION_FAILED"});
+   const responseText=await response.text();
+   let result:any={};
+   try{result=JSON.parse(responseText);}catch{result={message:responseText};}
+   if(!response.ok||result?.ok!==true){
+    const providerDetail=String(result?.error?.message||result?.error||result?.message||"").replace(/[\\r\\n\\t]+/g," ").slice(0,280);
+    const message=response.status===401||response.status===403?"Browserless rejected the stored API token. Reconnect Browserless in Integrations.":providerDetail?("Browserless returned HTTP "+response.status+": "+providerDetail):"Browserless could not complete the browser audit (HTTP "+response.status+").";
+    console.error("Browserless execution failed",JSON.stringify({status:response.status,detail:providerDetail.slice(0,180)}));
+    throw Object.assign(new Error(message),{code:"BROWSERLESS_EXECUTION_FAILED"});
+   }
    if(result.requiresAuthentication){
     if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
     addEvent(result.authAttempted?"Website sign-in was not confirmed":"Website sign-in required",String(result.authMessage||"Enter website credentials to continue."),"waiting");
