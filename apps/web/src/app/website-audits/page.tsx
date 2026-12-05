@@ -506,7 +506,7 @@ export default function WebsiteAuditsPage() {
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
               <div className="audit-options">
-                <div className="audit-scope-badge"><Globe2 size={14}/> Crawl up to 16 app sections and pages · 56 device profiles</div>
+                <div className="audit-scope-badge"><Globe2 size={14}/> Up to 16 app sections · 56-device home matrix + 8-device section checks</div>
               </div>
               <button className="audit-button" type="submit" disabled={starting || !targetUrl.trim()}>
                 {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing live test…" : "Start live browser test"}
@@ -574,7 +574,7 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.navigationSectionsDiscovered ?? 0}</strong><span>SPA sections found</span></div>
                     <div><strong>{result.coverage?.navigationSectionsTested ?? 0}</strong><span>SPA sections inspected</span></div>
                     <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
-                    <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
+                    <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms detected (not submitted)</span></div>
                     <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span></div>
                     <div><strong>{result.coverage?.dropdownOptionsTested ?? 0}</strong><span>Dropdown options tested</span></div>
                     <div><strong>{result.coverage?.controlsSkipped ?? 0}</strong><span>Skipped for safety</span></div>
