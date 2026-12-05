@@ -5,6 +5,8 @@ on:
     branches: [feature/autonomiq-universal-agent, hardening/ai-first-response-preview]
     paths:
       - "apps/web/e2e/**"
+      - "apps/web/src/app/api/ai/**"
+      - "apps/web/src/app/ai-builder/page.tsx"
       - "apps/web/playwright.config.ts"
       - "tests/load/**"
       - ".github/workflows/performance-e2e.yml"
