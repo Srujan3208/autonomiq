@@ -159,7 +159,7 @@ Deno.serve(async(req)=>{
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
-   if(!response.ok||result?.ok!==true){
+   if(!response.ok||(result?.ok!==true&&result?.requiresAuthentication!==true)){
     const resultShape=typeof result==="object"&&result!==null?Object.keys(result).join(","):typeof result;
     const compactResult=JSON.stringify(result,(key,value)=>/base64|screenshot|pdf/i.test(key)?"[omitted]":value);
     const providerDetail=String(result?.error?.message||result?.error||result?.message||compactResult||"").replace(/[\\r\\n\\t]+/g," ").slice(0,500);
