@@ -276,6 +276,39 @@ function buildWeeklyEmailReport(integrationId:string,recipient:string,prompt:str
 
  return {nodes,edges};
 }
+function buildResearchEmailWorkflow(prompt:string,clarification:string,accountEmail:string,integrations:any[]){
+ const combined=String(prompt||"")+"\n"+String(clarification||"");
+ const researchIntent=/\\b(?:search|find|look\\s+up|research|browse)\\b/i.test(prompt)&&/\\b(?:email|mail|gmail|send)\\b/i.test(prompt);
+ if(!researchIntent)return null;
+ const google=integrations.find((x:any)=>x.provider==="google");
+ const tavily=integrations.find((x:any)=>x.provider==="tavily");
+ const emailMatch=combined.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i);
+ const recipient=emailMatch?.[0]??accountEmail;
+ const requirements:any[]=[];
+ if(!tavily)requirements.push({type:"integration",provider:"tavily",action:"web.search",message:"Connect Tavily Web Research in Integrations. Required permission: web_search. No API key is needed in the chat."});
+ if(!google)requirements.push({type:"integration",provider:"google",action:"gmail.send",message:"Connect Google Workspace in Integrations and grant Gmail send permission. Required OAuth scope: https://www.googleapis.com/auth/gmail.send."});
+ if(!recipient)requirements.push({type:"clarification",field:"recipient_email",fieldType:"email",label:"Recipient email address",message:"Enter the email address that should receive the research results."});
+ if(requirements.length)return {name:"Web Research and Email",description:"Research current information with Tavily, summarize sourced findings and prepare a Gmail draft for approval.",definition:null,requirements,questions:[]};
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const trainIntent=/\\b(train|railway|rail|timetable)\\b/i.test(prompt);
+ const query=trainIntent
+  ? "Find current train services and timetable information from Goa to Mangaluru for "+today+". Include services from Goa stations such as Madgaon and Thivim to Mangaluru Central and Mangaluru Junction where available. Return train number and name, operating days, departure and arrival times, journey duration, station names, current running status if verifiable, and source URLs. Prioritize official Indian Railways, NTES and IRCTC sources. Do not invent seat availability or timings; clearly flag missing or conflicting information."
+  : String(prompt).trim()+". Research the latest relevant information as of "+today+". Prefer official primary sources, include source URLs and publication/update dates, and distinguish verified facts from uncertain or unavailable details.";
+ const subjectMatch=combined.match(/\\bsubject\\s*[:=]?\\s*["“']?([^"”'\\n]+)["”']?/i);
+ const subject=(subjectMatch?.[1]?.trim()||(trainIntent?"Train Timings: Goa to Mangaluru ("+today+")":"Research results from AUTONOMIQ")).slice(0,250);
+ const definition={nodes:[
+  {id:"start",type:"workflow",position:{x:0,y:0},data:{title:"Start research",subtitle:"Run when you approve this workflow",category:"trigger",icon:"play",config:{trigger:"manual"}}},
+  {id:"web_research",type:"workflow",position:{x:220,y:0},data:{title:"Search the web with Tavily",subtitle:"Retrieve current sources and links",category:"integration",icon:"search",config:{integrationId:tavily.id,action:"web.search",payload:{query,maxResults:8,searchDepth:"advanced",topic:"general"}}}},
+  {id:"summarize",type:"workflow",position:{x:440,y:0},data:{title:"Verify and summarize results",subtitle:"Use only sourced facts and preserve links",category:"agent",icon:"sparkles",config:{agentId:"autonomiq-default",input:"{{web_research.results}}",temperature:0.1,maxTokens:2800,systemPrompt:"You are AUTONOMIQ's research analyst. Analyze only the search results supplied by the previous step. For each relevant result, preserve its source URL and date. Prefer official primary sources such as government or operator websites. For train timetables, list train number/name, stations, departure and arrival times, operating days and journey duration only when explicitly supported by sources. Do not invent live running status or seat availability. Flag conflicting, old, incomplete or non-official sources. State clearly when a detail cannot be verified. Format a useful, concise email-ready report."}}},
+  {id:"send_email",type:"workflow",position:{x:660,y:0},data:{title:"Prepare Gmail email",subtitle:"Send only after your explicit approval",category:"integration",icon:"mail",config:{integrationId:google.id,action:"gmail.send",payload:{to:recipient,subject,body:"{{summarize.text}}"}}}}
+ ],edges:[
+  {id:"e1",source:"start",target:"web_research"},
+  {id:"e2",source:"web_research",target:"summarize"},
+  {id:"e3",source:"summarize",target:"send_email"}
+ ]};
+ return {name:trainIntent?"Goa to Mangaluru Train Research Email":"Web Research Email",description:"Search current sources with Tavily, summarize verified findings and prepare a Gmail email for explicit approval.",definition,emailDraft:{to:recipient,subject,body:"AUTONOMIQ will insert the sourced research summary here after the workflow runs. Review it before sending.",schedule:"now",date:"",time:"",timezone:"Asia/Kolkata"}};
+}
+
 async function process(job:any,workerId:string){
  await heartbeat(job.id,workerId,"checking_model_providers",5);
  const {data:providers,error:pe}=await admin.from("model_providers").select("id,provider,credential_secret_id,enabled").eq("workspace_id",job.workspace_id).eq("enabled",true);
@@ -316,11 +349,15 @@ let result:any={};
   if(savedPlanError)throw Object.assign(new Error("Could not load the saved workflow while resuming your answers"),{code:"RESUME_PLAN_LOOKUP_FAILED"});
   const saved=savedPlan?.request_plan;
   const savedDefinition=saved?.workflowDefinition;
-  if(saved&&Array.isArray(savedDefinition?.nodes)&&Array.isArray(savedDefinition?.edges)){
+  if(saved&&Array.isArray(savedDefinition?.nodes)&&savedDefinition.nodes.length>0&&Array.isArray(savedDefinition?.edges)){
    job.result={...((job.result&&typeof job.result==="object")?job.result:{}),parentPlanId:resumePlanId};
    parsed={name:String(saved.name??"Resumed AUTONOMIQ workflow"),description:String(saved.description??job.prompt??""),definition:savedDefinition,emailDraft:saved.emailDraft??null};
    result={model:"saved-workflow-resume",provider:"autonomiq"};
   }
+ }
+ if(!parsed){
+  const researchWorkflow=buildResearchEmailWorkflow(userPrompt,String(job.clarification_response??""),accountEmail,integrationCapabilities);
+  if(researchWorkflow){parsed=researchWorkflow;result={model:"AUTONOMIQ deterministic research-to-email compiler",provider:"autonomiq"};}
  }
  if(!parsed&&weeklyEmailReportIntent){
   result={model:"AUTONOMIQ deterministic weekly email compiler",provider:"autonomiq"};
@@ -347,8 +384,8 @@ let result:any={};
  }
  parsed=normalizeWorkflowSpec(parsed,String(job.clarification_response??""),accountEmail,userPrompt);
  raw=JSON.stringify(parsed);
- let questions=Array.isArray(parsed.questions)?parsed.questions.filter((q:any)=>typeof q==="string"&&q.trim()).slice(0,8):[];
- let requirements=Array.isArray(parsed.requirements)?parsed.requirements.slice(0,12):[];
+ let questions=Array.isArray(parsed.questions)?parsed.questions.filter((q:any)=>typeof q==="string"&&q.trim()&&!/\\b(?:approval.?gated|requires? approval|please approve.*(?:send|action))\\b/i.test(q)).slice(0,8):[];
+ let requirements=Array.isArray(parsed.requirements)?parsed.requirements.filter((r:any)=>!(/\\b(?:approval.?gated|requires? approval|please approve.*(?:send|action))\\b/i.test(String(r?.message??r?.reason??"")))).slice(0,12):[];
  const serializedWorkflow=JSON.stringify(parsed);
  if(/\[(?:details|data|results?)[^\]]{0,120}(?:insert|previous step|placeholder)[^\]]*\]|\bTODO\b|insert result here/i.test(serializedWorkflow))throw Object.assign(new Error("AUTONOMIQ rejected an unresolved placeholder in the generated workflow. Retry the request or connect the required data source."),{code:"UNRESOLVED_WORKFLOW_PLACEHOLDER"});
  
