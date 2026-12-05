@@ -285,10 +285,10 @@ const browserCode = `export default async ({page,context}) => {
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
  const home=pages[0];
- await page.setViewport({width:1440,height:900});
+ await page.setViewport({width:1440,height:900,deviceScaleFactor:2});
  await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
- const desktop=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
- await page.setViewport({width:390,height:844});await sleep(150);
+ const desktop=await page.screenshot({type:"jpeg",quality:88,encoding:"base64",fullPage:false});
+ await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(150);
  const mobile=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
  const findings=[];
  for(const p of pages){
