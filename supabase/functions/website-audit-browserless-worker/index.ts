@@ -355,7 +355,17 @@ Deno.serve(async(req)=>{
    if (!["http:","https:"].includes(target.protocol) || (target.port && !["80","443"].includes(target.port))) throw new Error("Website Lab only permits public HTTP/HTTPS targets on standard ports.");
    await assertPublicHostname(target.hostname);
    if (auth?.loginUrl) { const loginTarget = new URL(auth.loginUrl); if (loginTarget.origin !== target.origin) throw new Error("Website sign-in URL must stay on the audited site origin."); await assertPublicHostname(loginTarget.hostname); }
-   const allowedDomains = Array.from(new Set([target.hostname.toLowerCase(), "fonts.googleapis.com", "fonts.gstatic.com"]));
+   // The AUTONOMIQ login page authenticates through this project's Supabase Auth/Functions API.
+   // Permit only this exact Supabase project host for AUTONOMIQ's own audit; all other
+   // targets retain the strict same-origin + Google Fonts allowlist.
+   const autonomiqTarget = target.hostname.toLowerCase() === "autonomiq-nu.vercel.app";
+   const authApiHost = autonomiqTarget ? new URL(url).hostname.toLowerCase() : null;
+   const allowedDomains = Array.from(new Set([
+    target.hostname.toLowerCase(),
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    ...(authApiHost ? [authApiHost] : []),
+   ]));
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
    browserlessEndpoint.searchParams.set("token", token);
    const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
