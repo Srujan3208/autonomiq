@@ -249,12 +249,15 @@ Deno.serve(async(req:Request)=>{
  // In automatic routing, make the first fallback attempt on a different provider.
  // This prevents a large catalogue from filling the retry window with one vendor's models.
  if(!body.provider&&!body.model){
-  const seenProviders=new Set<string>(), diverse:Model[]=[], remaining:Model[]=[];
-  for(const candidate of candidates){
-   if(!seenProviders.has(candidate.provider_id)){seenProviders.add(candidate.provider_id);diverse.push(candidate);}
-   else remaining.push(candidate);
-  }
-  candidates=[...diverse,...remaining];
+  // Probe each provider once in automatic mode. Repeating many model IDs from
+  // one unhealthy vendor can turn a transient outage into a 40+ second request.
+  const seenProviders=new Set<string>();
+  candidates=candidates.filter(candidate=>{
+   const providerKey=candidate.provider||candidate.provider_id;
+   if(seenProviders.has(providerKey))return false;
+   seenProviders.add(providerKey);
+   return true;
+  });
  }
  const serializedMessages=JSON.stringify(messages);
  const estimatedInputTokens=Math.ceil(new TextEncoder().encode(serializedMessages).length/4);
@@ -275,7 +278,7 @@ Deno.serve(async(req:Request)=>{
   return json({error:{code:quotaCode,message:quotaCode==="USER_QUOTA_EXCEEDED"?"Your monthly account usage limit has been reached.":"Workspace monthly usage limit has been reached."},requestId},429);
  }
  const errors:any[]=[]; let fallbackCount=0;
- for(const m of candidates.slice(0,12)){
+ for(const m of candidates.slice(0,body.model?1:body.provider?3:5)){
   const p=pmap.get(m.provider_id); if(!p?.credential_secret_id||!p.base_url){errors.push({provider:m.provider,code:"PROVIDER_INCOMPLETE"});continue;}
   const {data:key,error:keyErr}=await admin.rpc("read_vault_secret",{p_secret_id:p.credential_secret_id});
   if(keyErr||typeof key!=="string"||!key){errors.push({provider:m.provider,code:"CREDENTIAL_UNAVAILABLE"});continue;}

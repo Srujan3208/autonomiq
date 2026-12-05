@@ -56,6 +56,10 @@ test("protected APIs reject unauthenticated access", async ({ request }) => {
   expect(health.status()).toBe(401);
   const workflows = await request.get("/api/workflows");
   expect(workflows.status()).toBe(401);
+  const aiPlan = await request.post("/api/ai/plan", { data: { prompt: "Create a daily workflow" } });
+  expect(aiPlan.status()).toBe(401);
+  const aiJobs = await request.get("/api/ai/jobs?jobId=00000000-0000-4000-8000-000000000000");
+  expect(aiJobs.status()).toBe(401);
 });
 
 test("login next parameter cannot navigate the browser to an external origin", async ({ page }) => {

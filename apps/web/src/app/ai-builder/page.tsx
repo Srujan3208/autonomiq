@@ -472,13 +472,20 @@ export default function AIBuilderPage() {
       setPhase("AI agent is building your workflow");
       let completed = false;
       for (let attempt = 0; attempt < 120; attempt++) {
-        await new Promise(resolve => window.setTimeout(resolve, 1000));
+
         const statusResponse = await fetch(`/api/ai/jobs?jobId=${encodeURIComponent(queued.jobId)}`, { cache: "no-store" }).catch(() => null);
         if (!statusResponse) { if (attempt < 119) continue; throw new Error("The AI Builder job is still saved, but its status service could not be reached. Reopen this chat to check progress."); }
         const statusData = await statusResponse.json().catch(() => ({}));
         if (!statusResponse.ok) throw new Error(statusData.error?.message || "Could not retrieve AI Builder progress.");
         const job = statusData.job;
         if (job.status === "succeeded") {
+          if (job.result?.type === "assistant_answer") {
+            const answer = String(job.result.text || "").trim();
+            if (!answer) throw new Error("The assistant completed without a usable answer. Please retry.");
+            setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: answer, time: initialTime() }]);
+            await saveMessage(savedConversationId, "assistant", answer);
+            completed = true; break;
+          }
           const draft = job.result?.draft;
           const graph = draft?.proposed_definition || {};
           const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
@@ -515,6 +522,7 @@ export default function AIBuilderPage() {
           throw new Error(detail?.message || "AI workflow generation failed.");
         }
         setPhase(job.stage?.replaceAll("_", " ") || "Building workflow");
+        await new Promise(resolve => window.setTimeout(resolve, 500));
       }
       if (!completed) throw new Error("Your workflow is still processing. Check the job again shortly; it remains saved in the background.");
     } catch (err) {
