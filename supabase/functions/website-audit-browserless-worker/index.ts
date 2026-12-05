@@ -70,7 +70,7 @@ const browserCode = `export default async ({page,context}) => {
     for(const answer of body.Answer||[])if(answer.type===(type==="A"?1:28))answers.push(String(answer.data||""));
    }
    const ok=answers.length>0&&answers.every(isPublicIP);
-   publicHostCache.set(host,{ok,expires:Date.now()});return ok;
+   publicHostCache.set(host,{ok,expires:Date.now()+60_000});return ok;
   }catch{return false;}
  };
  await page.setBypassServiceWorker(true).catch(()=>{});
@@ -368,7 +368,7 @@ Deno.serve(async(req)=>{
    ]));
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
    browserlessEndpoint.searchParams.set("token", token);
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(110000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
