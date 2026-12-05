@@ -131,7 +131,7 @@ jobs:
     steps:
       - name: Run OWASP ZAP passive baseline scan against production
         run: |
-          docker run --rm -v "$PWD:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable \
+          docker run --rm --user root -v "$PWD:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py -t https://autonomiq-nu.vercel.app -m 3 \
             -r zap-baseline.html -J zap-baseline.json -I
       - name: Upload ZAP security evidence

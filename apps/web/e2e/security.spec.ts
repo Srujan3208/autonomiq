@@ -43,6 +43,10 @@ test("each HTML response has a fresh nonce-based restrictive CSP and baseline se
   expect(csp1).toContain("base-uri 'self'");
   expect(csp1).not.toContain("script-src 'self' 'unsafe-inline'");
   expect(csp1).not.toContain("'unsafe-eval'");
+  expect(csp1).toContain("connect-src 'self' https://bfcqbiewvpngscjybosp.supabase.co wss://bfcqbiewvpngscjybosp.supabase.co");
+  expect(csp1).not.toContain("connect-src 'self' https: wss:");
+  expect(csp1).not.toContain("https://*.supabase.co");
+  expect(csp1).not.toContain("img-src 'self' data: blob: https:");
 
   const headers = first.headers();
   expect(headers["x-content-type-options"]).toBe("nosniff");
