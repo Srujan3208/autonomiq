@@ -111,7 +111,7 @@ const browserCode = `export default async ({page,context}) => {
    h1:Array.from(document.querySelectorAll("h1")).slice(0,8).map(x=>(x.innerText||"").trim()).filter(Boolean),
    headings:Array.from(document.querySelectorAll("h1,h2,h3")).slice(0,30).map(x=>(x.innerText||"").trim()).filter(Boolean),
    links:Array.from(document.querySelectorAll("a[href]")).slice(0,200).map(a=>({label:(a.innerText||a.getAttribute("aria-label")||"").trim().slice(0,120),href:a.href})),
-   controls:Array.from(document.querySelectorAll("button,[role=button],input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
+   controls:Array.from(document.querySelectorAll("button:not(.side-nav button),[role=button]:not(.side-nav [role=button]),input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
    navItems:Array.from(document.querySelectorAll(".side-nav button")).slice(0,40).map(b=>({label:(b.innerText||b.getAttribute("aria-label")||"").trim().replace(/\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length)})),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
@@ -123,25 +123,27 @@ const browserCode = `export default async ({page,context}) => {
  const linksToVisit=[];
  const safeInteract=async(data)=>{
   const details=[],handles=await page.$$('button,[role="button"],summary,[role="tab"]');
-  let tested=0,skipped=0,failures=0;
+  let tested=0,skipped=0,failures=0,needsConfirmation=0;
   for(const el of handles.slice(0,24)){
    const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
    if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
    const inPrimaryNav=await el.evaluate(e=>!!e.closest(".side-nav")).catch(()=>false);
-   if(inPrimaryNav){skipped++;continue;}
+   if(inPrimaryNav)continue;
    const safe=/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
-   if(!safe||dangerous){skipped++;continue;}
+   if(dangerous){needsConfirmation++;continue;}
+   if(!safe){skipped++;continue;}
    try{await el.click();await sleep(160);tested++;details.push({label:meta.label||"Safe control",status:"clicked",durationMs:160});}
    catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
   }
-  return {tested,skipped,failures,details};
+  skipped+=Math.max(0,handles.length-24);
+  return {tested,skipped,failures,needsConfirmation,details};
  };
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
  const first=await inspect();visited.add(page.url());
  for(const a of first.links){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(a.label+" "+u.pathname)){linksToVisit.push(u.href);}}catch{}}
- const maxPages=Math.max(1,Math.min(12,Number(context.maxPages||12)));
+ const maxPages=Math.max(1,Math.min(16,Number(context.maxPages||16)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
   const viewportChecks=[];
   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:8,Math.max(2,Number(context.maxProfiles||56))));
@@ -155,6 +157,7 @@ const browserCode = `export default async ({page,context}) => {
  const appSections=(Array.isArray(first.navItems)?first.navItems:[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^home$/i.test(item.label));
  for(const section of appSections.slice(0,Math.max(0,maxPages-1))){
   try{
+   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:20000});
    await sleep(350);
    const navButtons=await page.$(".side-nav button");
@@ -194,13 +197,13 @@ const browserCode = `export default async ({page,context}) => {
   if(p.metrics?.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:"Horizontal overflow detected",description:"The page content exceeds the viewport width.",evidence:p.url,recommendation:"Inspect fixed-width elements, tables and oversized media."});
   if(p.httpStatus&&p.httpStatus>=400)findings.push({severity:"high",category:"Reliability",title:"Page returned an HTTP error",description:"The page returned HTTP "+p.httpStatus+".",evidence:p.url,recommendation:"Verify route handling and server response."});
  }
- const coverage={pagesDiscovered:Math.max(1,appSections.length+1,linksToVisit.length+1),sitemapPagesDiscovered:0,pagesTested:pages.length,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:0,controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:0,interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.length,0),uniqueViewportProfilesTested:pages[0]?.responsiveChecks.length||0,crawlComplete:pages.length>=Math.min(maxPages,Math.max(1,appSections.length+1,linksToVisit.length+1))};
+ const coverage={pagesDiscovered:Math.max(1,appSections.length+1,linksToVisit.length+1),pagesTested:pages.length,navigationSectionsDiscovered:appSections.length,navigationSectionsTested:pages.filter(p=>p.section).length,crawlLimit:maxPages,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:0,controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.length,0),uniqueViewportProfilesTested:pages[0]?.responsiveChecks.length||0,crawlComplete:pages.length>=Math.max(1,appSections.length+1,linksToVisit.length+1)};
  if(!coverage.crawlComplete)findings.push({severity:"medium",category:"Coverage",title:"Application crawl incomplete",description:"The crawler discovered "+coverage.pagesDiscovered+" sections or pages but inspected "+coverage.pagesTested+" within the configured limit.",evidence:"Inspected "+coverage.pagesTested+" of "+coverage.pagesDiscovered+" discovered destinations.",recommendation:"Increase the audit page limit or split the application into smaller audit scopes."});
  if(coverage.controlsFound>0&&coverage.controlsTested===0)findings.push({severity:"medium",category:"Coverage",title:"No interactive controls were exercised",description:"Visible controls were found but none passed the safe-interaction policy.",evidence:coverage.controlsFound+" visible controls detected; 0 safely interacted.",recommendation:"Review skipped controls and authorize specific non-destructive interactions."});
  if(errors.length)findings.push({severity:"medium",category:"Reliability",title:"Browser runtime errors detected",description:errors.length+" console or page errors were recorded.",evidence:errors.slice(0,5).join(" | "),recommendation:"Inspect browser runtime errors and fix the affected components."});
  if(failedRequests.length)findings.push({severity:"medium",category:"Network",title:"Failed network requests detected",description:failedRequests.length+" network requests failed during the session.",evidence:failedRequests.slice(0,5).map(x=>x.url+" ("+x.error+")").join(" | "),recommendation:"Inspect failed requests, API responses and third-party dependencies."});
  const coveragePenalty=coverage.crawlComplete?0:Math.min(30,Math.ceil((coverage.pagesDiscovered-coverage.pagesTested)/Math.max(1,coverage.pagesDiscovered)*30));
- const interactionPenalty=coverage.controlsFound?Math.min(20,Math.ceil(coverage.controlsSkipped/coverage.controlsFound*20)):0;
+ const interactionPenalty=coverage.controlsFound?Math.min(20,Math.ceil((coverage.controlsSkipped+coverage.controlsNeedConfirmation)/coverage.controlsFound*20)):0;
  const score=Math.max(0,100-findings.reduce((n,f)=>n+(f.severity==="critical"?25:f.severity==="high"?12:f.severity==="medium"?6:2),0)-coveragePenalty-interactionPenalty-errors.length*2-failedRequests.length);
  const summaryCounts={passed:Math.max(0,pages.length*3-findings.length),findings:findings.length,critical:findings.filter(f=>f.severity==="critical").length,high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length};
  const htmlEscape=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -246,7 +249,7 @@ Deno.serve(async(req)=>{
    await admin.from("website_audit_jobs").update({stage:"launching_browser",progress:8,events,updated_at:stamp()}).eq("id",row.id);
    const options=row.options&&typeof row.options==="object"?row.options:{};
    const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
-   const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,maxPages:Math.min(12,Number(options.maxPages)||12),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
+   const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
