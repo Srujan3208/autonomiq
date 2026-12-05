@@ -160,8 +160,10 @@ Deno.serve(async(req)=>{
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
    if(!response.ok||result?.ok!==true){
-    const providerDetail=String(result?.error?.message||result?.error||result?.message||"").replace(/[\\r\\n\\t]+/g," ").slice(0,280);
-    const message=response.status===401||response.status===403?"Browserless rejected the stored API token. Reconnect Browserless in Integrations.":providerDetail?("Browserless returned HTTP "+response.status+": "+providerDetail):"Browserless could not complete the browser audit (HTTP "+response.status+").";
+    const resultShape=typeof result==="object"&&result!==null?Object.keys(result).join(","):typeof result;
+    const compactResult=JSON.stringify(result,(key,value)=>/base64|screenshot|pdf/i.test(key)?"[omitted]":value);
+    const providerDetail=String(result?.error?.message||result?.error||result?.message||compactResult||"").replace(/[\\r\\n\\t]+/g," ").slice(0,500);
+    const message=response.status===401||response.status===403?"Browserless rejected the stored API token. Reconnect Browserless in Integrations.":providerDetail?("Browserless returned HTTP "+response.status+" ("+response.headers.get("content-type")+", keys: "+resultShape+"): "+providerDetail):"Browserless could not complete the browser audit (HTTP "+response.status+").";
     console.error("Browserless execution failed",JSON.stringify({status:response.status,detail:providerDetail.slice(0,180)}));
     throw Object.assign(new Error(message),{code:"BROWSERLESS_EXECUTION_FAILED"});
    }
