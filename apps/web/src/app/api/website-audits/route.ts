@@ -4,6 +4,16 @@ export const dynamic = "force-dynamic";
 
 type RequestSupabase = Awaited<ReturnType<typeof getRequestContext>>["supabase"];
 
+type WebsiteAuditRequestBody = {
+  targetUrl?: unknown;
+  options?: {
+    viewport?: { width?: unknown; height?: unknown };
+    viewportProfiles?: unknown;
+    maxPages?: unknown;
+    mobile?: unknown;
+  };
+};
+
 async function readJsonBody(request: Request, maxBytes = 64 * 1024): Promise<unknown> {
   const contentLength = Number(request.headers.get("content-length") || 0);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
@@ -193,9 +203,10 @@ export async function POST(request: Request) {
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.toLowerCase().includes("application/json")) return jsonError("Send the audit request as application/json.", 415);
-  let body: any;
+  let body: WebsiteAuditRequestBody | null;
   try {
-    body = await readJsonBody(request);
+    const parsed = await readJsonBody(request);
+    body = parsed && typeof parsed === "object" ? parsed as WebsiteAuditRequestBody : null;
   } catch (error) {
     const status = Number((error as { status?: number })?.status) || 400;
     return jsonError(status === 413 ? "The audit request is too large." : "The audit request must contain valid JSON.", status);
