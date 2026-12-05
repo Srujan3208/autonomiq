@@ -356,7 +356,7 @@ async function process(job:any,workerId:string){
    ...historyMessages,
    {role:"user",content:currentPrompt}
   ];
-  const chatResponse=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json","x-request-id":"ai-builder-chat-"+job.id},body:JSON.stringify({workspaceId:job.workspace_id,userId:job.created_by,task:"chat",mode:"auto",maxTokens:1200,temperature:0.15,messages:chatMessages}),signal:AbortSignal.timeout(55000)});
+  const chatResponse=await fetch(url+"/functions/v1/model-gateway",{method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json","x-request-id":"ai-builder-chat-"+job.id},body:JSON.stringify({workspaceId:job.workspace_id,userId:job.created_by,task:"chat",mode:"fast",maxTokens:900,temperature:0.15,messages:chatMessages}),signal:AbortSignal.timeout(55000)});
   const chatResult=await chatResponse.json().catch(()=>({}));
   if(!chatResponse.ok||!chatResult?.ok){const failure=safeError(chatResult,chatResponse.status);throw Object.assign(new Error(failure.message),{code:failure.code,details:failure});}
   const answer=String(chatResult.content??"").trim();

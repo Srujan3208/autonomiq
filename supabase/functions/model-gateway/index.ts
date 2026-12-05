@@ -76,7 +76,8 @@ function classify(task:string, mode:string, model:Model):number {
  if(task==="embedding") score+=model.supports_embeddings?80:-1000;
  if(task==="json") score+=model.supports_json?30:0;
  if(task==="chat") score+=caps.has("chat")?25:0;
- if(mode==="fast") score+=Math.max(0,30-(model.latency_ms??30));
+ // latency_ms is measured in milliseconds; score fast-mode models using that unit.
+ if(mode==="fast") score+=model.latency_ms===null?-5:Math.max(-30,30-(Number(model.latency_ms)/100));
  if(mode==="reasoning") score+=caps.has("reasoning")?30:0;
  if(mode==="coding") score+=caps.has("coding")?30:0;
  if(mode==="auto"||mode==="fallback") score+=model.latency_ms==null?0:Math.max(-10,20-model.latency_ms/100);
