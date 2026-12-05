@@ -12,8 +12,7 @@ function isPublicIPv4(value: string): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) || (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 168) || (a === 192 && b === 0 && c <= 255) ||
     (a === 192 && b === 88 && c === 99) ||
     (a === 198 && (b === 18 || b === 19)) ||
     (a === 198 && b === 51 && c === 100) ||
@@ -54,7 +53,8 @@ async function assertPublicHostname(hostname: string): Promise<void> {
 const browserCode = `export default async ({page,context}) => {
  const started=Date.now(), errors=[], failedRequests=[]; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const publicHostCache=new Map();
- const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===192&&b===0&&(c===0||c===2))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
+ const allowedDomains=(Array.isArray(context.allowedDomains)?context.allowedDomains:[]).map(value=>String(value).toLowerCase());
+ const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===192&&b===0)||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
  const isPublicIP=ip=>{ip=String(ip).toLowerCase();if(ip.includes(":")){const first=parseInt(ip.split(":")[0]||"0",16);return first>=0x2000&&first<=0x3fff&&!ip.startsWith("2001:db8:")&&!ip.startsWith("2001:10:")&&!ip.startsWith("2001:20:")&&!ip.startsWith("2002:");}return isPublicIPv4(ip);};
  const isPublicHost=async hostname=>{
   const host=String(hostname||"").toLowerCase().replace(/\\.$/,"");
@@ -77,7 +77,8 @@ const browserCode = `export default async ({page,context}) => {
  page.on("request",async request=>{
   try{
    const parsed=new URL(request.url());
-   if(!["http:","https:"].includes(parsed.protocol))return await request.continue();
+   if(!["http:","https:"].includes(parsed.protocol))return await request.abort("blockedbyclient");
+   if(!allowedDomains.includes(parsed.hostname.toLowerCase()))return await request.abort("blockedbyclient");
    if(!await isPublicHost(parsed.hostname))return await request.abort("blockedbyclient");
    return await request.continue();
   }catch{return await request.abort("blockedbyclient").catch(()=>{});}
@@ -343,7 +344,11 @@ Deno.serve(async(req)=>{
    if (!["http:","https:"].includes(target.protocol) || (target.port && !["80","443"].includes(target.port))) throw new Error("Website Lab only permits public HTTP/HTTPS targets on standard ports.");
    await assertPublicHostname(target.hostname);
    if (auth?.loginUrl) { const loginTarget = new URL(auth.loginUrl); if (loginTarget.origin !== target.origin) throw new Error("Website sign-in URL must stay on the audited site origin."); await assertPublicHostname(loginTarget.hostname); }
-   const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
+   const allowedDomains = [target.hostname.toLowerCase()];
+   const browserlessEndpoint = new URL("https://production-sfo.browserless.io/function");
+   browserlessEndpoint.searchParams.set("token", token);
+   for (const domain of allowedDomains) browserlessEndpoint.searchParams.append("allowedDomains", domain);
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
