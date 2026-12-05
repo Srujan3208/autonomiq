@@ -347,7 +347,6 @@ Deno.serve(async(req)=>{
    const allowedDomains = [target.hostname.toLowerCase()];
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
    browserlessEndpoint.searchParams.set("token", token);
-   browserlessEndpoint.searchParams.set("allowedDomains", JSON.stringify(allowedDomains));
    const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
    const responseText=await response.text();
    let result:any={};
