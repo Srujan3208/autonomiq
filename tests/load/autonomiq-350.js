@@ -1,0 +1,58 @@
+import http from "k6";
+import { check, sleep } from "k6";
+import { Rate, Trend } from "k6/metrics";
+
+const base = (__ENV.AUTONOMIQ_BASE_URL || "https://autonomiq-nu.vercel.app").replace(/\/$/, "");
+const errors = new Rate("autonomiq_http_errors");
+const pageLatency = new Trend("autonomiq_public_page_latency", true);
+const paths = ["/features", "/login", "/signup", "/forgot-password", "/privacy"];
+
+export const options = {
+  scenarios: {
+    staged_350_user_capacity: {
+      executor: "ramping-vus",
+      startVUs: 0,
+      stages: [
+        { duration: "30s", target: 25 },
+        { duration: "30s", target: 50 },
+        { duration: "30s", target: 100 },
+        { duration: "45s", target: 200 },
+        { duration: "45s", target: 300 },
+        { duration: "45s", target: 350 },
+        { duration: "30s", target: 0 },
+      ],
+      gracefulRampDown: "15s",
+    },
+  },
+  thresholds: {
+    http_req_failed: ["rate<0.02"],
+    http_req_duration: ["p(95)<2500", "p(99)<5000"],
+    autonomiq_http_errors: ["rate<0.02"],
+    autonomiq_public_page_latency: ["p(95)<2500"],
+  },
+  noConnectionReuse: false,
+  userAgent: "AUTONOMIQ-Staged-Capacity-Test/1.0",
+};
+
+export default function () {
+  const path = paths[Math.floor(Math.random() * paths.length)];
+  const response = http.get(base + path, {
+    redirects: 3,
+    timeout: "15s",
+    tags: { route: path },
+  });
+  pageLatency.add(response.timings.duration);
+  const ok = check(response, {
+    "public page returns HTTP 200": (r) => r.status === 200,
+    "HTML response is non-empty": (r) => Boolean(r.body && r.body.length > 100),
+    "CSP header is present": (r) => Boolean(r.headers["Content-Security-Policy"]),
+  });
+  errors.add(!ok);
+  sleep(8);
+}
+
+export function handleSummary(data) {
+  return {
+    "load-test-summary.json": JSON.stringify(data, null, 2),
+  };
+}
