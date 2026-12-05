@@ -76,3 +76,4 @@ with check (
 );
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant execute on function private.has_workspace_role(uuid, workspace_role[]) to authenticated;
+grant execute on all functions in schema private to service_role;
