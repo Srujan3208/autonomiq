@@ -46,13 +46,16 @@ test("each HTML response has a fresh nonce-based restrictive CSP and baseline se
   expect(csp1).toContain("connect-src 'self' https://bfcqbiewvpngscjybosp.supabase.co wss://bfcqbiewvpngscjybosp.supabase.co");
   expect(csp1).not.toContain("connect-src 'self' https: wss:");
   expect(csp1).not.toContain("https://*.supabase.co");
-  expect(csp1).not.toContain("img-src 'self' data: blob: https:");
+  const imgSrc = csp1.split(";").find((directive) => directive.trim().startsWith("img-src")) || "";
+  expect(imgSrc).toContain("https://bfcqbiewvpngscjybosp.supabase.co");
+  expect(imgSrc).not.toMatch(/[ ]https:(?:[ ]|$)/);
 
   const headers = first.headers();
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["x-frame-options"]).toBe("SAMEORIGIN");
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
   expect(headers["strict-transport-security"]).toContain("max-age=31536000");
+  expect(headers["cross-origin-resource-policy"]).toBe("same-origin");
 });
 
 test("protected APIs reject unauthenticated access", async ({ request }) => {

@@ -2,9 +2,9 @@ name: AUTONOMIQ security scans
 
 on:
   pull_request:
-    branches: [main, feature/autonomiq-universal-agent]
+    branches: [main, feature/autonomiq-universal-agent, hardening/ai-first-response-preview]
   push:
-    branches: [main, feature/autonomiq-universal-agent]
+    branches: [main, feature/autonomiq-universal-agent, hardening/ai-first-response-preview]
   schedule:
     - cron: "23 3 * * 1"
   workflow_dispatch:
@@ -129,10 +129,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Run OWASP ZAP passive baseline scan against production
+      - name: Run OWASP ZAP passive baseline scan against the selected site
+        env:
+          ZAP_TARGET: ${{ github.ref_name == 'hardening/ai-first-response-preview' && 'https://autonomiq-git-hardening-ai-fir-669845-srujan3208-2877s-projects.vercel.app' || 'https://autonomiq-nu.vercel.app' }}
         run: |
           docker run --rm --user root -v "$PWD:/zap/wrk/:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t https://autonomiq-nu.vercel.app -m 3 \
+            zap-baseline.py -t "$ZAP_TARGET" -m 3 \
             -r zap-baseline.html -J zap-baseline.json -I
       - name: Upload ZAP security evidence
         if: always()
