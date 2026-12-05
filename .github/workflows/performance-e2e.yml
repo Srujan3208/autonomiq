@@ -1,0 +1,74 @@
+name: AUTONOMIQ E2E and 350-user capacity test
+
+on:
+  push:
+    branches: [feature/autonomiq-universal-agent]
+    paths:
+      - "apps/web/e2e/**"
+      - "apps/web/playwright.config.ts"
+      - "tests/load/**"
+      - ".github/workflows/performance-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autonomiq-production-capacity-test
+  cancel-in-progress: false
+
+jobs:
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install application dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Install Playwright
+        working-directory: apps/web
+        run: npm install --no-save --package-lock=false @playwright/test
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Run public and security E2E tests
+        working-directory: apps/web
+        env:
+          CI: "true"
+          AUTONOMIQ_BASE_URL: https://autonomiq-nu.vercel.app
+        run: npx playwright test
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomiq-playwright-evidence
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          if-no-files-found: ignore
+
+  staged-load-350:
+    needs: browser-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k6
+        uses: grafana/setup-k6-action@v1
+      - name: Run staged 350 virtual-user test against production public pages
+        env:
+          AUTONOMIQ_BASE_URL: https://autonomiq-nu.vercel.app
+        run: k6 run tests/load/autonomiq-350.js
+      - name: Upload load test metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomiq-350-user-load-metrics
+          path: load-test-summary.json
+          if-no-files-found: ignore
