@@ -456,7 +456,7 @@ export default function AIBuilderPage() {
     submitLockRef.current = true;
     setMessages(old => [...old, { id: Date.now(), role: "user", text, time: initialTime() }]);
     setPrompt(""); setBusy(true); setResult(null); setShowExamples(false);
-    setPhase("Queueing your automation request");
+    setPhase("Thinking...");
     let activeConversationId: string | null = conversationId;
     try {
       const savedConversationId = await ensureConversation(text);
@@ -540,6 +540,7 @@ export default function AIBuilderPage() {
     } finally {
       submitLockRef.current = false;
       setBusy(false);
+      setPhase("");
     }
   }
   function onComposerKey(e: KeyboardEvent<HTMLTextAreaElement>) {
