@@ -19,20 +19,30 @@ async function hasUsableBrowserlessConnection(supabase: RequestSupabase, workspa
   return Boolean(credentials?.length);
 }
 
+function isPublicIPv4(host: string): boolean {
+  const parts = host.split(".").map(Number);
+  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b, c] = parts;
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168)) ||
+    (a === 192 && b === 88 && c === 99) || (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113));
+}
+
 function validateUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 2048) return null;
   try {
     const url = new URL(value.trim());
     if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return null;
     if (url.username || url.password || (url.port && !["80", "443"].includes(url.port))) return null;
-    const host = url.hostname.toLowerCase();
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
     if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
         host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid") ||
-        host === "169.254.169.254" || host === "metadata.google.internal") return null;
+        host === "metadata.google.internal" || host.includes(":")) return null;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && !isPublicIPv4(host)) return null;
     return url.toString();
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 export async function GET(request: Request) {
