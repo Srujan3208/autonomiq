@@ -17,31 +17,98 @@ function safeNextPath(value: string | null, fallback = "/") {
   }
 }
 
+function createNonce() {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function buildContentSecurityPolicy(nonce: string) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    "script-src-attr 'none'",
+    `style-src 'self' 'nonce-${nonce}'`,
+    "style-src-attr 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "connect-src 'self' https: wss:",
+    "frame-src 'self' https://accounts.google.com https://*.supabase.co",
+    "frame-ancestors 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self' https://accounts.google.com",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "upgrade-insecure-requests",
+  ].join("; ");
+}
+
+function isValidClientIp(value: string | null): value is string {
+  if (!value || value.length > 64 || value.includes("%")) return false;
+  const ip = value.trim().replace(/^\[|\]$/g, "");
+  const ipv4 = ip.split(".");
+  if (ipv4.length === 4) {
+    return ipv4.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+  }
+  return ip.includes(":") && /^[0-9a-f:.]+$/i.test(ip) && ip.length <= 45;
+}
+
+async function hmacFingerprint(secret: string, purpose: string, value: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(purpose + ":" + value));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isApi = pathname.startsWith("/api/");
   const isPublic = isPublicPath(pathname);
+  const nonce = createNonce();
+  const csp = buildContentSecurityPolicy(nonce);
+
+  // Next.js reads the request CSP to attach the nonce to framework-generated scripts.
+  // The response CSP is the browser-enforced policy for this request.
+  const createNextResponse = () => {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-nonce", nonce);
+    requestHeaders.set("Content-Security-Policy", csp);
+    requestHeaders.set("cookie", request.cookies.toString());
+    const next = NextResponse.next({ request: { headers: requestHeaders } });
+    next.headers.set("Content-Security-Policy", csp);
+    return next;
+  };
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
-    if (!isApi && !isPublic) return NextResponse.redirect(new URL("/login?error=auth_not_configured", request.url));
-    return NextResponse.next({ request });
+    if (!isApi && !isPublic) {
+      const redirect = NextResponse.redirect(new URL("/login?error=auth_not_configured", request.url));
+      redirect.headers.set("Content-Security-Policy", csp);
+      return redirect;
+    }
+    return createNextResponse();
   }
 
-  let response = NextResponse.next({ request });
+  let response = createNextResponse();
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
+        response = createNextResponse();
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },
   });
 
-  // Verify claims here so refresh-token rotation is propagated to both the request and response.
   const { data, error } = await supabase.auth.getClaims();
   const refreshErrorCode = String((error as { code?: string } | null)?.code || "");
   const refreshErrorMessage = String(error?.message || "");
@@ -49,8 +116,6 @@ export async function middleware(request: NextRequest) {
     ["refresh_token_not_found", "invalid_refresh_token", "refresh_token_already_used", "refresh_token_expired"].includes(refreshErrorCode) ||
     /invalid refresh token|refresh token not found|refresh token expired/i.test(refreshErrorMessage);
 
-  // A revoked or rotated refresh token must not be retried on every navigation.
-  // Clear only Supabase auth cookies; leave unrelated application cookies untouched.
   if (invalidRefreshToken) {
     const authCookies = request.cookies.getAll().filter(({ name }) => name.startsWith("sb-") && name.includes("-auth-token"));
     authCookies.forEach(({ name }) => {
@@ -59,7 +124,30 @@ export async function middleware(request: NextRequest) {
     });
   }
 
-  const authenticated = !error && Boolean(data?.claims?.sub);
+  const userId = !error && typeof data?.claims?.sub === "string" ? data.claims.sub : null;
+  const authenticated = Boolean(userId);
+
+  // Record a keyed HMAC of the trusted edge IP, never the raw address.
+  // One observation per user/IP every five minutes bounds database write volume.
+  const ipHashSecret = process.env.IP_HASH_SECRET;
+  const clientIp = request.headers.get("x-real-ip");
+  if (authenticated && !isApi && ipHashSecret && isValidClientIp(clientIp)) {
+    try {
+      const userAgent = request.headers.get("user-agent") || "";
+      const [ipFingerprint, userAgentFingerprint] = await Promise.all([
+        hmacFingerprint(ipHashSecret, "autonomiq-user-ip-v1", clientIp),
+        hmacFingerprint(ipHashSecret, "autonomiq-user-agent-v1", userAgent.slice(0, 512)),
+      ]);
+      const { error: telemetryError } = await supabase.rpc("record_user_ip_activity", {
+        p_ip_fingerprint: ipFingerprint,
+        p_user_agent_fingerprint: userAgentFingerprint,
+        p_path: pathname.slice(0, 200),
+      });
+      if (telemetryError) console.warn("Security telemetry write failed:", telemetryError.code || "unknown");
+    } catch {
+      // Telemetry must never prevent a user from accessing the application.
+    }
+  }
 
   if (!isPublic && !isApi) response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 
@@ -67,6 +155,7 @@ export async function middleware(request: NextRequest) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
     const redirect = NextResponse.redirect(loginUrl);
+    redirect.headers.set("Content-Security-Policy", csp);
     redirect.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
     return redirect;
@@ -75,6 +164,7 @@ export async function middleware(request: NextRequest) {
   if (authenticated && (pathname === "/login" || pathname === "/signup")) {
     const next = safeNextPath(request.nextUrl.searchParams.get("next"));
     const redirect = NextResponse.redirect(new URL(next, request.url));
+    redirect.headers.set("Content-Security-Policy", csp);
     response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
     return redirect;
   }
