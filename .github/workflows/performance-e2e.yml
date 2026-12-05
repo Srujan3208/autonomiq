@@ -64,6 +64,7 @@ jobs:
       - name: Run staged 350 virtual-user test against production public pages
         env:
           AUTONOMIQ_BASE_URL: https://autonomiq-nu.vercel.app
+          AUTONOMIQ_E2E_ACCESS_TOKEN: ${{ secrets.AUTONOMIQ_E2E_ACCESS_TOKEN }}
         run: k6 run tests/load/autonomiq-350.js
       - name: Upload load test metrics
         if: always()
