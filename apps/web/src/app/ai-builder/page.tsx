@@ -468,7 +468,15 @@ export default function AIBuilderPage() {
       }).catch(() => null);
       if (!response) throw new Error("The AI Builder connection was interrupted while queueing your request. Your chat is preserved; retry when the connection is stable.");
       const queued = await response.json().catch(() => ({}));
-      if (!response.ok || !queued.jobId) throw new Error(queued.error?.message || "Could not queue your automation request.");
+      if (!response.ok) throw new Error(queued.error?.message || "Could not process your request.");
+      if (queued.type === "assistant_answer") {
+        const answer = String(queued.text || "").trim();
+        if (!answer) throw new Error("The assistant returned an empty answer. Please retry.");
+        setMessages(old => [...old, { id: Date.now() + 1, role: "assistant", text: answer, time: initialTime() }]);
+        await saveMessage(savedConversationId, "assistant", answer);
+        return;
+      }
+      if (!queued.jobId) throw new Error(queued.error?.message || "Could not queue your automation request.");
       setPhase("AI agent is building your workflow");
       let completed = false;
       for (let attempt = 0; attempt < 120; attempt++) {

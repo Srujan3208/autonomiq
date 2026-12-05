@@ -10,6 +10,7 @@ on:
       - ".github/workflows/performance-e2e.yml"
       - "apps/web/src/middleware.ts"
       - "apps/web/next.config.ts"
+      - "supabase/functions/ai-workflow-builder/**"
       - "supabase/functions/ai-workflow-builder-worker/**"
       - "supabase/functions/model-gateway/**"
   pull_request:

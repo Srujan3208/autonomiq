@@ -279,7 +279,8 @@ Deno.serve(async(req:Request)=>{
   return json({error:{code:quotaCode,message:quotaCode==="USER_QUOTA_EXCEEDED"?"Your monthly account usage limit has been reached.":"Workspace monthly usage limit has been reached."},requestId},429);
  }
  const errors:any[]=[]; let fallbackCount=0;
- for(const m of candidates.slice(0,body.model?1:body.provider?3:5)){
+ const candidateLimit=Number.isInteger(body.maxAttempts)?Math.max(1,Math.min(5,Number(body.maxAttempts))):(body.model?1:body.provider?3:5);
+ for(const m of candidates.slice(0,candidateLimit)){
   const p=pmap.get(m.provider_id); if(!p?.credential_secret_id||!p.base_url){errors.push({provider:m.provider,code:"PROVIDER_INCOMPLETE"});continue;}
   const {data:key,error:keyErr}=await admin.rpc("read_vault_secret",{p_secret_id:p.credential_secret_id});
   if(keyErr||typeof key!=="string"||!key){errors.push({provider:m.provider,code:"CREDENTIAL_UNAVAILABLE"});continue;}

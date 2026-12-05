@@ -23,10 +23,14 @@ export async function POST(request: Request) {
     return Response.json({ error: { code: "AI_BUILDER_NETWORK_ERROR", message: "Could not queue your request. Check your connection and retry." } }, { status: 504 });
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data?.ok || !data?.job?.id) {
+  if (!response.ok || !data?.ok) {
     const detail = data?.error;
     const message = typeof detail === "string" ? detail : detail?.message || "AI workflow request could not be queued.";
     return Response.json({ error: { code: detail?.code || "AI_WORKFLOW_QUEUE_FAILED", message } }, { status: response.status || 502 });
   }
+  if (data.type === "assistant_answer" && typeof data.text === "string") {
+    return Response.json({ type: "assistant_answer", text: data.text, provider: data.provider ?? null, model: data.model ?? null }, { status: 200, headers: { "Cache-Control": "no-store" } });
+  }
+  if (!data?.job?.id) return Response.json({ error: { code: "AI_WORKFLOW_QUEUE_FAILED", message: "AI workflow request could not be queued." } }, { status: 502 });
   return Response.json({ accepted: true, jobId: data.job.id, job: data.job }, { status: 202, headers: { "Cache-Control": "no-store" } });
 }
