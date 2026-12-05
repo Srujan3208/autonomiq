@@ -15,7 +15,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 type Msg = { role: "system"|"user"|"assistant"; content: unknown };
 type Provider = { id:string; workspace_id:string; provider:string; display_name:string; base_url:string|null; credential_secret_id:string|null; default_model:string|null; configuration:Record<string,unknown> };
 type Model = { id:string; provider_id:string; provider:string; model_id:string; capabilities:string[]; input_modalities:string[]; supports_streaming:boolean; supports_tools:boolean; supports_json:boolean; supports_vision:boolean; supports_embeddings:boolean; context_window:number|null; max_output_tokens:number|null; latency_ms:number|null; input_cost_per_million:number|null; output_cost_per_million:number|null };
-type Req = { workspaceId?:string; userId?:string; provider?:string; model?:string; messages?:Msg[]; prompt?:string; system?:string; temperature?:number; maxTokens?:number; task?:string; mode?:"auto"|"fast"|"reasoning"|"coding"|"fallback"; responseFormat?:"text"|"json"; metadata?:Record<string,unknown>; requestPlanId?:string };
+type Req = { workspaceId?:string; userId?:string; provider?:string; model?:string; messages?:Msg[]; prompt?:string; system?:string; temperature?:number; maxTokens?:number; task?:string; mode?:"auto"|"fast"|"reasoning"|"coding"|"fallback"; responseFormat?:"text"|"json"; metadata?:Record<string,unknown>; requestPlanId?:string; maxAttempts?:number };
 const sleep=(n:number)=>new Promise(r=>setTimeout(r,n));
 function tokenCount(value:unknown):number|null{
  if(value===null||value===undefined||value==="")return null;
