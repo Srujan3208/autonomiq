@@ -3,8 +3,85 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const url=Deno.env.get("SUPABASE_URL")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const json=(x:unknown,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+function isPublicIPv4(value: string): boolean {
+  const parts = value.split(".").map(Number);
+  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a,b,c] = parts;
+  return !(
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 0 || b === 168)) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
+  );
+}
+function isPublicIP(value: string): boolean {
+  const ip = value.toLowerCase().replace(/^\\[|\\]$/g, "");
+  if (ip.includes(":")) {
+    const first = parseInt(ip.split(":")[0] || "0", 16);
+    return first >= 0x2000 && first <= 0x3fff &&
+      !ip.startsWith("2001:db8:") && !ip.startsWith("2001:10:") &&
+      !ip.startsWith("2001:20:") && !ip.startsWith("2002:");
+  }
+  return isPublicIPv4(ip);
+}
+async function assertPublicHostname(hostname: string): Promise<void> {
+  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+      host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid") ||
+      host === "metadata.google.internal" || host.includes(":")) {
+    throw new Error("Website Lab blocked a local, private, or unsupported host.");
+  }
+  if (/^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host)) {
+    if (!isPublicIPv4(host)) throw new Error("Website Lab blocked a private or reserved IP address.");
+    return;
+  }
+  const results = await Promise.allSettled([
+    Deno.resolveDns(host, "A"),
+    Deno.resolveDns(host, "AAAA")
+  ]);
+  const addresses = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  if (!addresses.length) throw new Error("Website Lab could not resolve the target to a public IP address.");
+  if (addresses.some(address => !isPublicIP(String(address)))) {
+    throw new Error("Website Lab blocked a hostname that resolves to a private or reserved IP address.");
+  }
+}
 const browserCode = `export default async ({page,context}) => {
  const started=Date.now(), errors=[], failedRequests=[]; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const publicHostCache=new Map();
+ const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&(b===0||b===168))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
+ const isPublicIP=ip=>{ip=String(ip).toLowerCase();if(ip.includes(":")){const first=parseInt(ip.split(":")[0]||"0",16);return first>=0x2000&&first<=0x3fff&&!ip.startsWith("2001:db8:")&&!ip.startsWith("2001:10:")&&!ip.startsWith("2001:20:")&&!ip.startsWith("2002:");}return isPublicIPv4(ip);};
+ const isPublicHost=async hostname=>{
+  const host=String(hostname||"").toLowerCase().replace(/\\.$/,"");
+  if(!host||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||host.endsWith(".test")||host.endsWith(".invalid")||host==="metadata.google.internal"||host.includes(":"))return false;
+  if(/^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host))return isPublicIPv4(host);
+  const cached=publicHostCache.get(host);if(cached&&cached.expires>Date.now())return cached.ok;
+  try{
+   const answers=[];
+   for(const type of ["A","AAAA"]){
+    const response=await fetch("https://cloudflare-dns.com/dns-query?name="+encodeURIComponent(host)+"&type="+type,{headers:{accept:"application/dns-json"},signal:AbortSignal.timeout(3500)});
+    if(!response.ok)throw new Error("DNS safety check unavailable");
+    const body=await response.json();
+    for(const answer of body.Answer||[])if(answer.type===(type==="A"?1:28))answers.push(String(answer.data||""));
+   }
+   const ok=answers.length>0&&answers.every(isPublicIP);
+   publicHostCache.set(host,{ok,expires:Date.now()+5000});return ok;
+  }catch{return false;}
+ };
+ await page.setRequestInterception(true);
+ page.on("request",async request=>{
+  try{
+   const parsed=new URL(request.url());
+   if(!["http:","https:"].includes(parsed.protocol))return await request.continue();
+   if(!await isPublicHost(parsed.hostname))return await request.abort("blockedbyclient");
+   return await request.continue();
+  }catch{return await request.abort("blockedbyclient").catch(()=>{});}
+ });
  page.on("console",m=>{if(m.type()==="error"&&errors.length<30)errors.push(String(m.text()).slice(0,400));});
  page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
  page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
@@ -168,8 +245,8 @@ const browserCode = `export default async ({page,context}) => {
   return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
- const firstInteractions=await safeInteract(first);const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
- const appSections=(Array.isArray(first.navItems)?first.navItems:[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^home$/i.test(item.label));
+ const firstInteractions=await safeInteract(first);const afterFirstInteractions=await inspect();const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
+ const appSections=(Array.isArray(afterFirstInteractions.navItems)?afterFirstInteractions.navItems:first.navItems||[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^home$/i.test(item.label));
  for(let sectionIndex=0;sectionIndex<Math.min(appSections.length,maxPages-1);sectionIndex++){
   const section=appSections[sectionIndex];
   try{
@@ -208,7 +285,7 @@ const browserCode = `export default async ({page,context}) => {
   if(p.metrics?.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:"Horizontal overflow detected",description:"The page content exceeds the viewport width.",evidence:p.url,recommendation:"Inspect fixed-width elements, tables and oversized media."});
   if(p.httpStatus&&p.httpStatus>=400)findings.push({severity:"high",category:"Reliability",title:"Page returned an HTTP error",description:"The page returned HTTP "+p.httpStatus+".",evidence:p.url,recommendation:"Verify route handling and server response."});
  }
- const coverage={pagesDiscovered:Math.max(1,appSections.length+1,linksToVisit.length+1),pagesTested:pages.length,navigationSectionsDiscovered:appSections.length,navigationSectionsTested:pages.filter(p=>p.section).length,crawlLimit:maxPages,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.length,0),uniqueViewportProfilesTested:pages[0]?.responsiveChecks.length||0,crawlComplete:pages.length>=Math.max(1,appSections.length+1,linksToVisit.length+1)};
+ const coverage={pagesDiscovered:Math.max(1,1+appSections.length+linksToVisit.length),pagesTested:pages.length,navigationSectionsDiscovered:appSections.length,navigationSectionsTested:pages.filter(p=>p.section).length,crawlLimit:maxPages,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.length,0),uniqueViewportProfilesTested:pages[0]?.responsiveChecks.length||0,crawlComplete:(appSections.length>0||linksToVisit.length>0)&&pages.length>=Math.max(1,1+appSections.length+linksToVisit.length)};
  if(!coverage.crawlComplete)findings.push({severity:"medium",category:"Coverage",title:"Application crawl incomplete",description:"The crawler discovered "+coverage.pagesDiscovered+" sections or pages but inspected "+coverage.pagesTested+" within the configured limit.",evidence:"Inspected "+coverage.pagesTested+" of "+coverage.pagesDiscovered+" discovered destinations.",recommendation:"Increase the audit page limit or split the application into smaller audit scopes."});
  if(coverage.controlsFound>0&&coverage.controlsTested===0)findings.push({severity:"medium",category:"Coverage",title:"No interactive controls were exercised",description:"Visible controls were found but none passed the safe-interaction policy.",evidence:coverage.controlsFound+" visible controls detected; 0 safely interacted.",recommendation:"Review skipped controls and authorize specific non-destructive interactions."});
  if(errors.length)findings.push({severity:"medium",category:"Reliability",title:"Browser runtime errors detected",description:errors.length+" console or page errors were recorded.",evidence:errors.slice(0,5).join(" | "),recommendation:"Inspect browser runtime errors and fix the affected components."});
@@ -262,6 +339,10 @@ Deno.serve(async(req)=>{
    await admin.from("website_audit_jobs").update({stage:"launching_browser",progress:8,events,updated_at:stamp()}).eq("id",row.id);
    const options=row.options&&typeof row.options==="object"?row.options:{};
    const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
+   const target = new URL(row.target_url);
+   if (!["http:","https:"].includes(target.protocol) || (target.port && !["80","443"].includes(target.port))) throw new Error("Website Lab only permits public HTTP/HTTPS targets on standard ports.");
+   await assertPublicHostname(target.hostname);
+   if (auth?.loginUrl) { const loginTarget = new URL(auth.loginUrl); if (loginTarget.origin !== target.origin) throw new Error("Website sign-in URL must stay on the audited site origin."); await assertPublicHostname(loginTarget.hostname); }
    const response=await fetch("https://production-sfo.browserless.io/function?token="+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(75000)});
    const responseText=await response.text();
    let result:any={};
