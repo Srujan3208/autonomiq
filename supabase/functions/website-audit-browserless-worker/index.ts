@@ -36,10 +36,10 @@ const browserCode = `export default async ({page,context}) => {
    // Puppeteer's ElementHandle supports click/press/type (not Playwright's fill()).
    // Keyboard input emits the real DOM events React-controlled forms expect.
    await user.click({clickCount:3});
-   await user.press("Control+A");
+   await user.press("Backspace");
    await user.type(String(context.auth.username),{delay:25});
    await password.click({clickCount:3});
-   await password.press("Control+A");
+   await password.press("Backspace");
    await password.type(String(context.auth.password),{delay:25});
    const valuesReady=await page.evaluate(()=>({
     username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
@@ -49,7 +49,8 @@ const browserCode = `export default async ({page,context}) => {
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
-   const authResponsePromise=page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:25000}).catch(()=>null);
+   const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
+   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:25000}).catch(()=>null):Promise.resolve(null);
    const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    if(submit)await submit.click();else await password.press("Enter");
    const authResponse=await authResponsePromise;
