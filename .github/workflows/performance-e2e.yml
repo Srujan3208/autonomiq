@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: autonomiq-production-capacity-test
+  group: autonomiq-production-capacity-test-v2
   cancel-in-progress: true
 
 jobs:
