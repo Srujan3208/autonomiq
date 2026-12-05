@@ -26,7 +26,9 @@ function requirementDetail(item: BuilderRequirement) {
     const labels: Record<string,string> = { to: "recipient email address", subject: "email subject", body: "email body" };
     return "Gmail send requires: " + item.missing.map(key => labels[String(key)] || String(key)).join(", ") + ".";
   }
-  return item.message || item.reason || (item.field ? `Add the ${item.field} value in the secure connection settings.` : "Open Integrations to connect this service and grant the required permissions.");
+  if (item.type === "approval") return item.message || "This workflow includes an external action. Review the draft and approve it before anything is sent.";
+  if (["integration","integration_permission","model_provider"].includes(String(item.type))) return item.message || (item.field ? `Grant the ${item.field} permission in the provider connection.` : "Connect this provider in Integrations and grant the listed permissions.");
+  return item.message || item.reason || (item.field ? `Provide the ${item.field} value to continue.` : "Provide the requested information to continue.");
 }
 type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean; jobId?: string; requirements?: BuilderRequirement[] };
 const examples = [
@@ -912,7 +914,7 @@ export default function AIBuilderPage() {
                         })()}
                       </>}
                       {true && <>
-                        <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>
+                        {m.requirements?.some(item => ["integration","integration_permission","model_provider"].includes(String(item.type))) && <a href="/integrations" style={{display:"inline-flex",marginTop:8,fontSize:11,color:"var(--b-mint)",textDecoration:"underline"}}>Open Integrations</a>}
                         <button type="button" disabled={busy||resumingJobId===m.jobId||(emailDraftForMessage(messages,m) ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((emailRecipients[m.jobId]??emailDraftForMessage(messages,m)!.to??"").trim()) || !(clarificationAnswers[m.jobId]??emailDraftForMessage(messages,m)!.body??"").trim() || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"now")!=="now" && !(emailTimes[m.jobId]??emailDraftForMessage(messages,m)!.time??"")) || ((emailSchedules[m.jobId]??emailDraftForMessage(messages,m)!.schedule??"now")==="once" && !(emailDates[m.jobId]??emailDraftForMessage(messages,m)!.date??"")) : (()=>{const form=dynamicClarificationForMessage(messages,m);const values=dynamicClarificationAnswers[m.jobId!]||{};return form ? form.fields.some(field=>field.required&&!String(values[field.key]||"").trim()) || (form.scheduled&&( (emailSchedules[m.jobId]||"once")!=="now" && (!(emailTimes[m.jobId]||"") || ((emailSchedules[m.jobId]||"once")==="once"&&!(emailDates[m.jobId]||""))))) : !(clarificationAnswers[m.jobId]||"").trim();})())} onClick={()=>void resumeClarification(m.jobId!)} style={{display:"block",marginTop:10,border:0,borderRadius:8,padding:"10px 15px",background:"var(--b-accent)",color:"#fff",fontSize:12,fontWeight:700}}>{resumingJobId===m.jobId?"Resuming…":"Continue"}</button>
                       </>}
                     </div>}
@@ -925,7 +927,7 @@ export default function AIBuilderPage() {
                         <div className="builder-gmail-preview-body">{m.plan!.emailDraft.body}</div>
                         <div className="builder-gmail-timezone"><Clock3 size={12}/> {m.plan!.emailDraft.schedule==="now"?"Send immediately after approval":`${m.plan!.emailDraft.schedule} · ${m.plan!.emailDraft.date||""} · ${m.plan!.emailDraft.time} · ${m.plan!.emailDraft.timezone}`}</div>{m.plan!.emailDraft.attachments?.length ? <div className="builder-gmail-timezone"><FileText size={12}/> {m.plan!.emailDraft.attachments.map(a=>a.fileName||"Attachment").join(", ")}</div> : null}<small className="builder-gmail-approval-note">Review this draft. AUTONOMIQ will not send it until you approve.</small>
                       </div>}
-                      {m.plan!.status === "needs_input" ? <div className="builder-plan-status"><b>{m.requirements?.some(item => ["integration","integration_permission","model_provider"].includes(String(item.type))) ? "Connection or permission required" : "Additional information required"}</b><span>{(m.requirements || []).map(requirementDetail).join(" ") || m.text}</span></div> : <div className="builder-plan-status">
+                      {m.plan!.status === "needs_input" ? <div className="builder-plan-status"><b>{m.requirements?.some(item => ["integration","integration_permission","model_provider"].includes(String(item.type))) ? "Connection or permission required" : m.requirements?.some(item => item.type === "approval") ? "Approval required" : "Additional information required"}</b><span>{(m.requirements || []).map(requirementDetail).join(" ") || m.text}</span></div> : <div className="builder-plan-status">
                         <b>{m.plan!.steps?.length||0} workflow steps</b>
                         <span>{m.plan!.integrations?.length||0} connected services detected</span>
                       </div>}
