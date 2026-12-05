@@ -19,12 +19,16 @@ create index if not exists user_ip_activity_user_last_seen_idx
 
 alter table public.user_ip_activity enable row level security;
 revoke all on table public.user_ip_activity from anon, authenticated;
-grant select on table public.user_ip_activity to authenticated;
+grant select, insert, update on table public.user_ip_activity to authenticated;
 
 drop policy if exists user_ip_activity_select_own on public.user_ip_activity;
+drop policy if exists user_ip_activity_insert_own on public.user_ip_activity;
+drop policy if exists user_ip_activity_update_own on public.user_ip_activity;
 create policy user_ip_activity_select_own on public.user_ip_activity
   for select to authenticated
   using (user_id = (select auth.uid()));
+create policy user_ip_activity_insert_own on public.user_ip_activity for insert to authenticated with check (user_id = (select auth.uid()));
+create policy user_ip_activity_update_own on public.user_ip_activity for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 create or replace function public.record_user_ip_activity(
   p_ip_fingerprint text,
@@ -33,9 +37,9 @@ create or replace function public.record_user_ip_activity(
 )
 returns void
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
-as $$
+as $
 declare
   v_user_id uuid := auth.uid();
 begin
@@ -62,7 +66,8 @@ begin
         last_path = excluded.last_path,
         last_seen_at = now(),
         request_count = least(public.user_ip_activity.request_count + 1, 2147483647),
-        expires_at = now() + interval '90 days';
+        expires_at = now() + interval '90 days'
+  where public.user_ip_activity.last_seen_at < now() - interval '5 minutes';
 end;
 $$;
 
