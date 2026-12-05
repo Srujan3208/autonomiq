@@ -7,7 +7,7 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const hookSecretId = "ec6837eb-19dc-4878-bba2-9a67c38f2b77";
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const allowedOrigin = Deno.env.get("APP_ORIGIN") ?? "https://autonomiq-nu.vercel.app";
-const allowedOrigins = new Set([allowedOrigin, "https://autonomiq-git-feature-autonomi-6a3602-srujan3208-2877s-projects.vercel.app"]);
+const allowedOrigins = new Set([allowedOrigin, "https://autonomiq-nu.vercel.app"]);
 const corsHeaders = (origin: string | null) => ({
   "Access-Control-Allow-Origin": origin && allowedOrigins.has(origin) ? origin : "null",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -77,6 +77,28 @@ async function getHookSecret(): Promise<string> {
   if (error || typeof data !== "string" || !data) throw new Error("PASSWORD_GUARD_SIGNING_KEY_UNAVAILABLE");
   return data;
 }
+async function hmacRateLimitKey(ip: string) {
+  const secret = await getHookSecret();
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("autonomiq-password-guard-ip-rate-limit-v1:" + ip));
+  return Array.from(new Uint8Array(signature)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function safeEmailRedirect(value: unknown, origin: string) {
+  const fallback = origin + "/auth/callback";
+  if (typeof value !== "string" || value.length > 2048) return fallback;
+  try {
+    const redirect = new URL(value);
+    if (redirect.origin !== origin || redirect.pathname !== "/auth/callback") return fallback;
+    const next = redirect.searchParams.get("next");
+    if (next && (!next.startsWith("/") || next.startsWith("//") || next.includes("\\"))) {
+      redirect.searchParams.delete("next");
+    }
+    return redirect.toString();
+  } catch {
+    return fallback;
+  }
+}
 async function signSignup(email: string): Promise<{ ts: number; sig: string }> {
   const ts = Math.floor(Date.now() / 1000);
   const secret = await getHookSecret();
@@ -105,8 +127,13 @@ Deno.serve(async (req) => {
   const password = typeof body.password === "string" ? body.password : "";
   if (!password) return reply({ error: "Password is required" }, 400, origin);
 
-  const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const rateKey = await digest(ip, "SHA-256");
+  const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ?? "unknown";
+  let rateKey: string;
+  try { rateKey = await hmacRateLimitKey(ip); }
+  catch {
+    console.error(JSON.stringify({ event: "password_guard_rate_key_unavailable" }));
+    return reply({ ok: false, code: "SECURITY_CHECK_UNAVAILABLE", error: "We can’t verify password security right now. Please try again shortly." }, 503, origin);
+  }
   const { data: allowed, error: rateError } = await admin.rpc("password_guard_consume_rate_limit", {
     p_key_hash: rateKey, p_max: 8, p_window_seconds: 600,
   });
@@ -145,7 +172,7 @@ Deno.serve(async (req) => {
       email, password,
       options: {
         data: { display_name: name, _autonomiq_pg_ts: marker.ts, _autonomiq_pg_sig: marker.sig },
-        emailRedirectTo: String(body.emailRedirectTo ?? ""),
+        emailRedirectTo: safeEmailRedirect(body.emailRedirectTo, origin),
       },
     });
     if (error) {
