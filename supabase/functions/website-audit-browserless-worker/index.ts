@@ -67,7 +67,7 @@ const browserCode = `export default async ({page,context}) => {
  };
  const linksToVisit=[];
  const safeInteract=async(data)=>{
-  const details=[],handles=await page.$('button,[role="button"],summary,[role="tab"]');
+  const details=[],handles=await page.$$('button,[role="button"],summary,[role="tab"]');
   let tested=0,skipped=0,failures=0;
   for(const el of handles.slice(0,24)){
    const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
