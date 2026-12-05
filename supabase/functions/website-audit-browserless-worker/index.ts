@@ -113,7 +113,7 @@ const browserCode = `export default async ({page,context}) => {
    links:Array.from(document.querySelectorAll("a[href]")).slice(0,200).map(a=>({label:(a.innerText||a.getAttribute("aria-label")||"").trim().slice(0,120),href:a.href})),
    controls:Array.from(document.querySelectorAll("button:not(.side-nav button),[role=button]:not(.side-nav [role=button]),input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
-   navItems:Array.from(document.querySelectorAll(".side-nav button")).slice(0,40).map(b=>({label:(b.innerText||b.getAttribute("aria-label")||"").trim().replace(/\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length)})),
+   navItems:Array.from(document.querySelectorAll(".side-nav button")).slice(0,40).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||"").trim().replace(/\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length)})),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
    metrics:(()=>{const n=performance.getEntriesByType("navigation")[0];return {loadMs:n?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n?Math.round(n.domContentLoadedEventEnd-n.startTime):null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
@@ -160,14 +160,8 @@ const browserCode = `export default async ({page,context}) => {
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:20000});
    await sleep(350);
-   const navButtons=await page.$$(".side-nav button");
-   let target=null;
-   for(const button of navButtons){
-    const label=await button.evaluate(e=>(e.innerText||e.getAttribute("aria-label")||"").trim().replace(/\s+/g," ").slice(0,80)).catch(()=>"");
-    if(label===section.label){target=button;break;}
-   }
-   if(!target){pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Navigation item unavailable",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:"Navigation item not present after workspace reload."}]}});continue;}
-   await target.click();
+   const clicked=await page.evaluate(index=>{const buttons=Array.from(document.querySelectorAll(".side-nav button"));const button=buttons[index];if(!button)return false;button.click();return true;},section.index);
+   if(!clicked){pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Navigation item unavailable",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:"Navigation item not present after workspace reload."}]}});continue;}
    await sleep(650);
    const data=await inspect();
    const currentUrl=page.url();
