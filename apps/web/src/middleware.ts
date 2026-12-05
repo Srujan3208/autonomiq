@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/auth", "/features"];
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password", "/auth", "/features", "/privacy"];
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"));
@@ -142,7 +142,7 @@ export async function middleware(request: NextRequest) {
       const { error: telemetryError } = await supabase.rpc("record_user_ip_activity", {
         p_ip_fingerprint: ipFingerprint,
         p_user_agent_fingerprint: userAgentFingerprint,
-        p_path: pathname.slice(0, 200),
+        p_path: pathname.replace(/\\/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, "/:id").replace(/\\/\\d+(?=\\/|$)/g, "/:id").replace(/\\/[^/]*@[^/]+/g, "/:id").slice(0, 200),
       });
       if (telemetryError) console.warn("Security telemetry write failed:", telemetryError.code || "unknown");
     } catch {
