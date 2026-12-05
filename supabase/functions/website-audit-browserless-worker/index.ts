@@ -245,7 +245,8 @@ const browserCode = `export default async ({page,context}) => {
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
  const first=await inspect();visited.add(page.url());
- for(const a of first.links){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(a.label+" "+u.pathname)){linksToVisit.push(u.href);}}catch{}}
+ const queuedLinks=new Set();
+ for(const a of first.links){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(a.label+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}
  const maxPages=Math.max(1,Math.min(16,Number(context.maxPages||16)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
   const viewportChecks=[];
