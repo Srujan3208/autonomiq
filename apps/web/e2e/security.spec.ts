@@ -53,6 +53,7 @@ test("each HTML response has a fresh nonce-based restrictive CSP and baseline se
   expect(headers["x-frame-options"]).toBe("SAMEORIGIN");
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
   expect(headers["strict-transport-security"]).toContain("max-age=31536000");
+  expect(headers["cross-origin-resource-policy"]).toBe("same-origin");
 });
 
 test("protected APIs reject unauthenticated access", async ({ request }) => {
