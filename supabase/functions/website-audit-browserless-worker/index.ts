@@ -160,7 +160,7 @@ const browserCode = `export default async ({page,context}) => {
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:20000});
    await sleep(350);
-   const navButtons=await page.$(".side-nav button");
+   const navButtons=await page.$$(".side-nav button");
    let target=null;
    for(const button of navButtons){
     const label=await button.evaluate(e=>(e.innerText||e.getAttribute("aria-label")||"").trim().replace(/\s+/g," ").slice(0,80)).catch(()=>"");
