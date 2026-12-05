@@ -121,7 +121,7 @@ const browserCode = `export default async ({page,context}) => {
 };`;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
- const bearer=(req.headers.get("Authorization")??"").replace(/^Bearer\\s+/i,"");
+ const bearer=(req.headers.get("Authorization")??"").replace(/^Bearer\\s+/i,"").trim() || (req.headers.get("x-autonomiq-worker-token")??"").trim();
  const {data:tokenValid,error:tokenError}=await admin.rpc("verify_browserless_worker_token",{p_token:bearer});
  if(tokenError||tokenValid!==true)return json({error:"UNAUTHORIZED"},401);
  const {count:connectedCount}=await admin.from("integrations").select("id",{count:"exact",head:true}).eq("provider","browserless").eq("status","connected");
