@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, BookOpen, Download, ExternalLink, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, ShieldCheck } from "lucide-react";
 
 const steps = [
   ["1. Open Website Lab", "From the AUTONOMIQ workspace, open Website Lab. Use the live test card; old audit history is not automatically started again."],
@@ -41,7 +41,7 @@ export default function WebsiteLabGuidePage() {
       </article>)}</div>
       <h2 style={{fontSize:22,margin:"28px 0 12px"}}>Two separate outputs</h2>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:12}}>
-        <article style={{padding:17,border:"1px solid #34436a",borderRadius:12,background:"#10182c"}}><h3 style={{margin:"0 0 7px",fontSize:15}}>A. Website Audit PDF</h3><p style={{color:"#aab6d0",fontSize:13,lineHeight:1.7,margin:0}}>Generated separately for each completed test. It records the target site's measured issues, evidence, page/section coverage, safe interaction results, responsive checks, errors and screenshots.</p></article>
+        <article style={{padding:17,border:"1px solid #34436a",borderRadius:12,background:"#10182c"}}><h3 style={{margin:"0 0 7px",fontSize:15}}>A. Website Audit PDF</h3><p style={{color:"#aab6d0",fontSize:13,lineHeight:1.7,margin:0}}>Generated separately for each completed test. It records the target site&apos;s measured issues, evidence, page/section coverage, safe interaction results, responsive checks, errors and screenshots.</p></article>
         <article style={{padding:17,border:"1px solid #34436a",borderRadius:12,background:"#10182c"}}><h3 style={{margin:"0 0 7px",fontSize:15}}>B. Website Lab User Guide</h3><p style={{color:"#aab6d0",fontSize:13,lineHeight:1.7,margin:0}}>This guide explains how to operate Website Lab, understand its limits, complete the sign-in handoff, review a finished audit and download the technical report. Use Print / Save as PDF above to keep a PDF copy.</p></article>
       </div>
       <div style={{marginTop:24,display:"flex",gap:10,flexWrap:"wrap"}}>
