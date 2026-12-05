@@ -48,7 +48,7 @@ test("each HTML response has a fresh nonce-based restrictive CSP and baseline se
   expect(csp1).not.toContain("https://*.supabase.co");
   const imgSrc = csp1.split(";").find((directive) => directive.trim().startsWith("img-src")) || "";
   expect(imgSrc).toContain("https://bfcqbiewvpngscjybosp.supabase.co");
-  expect(imgSrc).not.toMatch(/\\shttps:(?:\\s|$)/);
+  expect(imgSrc).not.toMatch(/[ ]https:(?:[ ]|$)/);
 
   const headers = first.headers();
   expect(headers["x-content-type-options"]).toBe("nosniff");
