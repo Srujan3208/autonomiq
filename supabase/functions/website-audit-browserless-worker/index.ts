@@ -22,7 +22,7 @@ const browserCode = `export default async ({page,context}) => {
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
-  const userFields=await page.$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  const userFields=await page.$$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
   let user=null;for(const field of userFields){if(await field.isVisible().catch(()=>false)){user=field;break;}}
   if(user){
    await user.click({clickCount:3});await user.type(String(context.auth.username),{delay:15});
