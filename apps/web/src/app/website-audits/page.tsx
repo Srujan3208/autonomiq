@@ -230,13 +230,9 @@ export default function WebsiteAuditsPage() {
         setRunnerStatus(data.runnerStatus ?? null);
         setBrowserlessConfigured(data.browserlessConfigured === true);
         setJobs(items);
-        // Resume the newest pending secure sign-in handoff so the user can continue the audit immediately.
-        const pendingAuth = items.find((job: AuditJob) => job.status === "awaiting_credentials");
-        if (pendingAuth) {
-          setActiveId(pendingAuth.id);
-          setPreviewUrl(pendingAuth.target_url);
-          setPreviewInput(pendingAuth.target_url);
-        }
+        // Keep previous sign-in handoffs in history. Opening Website Lab must not
+        // hijack the current session with credential prompts from older audits.
+        // Users can explicitly resume a pending audit by selecting it in history.
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
       .finally(() => { if (alive) setLoading(false); });
