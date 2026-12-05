@@ -17,7 +17,7 @@ type AuditResult = {
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[];
-  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number };
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number; navigationSectionsDiscovered?: number; navigationSectionsTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
@@ -571,6 +571,8 @@ export default function WebsiteAuditsPage() {
                 {isFullBrowserAudit ? <>
                   <div className="audit-coverage-grid">
                     <div><strong>{result.coverage?.pagesDiscovered ?? result.pagesTested}</strong><span>Pages discovered</span></div>
+                    <div><strong>{result.coverage?.navigationSectionsDiscovered ?? 0}</strong><span>SPA sections found</span></div>
+                    <div><strong>{result.coverage?.navigationSectionsTested ?? 0}</strong><span>SPA sections inspected</span></div>
                     <div><strong>{result.coverage?.sitemapPagesDiscovered ?? 0}</strong><span>URLs from sitemap</span></div>
                     <div><strong>{result.coverage?.formsChecked ?? 0}</strong><span>Forms checked safely</span></div>
                     <div><strong>{result.coverage?.controlsFound ?? 0}</strong><span>Controls found</span></div>
