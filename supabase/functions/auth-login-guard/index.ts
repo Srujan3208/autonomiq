@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
 
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !password || password.length > 256) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || password.length > 256) {
     return json({ ok: false, code: "INVALID_CREDENTIALS", error: "Enter a valid email and password." }, 400, origin);
   }
 
