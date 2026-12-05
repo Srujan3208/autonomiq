@@ -22,6 +22,8 @@ type WorkflowNodePreview = { id?: string; type?: string; data?: { title?: string
 type WorkflowNodeConfig = { data?: { category?: string; config?: { action?: string; trigger?: string; payload?: Record<string, unknown>; timezone?: string; cron?: string; once?: boolean; run_at?: string; format?: string; title?: string; fileName?: string } } };
 type BuilderRequirement = { type?: string; message?: string; reason?: string; provider?: string; integration?: string; action?: string; field?: string; fieldType?: string; label?: string; placeholder?: string; required?: boolean; options?: string[]; missing?: string[]; helpUrl?: string }; 
 function requirementDetail(item: BuilderRequirement) {
+  const rawMessage = typeof item === "string" ? item : item.message || item.reason || "";
+  if (/approval.?gated|requires? approval|please approve.*(?:send|action)/i.test(String(rawMessage))) return "Your Gmail connection is active. This workflow only needs your approval before sending the email.";
   if (item.type === "integration_input" && item.action === "gmail.send" && item.missing?.length) {
     const labels: Record<string,string> = { to: "recipient email address", subject: "email subject", body: "email body" };
     return "Gmail send requires: " + item.missing.map(key => labels[String(key)] || String(key)).join(", ") + ".";
@@ -386,7 +388,7 @@ export default function AIBuilderPage() {
       const response = await fetch("/api/ai/messages?conversationId=" + encodeURIComponent(id), { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load this conversation.");
-      const restored: Message[] = (data.messages || []).map((item: StoredMessage) => ({ id: item.id, role: item.role, text: item.content?.text || "", time: new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), plan: item.content?.plan, jobId:item.content?.plan?.status==="needs_input"?item.content?.plan?.jobId:undefined, requirements:item.content?.plan?.status==="needs_input"?(item.content?.plan?.questions||[]).map((message:string)=>({message})):undefined }));
+      const restored: Message[] = (data.messages || []).map((item: StoredMessage) => ({ id: item.id, role: item.role, text: item.content?.text || "", time: new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), plan: item.content?.plan, jobId:item.content?.plan?.jobId, requirements:item.content?.plan?.status==="needs_input"?(item.content?.plan?.questions||[]).map((message:string)=>({message})):undefined }));
       setConversationId(id); setMessages(restored); setResult([...restored].reverse().find(m => m.plan)?.plan || null); setShowExamples(false); setActiveTab("workflow");
     } catch (error) { setMessages(old => [...old, { id: Date.now(), role: "assistant", text: error instanceof Error ? error.message : "Could not load conversation.", time: initialTime(), error: true }]); }
   }
@@ -927,7 +929,7 @@ export default function AIBuilderPage() {
                         <div className="builder-gmail-preview-body">{m.plan!.emailDraft.body}</div>
                         <div className="builder-gmail-timezone"><Clock3 size={12}/> {m.plan!.emailDraft.schedule==="now"?"Send immediately after approval":`${m.plan!.emailDraft.schedule} · ${m.plan!.emailDraft.date||""} · ${m.plan!.emailDraft.time} · ${m.plan!.emailDraft.timezone}`}</div>{m.plan!.emailDraft.attachments?.length ? <div className="builder-gmail-timezone"><FileText size={12}/> {m.plan!.emailDraft.attachments.map(a=>a.fileName||"Attachment").join(", ")}</div> : null}<small className="builder-gmail-approval-note">Review this draft. AUTONOMIQ will not send it until you approve.</small>
                       </div>}
-                      {m.plan!.status === "needs_input" ? <div className="builder-plan-status"><b>{m.requirements?.some(item => ["integration","integration_permission","model_provider"].includes(String(item.type))) ? "Connection or permission required" : m.requirements?.some(item => item.type === "approval") ? "Approval required" : "Additional information required"}</b><span>{(m.requirements || []).map(requirementDetail).join(" ") || m.text}</span></div> : <div className="builder-plan-status">
+                      {m.plan!.status === "needs_input" ? <div className="builder-plan-status"><b>{m.requirements?.some(item => ["integration","integration_permission","model_provider"].includes(String(item.type))) ? "Connection or permission required" : m.requirements?.some(item => item.type === "approval" || /approval.?gated|requires? approval/i.test(String(typeof item === "string" ? item : item.message || item.reason || ""))) ? "Approval required" : "Additional information required"}</b><span>{(m.requirements || []).map(requirementDetail).join(" ") || m.text}</span></div> : <div className="builder-plan-status">
                         <b>{m.plan!.steps?.length||0} workflow steps</b>
                         <span>{m.plan!.integrations?.length||0} connected services detected</span>
                       </div>}
