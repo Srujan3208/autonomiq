@@ -23,28 +23,65 @@ const browserCode = `export default async ({page,context}) => {
   }
   authAttempted=true;
   const userFields=await page.$$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
-  let user=null;for(const field of userFields){if(await field.isVisible().catch(()=>false)){user=field;break;}}
+  let user=null;
+  for(const field of userFields){
+   if(await field.isVisible().catch(()=>false)){
+    const meta=await field.evaluate(el=>({type:(el.getAttribute("type")||"").toLowerCase(),autocomplete:(el.getAttribute("autocomplete")||"").toLowerCase()})).catch(()=>({}));
+    if(meta.type==="email"||meta.autocomplete==="username"){user=field;break;}
+    if(!user)user=field;
+   }
+  }
   if(user){
-   await user.click({clickCount:3});await user.type(String(context.auth.username),{delay:15});
-   await password.click({clickCount:3});await password.type(String(context.auth.password),{delay:15});
-   const submit=await page.$('button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
+   // Clear and refill through real keyboard events so React-controlled inputs receive input/change events.
+   await user.click({clickCount:3});
+   await user.press("Control+A");
+   await user.type(String(context.auth.username),{delay:20});
+   await password.click({clickCount:3});
+   await password.press("Control+A");
+   await password.type(String(context.auth.password),{delay:20});
+   const valuesReady=await page.evaluate(()=>({
+    username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
+    password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
+   }));
+   if(!valuesReady.username||!valuesReady.password){
+    const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+    return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
+   }
+   const authResponsePromise=page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:25000}).catch(()=>null);
+   const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    if(submit)await submit.click();else await password.press("Enter");
-   await sleep(3500);
+   const authResponse=await authResponsePromise;
+   // AUTONOMIQ performs a server-side login guard, persists the Supabase session, then provisions the workspace.
+   // Wait for the actual route transition or a rendered form error instead of assuming 3.5 seconds is enough.
+   await page.waitForFunction(()=>{
+    const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
+    const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
+    const busy=Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""));
+    const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
+    return location.pathname!=="/login"||(!busy&&alert)||(!busy&&!loginForm);
+   },{timeout:25000}).catch(()=>null);
+   await sleep(500);
+   const state=await page.evaluate(()=>{
+    const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
+    const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).find(e=>visible(e)&&String(e.innerText||"").trim());
+    return {pathname:location.pathname,href:location.href,alertText:alert?String(alert.innerText||"").trim().slice(0,500):"",busy:Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""))};
+   });
    const body=await safeText();
    challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
-   const loginError=/incorrect password|invalid credentials|invalid login credentials|invalid email|wrong password|unable to sign in|could not sign in|sign[- ]in failed|login failed|authentication failed|email or password/i.test(body);
+   const loginError=!!state.alertText||/incorrect password|invalid credentials|invalid login credentials|invalid email|wrong password|unable to sign in|could not sign in|sign[- ]in failed|login failed|authentication failed|email or password/i.test(body);
    const still=await visiblePasswordField();
-   authSucceeded=!still&&!challenge&&!loginError;
+   authSucceeded=state.pathname!=="/login"&&!still&&!challenge&&!state.busy&&!loginError;
    if(!authSucceeded){
-    await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
+    const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed."));
+    await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
-    return {requiresAuthentication:true,authMessage:challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step in the website and retry the audit.":"The website did not complete sign-in. Check the test account credentials and retry.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),authAttempted:true,screenshotBase64};
+    return {requiresAuthentication:true,authMessage:String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
    }
    await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
    await sleep(900);
   }else{
    const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
-   return {requiresAuthentication:true,authMessage:"The login form was detected, but an identifiable username/email field was not found. Please use a supported login page or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
+   return {requiresAuthentication:true,authMessage:"The login form was detected, but no visible username/email field was found. Use a standard email/username field or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
   }
  }
  const origin=new URL(context.targetUrl).origin;
