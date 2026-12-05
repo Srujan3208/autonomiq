@@ -9,7 +9,7 @@ const browserCode = `export default async ({page,context}) => {
  page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
  page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
- const visiblePasswordField=async()=>{const fields=await page.$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
+ const visiblePasswordField=async()=>{const fields=await page.$$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
