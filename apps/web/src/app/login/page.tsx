@@ -44,6 +44,6 @@ export default function LoginPage() {
    <button disabled={busy||googleBusy} type="submit">{busy?"Signing in…":<>Sign in to AUTONOMIQ <ArrowRight size={16}/></>}</button>
   </form>
   <p className="auth-switch">New to AUTONOMIQ? <Link href="/signup">Create an account</Link></p>
-  <p className="auth-legal">By continuing, you agree to our Terms of Service and Privacy Policy.</p>
+  <p className="auth-legal">By continuing, you acknowledge our <Link href="/privacy">Privacy & Security notice</Link>.</p>
  </section><div className="auth-side-note"><span/> SECURE WORKSPACE ACCESS <span>•</span> BUILT FOR TEAMS</div></main>;
 }
