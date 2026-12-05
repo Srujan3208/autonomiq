@@ -6,6 +6,7 @@ const base = (__ENV.AUTONOMIQ_BASE_URL || "https://autonomiq-nu.vercel.app").rep
 const errors = new Rate("autonomiq_http_errors");
 const pageLatency = new Trend("autonomiq_public_page_latency", true);
 const paths = ["/features", "/login", "/signup", "/forgot-password", "/privacy"];
+const accessToken = __ENV.AUTONOMIQ_E2E_ACCESS_TOKEN || "";
 
 export const options = {
   scenarios: {
@@ -37,6 +38,7 @@ export const options = {
 export default function () {
   const path = paths[Math.floor(Math.random() * paths.length)];
   const response = http.get(base + path, {
+    headers: accessToken ? { Authorization: "Bearer " + accessToken } : {},
     redirects: 3,
     timeout: "15s",
     tags: { route: path },
@@ -48,6 +50,10 @@ export default function () {
     "CSP header is present": (r) => Boolean(r.headers["Content-Security-Policy"]),
   });
   errors.add(!ok);
+  if (accessToken) {
+    const api = http.get(base + "/api/health", { headers: { Authorization: "Bearer " + accessToken }, timeout: "15s" });
+    check(api, { "authenticated health endpoint returns HTTP 200": (r) => r.status === 200 });
+  }
   sleep(8);
 }
 
