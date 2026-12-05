@@ -278,11 +278,11 @@ function buildWeeklyEmailReport(integrationId:string,recipient:string,prompt:str
 }
 function buildResearchEmailWorkflow(prompt:string,clarification:string,accountEmail:string,integrations:any[]){
  const combined=String(prompt||"")+"\n"+String(clarification||"");
- const researchIntent=/\\b(?:search|find|look\\s+up|research|browse)\\b/i.test(prompt)&&/\\b(?:email|mail|gmail|send)\\b/i.test(prompt);
+ const researchIntent=/\b(?:search|find|look\s+up|research|browse)\b/i.test(prompt)&&/\b(?:email|mail|gmail|send)\b/i.test(prompt);
  if(!researchIntent)return null;
  const google=integrations.find((x:any)=>x.provider==="google");
  const tavily=integrations.find((x:any)=>x.provider==="tavily");
- const emailMatch=combined.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i);
+ const emailMatch=combined.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
  const recipient=emailMatch?.[0]??accountEmail;
  const requirements:any[]=[];
  if(!tavily)requirements.push({type:"integration",provider:"tavily",action:"web.search",message:"Connect Tavily Web Research in Integrations. Required permission: web_search. No API key is needed in the chat."});
@@ -290,11 +290,11 @@ function buildResearchEmailWorkflow(prompt:string,clarification:string,accountEm
  if(!recipient)requirements.push({type:"clarification",field:"recipient_email",fieldType:"email",label:"Recipient email address",message:"Enter the email address that should receive the research results."});
  if(requirements.length)return {name:"Web Research and Email",description:"Research current information with Tavily, summarize sourced findings and prepare a Gmail draft for approval.",definition:null,requirements,questions:[]};
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const trainIntent=/\\b(train|railway|rail|timetable)\\b/i.test(prompt);
+ const trainIntent=/\b(train|railway|rail|timetable)\b/i.test(prompt);
  const query=trainIntent
   ? "Find current train services and timetable information from Goa to Mangaluru for "+today+". Include services from Goa stations such as Madgaon and Thivim to Mangaluru Central and Mangaluru Junction where available. Return train number and name, operating days, departure and arrival times, journey duration, station names, current running status if verifiable, and source URLs. Prioritize official Indian Railways, NTES and IRCTC sources. Do not invent seat availability or timings; clearly flag missing or conflicting information."
   : String(prompt).trim()+". Research the latest relevant information as of "+today+". Prefer official primary sources, include source URLs and publication/update dates, and distinguish verified facts from uncertain or unavailable details.";
- const subjectMatch=combined.match(/\\bsubject\\s*[:=]?\\s*["“']?([^"”'\\n]+)["”']?/i);
+ const subjectMatch=combined.match(/\bsubject\s*[:=]?\s*["“']?([^"”'\n]+)["”']?/i);
  const subject=(subjectMatch?.[1]?.trim()||(trainIntent?"Train Timings: Goa to Mangaluru ("+today+")":"Research results from AUTONOMIQ")).slice(0,250);
  const definition={nodes:[
   {id:"start",type:"workflow",position:{x:0,y:0},data:{title:"Start research",subtitle:"Run when you approve this workflow",category:"trigger",icon:"play",config:{trigger:"manual"}}},
