@@ -403,7 +403,7 @@ export default function WebsiteAuditsPage() {
         body: JSON.stringify({
           targetUrl,
           options: {
-            maxPages: 0,
+            maxPages: 16,
             mobile: true,
             viewportProfiles: devicePresets.map(device => ({
               device: device.label, maker: device.maker, group: device.group,
@@ -506,7 +506,7 @@ export default function WebsiteAuditsPage() {
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
               <div className="audit-options">
-                <div className="audit-scope-badge"><Globe2 size={14}/> Crawl all discoverable same-origin pages · no fixed page count</div>
+                <div className="audit-scope-badge"><Globe2 size={14}/> Crawl up to 16 app sections and pages · 56 device profiles</div>
               </div>
               <button className="audit-button" type="submit" disabled={starting || !targetUrl.trim()}>
                 {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing live test…" : "Start live browser test"}
