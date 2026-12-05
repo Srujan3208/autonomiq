@@ -11,6 +11,8 @@ const browserCode = `export default async ({page,context}) => {
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
  const visiblePasswordField=async()=>{const fields=await page.$$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
+ // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
+ await page.setViewport({width:390,height:844,deviceScaleFactor:1});
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
  let authAttempted=false,authSucceeded=false,challenge=false;
@@ -18,7 +20,7 @@ const browserCode = `export default async ({page,context}) => {
  if(password){
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
-   const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+   const screenshotBase64=await page.screenshot({type:"jpeg",quality:78,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
