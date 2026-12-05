@@ -41,6 +41,23 @@ const examples = [
   { icon: "◎", title: "Complete website health audit", prompt: "Test my website completely. Ask me for the URL if it is missing, inspect functionality, errors, loading speed, mobile layout and security indicators, then generate a detailed PDF report.", tag: "Website testing" }
 ];
 const initialTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function normalizeVoiceTranscript(value: string): string {
+  const words = value.trim().split(/\\s+/).filter(Boolean);
+  if (words.length < 3) return words.join(" ");
+  const normalized = (word: string) => word.toLocaleLowerCase().replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "");
+  const output: string[] = [];
+  for (const word of words) {
+    const key = normalized(word);
+    const last = output.slice(-1)[0];
+    const previous = output.slice(-2, -1)[0];
+    const beforePrevious = output.slice(-3, -2)[0];
+    if (key && normalized(last || "") === key && normalized(previous || "") === key) continue;
+    if (key && normalized(last || "") === key && normalized(previous || "") !== key && normalized(beforePrevious || "") === key) continue;
+    output.push(word);
+  }
+  return output.join(" ");
+}
+
 function extractEmailDraft(nodes: WorkflowNodeConfig[]): PlanResult["emailDraft"] {
   const send = nodes.find((node) => String(node.data?.category || (node as WorkflowNodeConfig & { type?: string }).type || "").toLowerCase() === "integration" && node.data?.config?.action === "gmail.send");
   if (!send) return undefined;
@@ -293,7 +310,7 @@ export default function AIBuilderPage() {
           });
           if (error) throw new Error(error.message || "Voice transcription service is unavailable.");
           if (!data?.ok || typeof data.text !== "string" || !data.text.trim()) throw new Error(data?.error || "No speech was recognised. Please try again.");
-          const transcript = data.text.trim();
+          const transcript = normalizeVoiceTranscript(data.text);\n          if (!transcript) throw new Error("No clear speech was recognised. Please record again.");
           setPrompt(current => [current.trimEnd(), transcript].filter(Boolean).join(current.trim() ? " " : ""));
         } catch (error) {
           setSpeechError(error instanceof Error ? error.message : "Could not transcribe the recording. Please retry.");
@@ -331,7 +348,7 @@ export default function AIBuilderPage() {
               detectedSpeech = true;
               lastSpeechAt = now;
             }
-            if ((detectedSpeech && now - lastSpeechAt > 2000) || now - startedAt > 60000) {
+            if ((detectedSpeech && now - lastSpeechAt > 1100) || now - startedAt > 60000) {
               if (recorder.state === "recording") recorder.stop();
             }
           }, 200);
