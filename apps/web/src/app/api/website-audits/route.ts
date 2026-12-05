@@ -2,6 +2,21 @@ import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 
 export const dynamic = "force-dynamic";
 
+async function hasUsableBrowserlessConnection(supabase: any, workspaceId: string, userId: string): Promise<boolean> {
+  const { data: integrations, error: integrationError } = await supabase
+    .from("integrations").select("id")
+    .eq("workspace_id", workspaceId).eq("provider", "browserless").eq("status", "connected");
+  if (integrationError) throw integrationError;
+  const ids = (integrations ?? []).map((row: { id: string }) => row.id).filter(Boolean);
+  if (!ids.length) return false;
+  const { data: credentials, error: credentialError } = await supabase
+    .from("integration_credentials").select("integration_id")
+    .in("integration_id", ids).is("revoked_at", null).not("vault_secret_id", "is", null)
+    .or("sharing_scope.eq.workspace,owner_user_id.eq." + userId);
+  if (credentialError) throw credentialError;
+  return Boolean(credentials?.length);
+}
+
 function validateUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 2048) return null;
   try {
@@ -62,12 +77,16 @@ export async function GET(request: Request) {
     return Response.json({ job }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.searchParams.get("runner") === "1") {
-    const [{ data: runnerRows }, { data: browserlessIntegration }] = await Promise.all([
-      supabase.rpc("get_website_audit_runner_status"),
-      supabase.from("integrations").select("id").eq("workspace_id", workspaceId).eq("provider", "browserless").eq("status", "connected").eq("connected_by", user.id).maybeSingle(),
-    ]);
-    const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
-    return Response.json({ runnerStatus, browserlessConfigured: Boolean(browserlessIntegration?.id) }, { headers: { "Cache-Control": "no-store" } });
+    try {
+      const [{ data: runnerRows }, browserlessConfigured] = await Promise.all([
+        supabase.rpc("get_website_audit_runner_status"),
+        hasUsableBrowserlessConnection(supabase, workspaceId, user.id),
+      ]);
+      const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
+      return Response.json({ runnerStatus, browserlessConfigured }, { headers: { "Cache-Control": "no-store" } });
+    } catch {
+      return jsonError("Could not verify the Browserless workspace connection.", 500);
+    }
   }
 
   const { data, error } = await supabase.from("website_audit_jobs")
@@ -75,12 +94,16 @@ export async function GET(request: Request) {
     .eq("workspace_id", workspaceId).eq("user_id", user.id)
     .order("created_at", { ascending: false }).limit(100);
   if (error) return jsonError("Could not load website audit history.", 500);
-  const [{ data: runnerRows }, { data: browserlessIntegration }] = await Promise.all([
-    supabase.rpc("get_website_audit_runner_status"),
-    supabase.from("integrations").select("id").eq("workspace_id", workspaceId).eq("provider", "browserless").eq("status", "connected").eq("connected_by", user.id).maybeSingle(),
-  ]);
-  const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
-  return Response.json({ jobs: data ?? [], runnerStatus, browserlessConfigured: Boolean(browserlessIntegration?.id) }, { headers: { "Cache-Control": "no-store" } });
+  try {
+    const [{ data: runnerRows }, browserlessConfigured] = await Promise.all([
+      supabase.rpc("get_website_audit_runner_status"),
+      hasUsableBrowserlessConnection(supabase, workspaceId, user.id),
+    ]);
+    const runnerStatus = Array.isArray(runnerRows) ? runnerRows[0] ?? null : runnerRows ?? null;
+    return Response.json({ jobs: data ?? [], runnerStatus, browserlessConfigured }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return jsonError("Could not verify the Browserless workspace connection.", 500);
+  }
 }
 
 
