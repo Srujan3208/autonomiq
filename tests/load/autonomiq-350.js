@@ -4,6 +4,7 @@ import { check, sleep } from "k6";
 import { Rate, Trend } from "k6/metrics";
 
 // Ramps through 25, 50, 100, 200, 300 and 350 active virtual users with an 8-second think time.
+// The explicit request counter and http_reqs threshold prevent false-green empty runs.
 const base = (__ENV.AUTONOMIQ_BASE_URL || "https://autonomiq-nu.vercel.app").replace(/\/$/, "");
 const errors = new Rate("autonomiq_http_errors");
 const requests = new Counter("autonomiq_requests_sent");
