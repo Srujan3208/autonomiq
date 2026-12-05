@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: { code: "AI_BUILDER_NETWORK_ERROR", message: "Could not queue your request. Check your connection and retry." } }, { status: 504 });
   }
-  const data = await response.json().catch(() => ({}));
+  const data: any = await response.json().catch(() => ({}));
   if (!response.ok || !data?.ok) {
     const detail = data?.error;
     const message = typeof detail === "string" ? detail : detail?.message || "AI workflow request could not be queued.";
