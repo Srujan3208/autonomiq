@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, ArrowLeft, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { Activity, ArrowLeft, BookOpen, CheckCircle2, CircleAlert, Clock3, Download, Globe2, Loader2, RefreshCw, ShieldCheck, Zap, ExternalLink, Maximize2, Minimize2, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import "./website-audits.css";
 
 type Finding = { title: string; severity: string; category: string; description: string; evidence?: string; recommendation?: string };
@@ -498,7 +498,7 @@ export default function WebsiteAuditsPage() {
       <div className="audit-shell">
         <div className="audit-top">
           <div className="audit-brand"><span className="audit-brand-mark"><Image src="/autonomiq-mark.svg" alt="" width={22} height={22} priority/></span>AUTONOMIQ <span style={{fontWeight:500,color:"#8a8795"}}>· Website Lab</span></div>
-          <Link className="audit-back" href="/ai-builder"><ArrowLeft size={14}/> Back to AI Builder</Link>
+          <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}><Link className="audit-back" href="/website-audits/guide"><BookOpen size={14}/> How to use</Link><Link className="audit-back" href="/ai-builder"><ArrowLeft size={14}/> Back to AI Builder</Link></div>
         </div>
 
         <section className="audit-hero">
