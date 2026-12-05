@@ -77,3 +77,15 @@ with check (
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant execute on function private.has_workspace_role(uuid, workspace_role[]) to authenticated;
 grant execute on all functions in schema private to service_role;
+-- These private SECURITY DEFINER implementations are reachable only through
+-- public invoker wrappers that enforce auth.uid() and workspace-role checks.
+grant execute on function private.cancel_workflow_run_impl(uuid,text) to authenticated;
+grant execute on function private.dispatch_workspace_event_impl(uuid,text,text,jsonb) to authenticated;
+grant execute on function private.enqueue_workflow_run_impl(uuid,jsonb,text) to authenticated;
+grant execute on function private.list_workflow_runs_impl(uuid,uuid,text,integer,timestamptz) to authenticated;
+grant execute on function private.publish_workflow_impl(uuid,text) to authenticated;
+grant execute on function private.retry_workflow_run_impl(uuid) to authenticated;
+grant execute on function private.run_workflow_impl(uuid,jsonb,integer,text,text) to authenticated;
+grant execute on function private.store_integration_secret(uuid,text,text,text[]) to authenticated;
+grant execute on function private.store_model_provider_secret(uuid,text) to authenticated;
+grant execute on function private.validate_workflow_definition_impl(jsonb) to authenticated;
