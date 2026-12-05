@@ -12,7 +12,7 @@ function isPublicIPv4(value: string): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && (b === 0 || b === 168)) ||
+    (a === 192 && b === 168) || (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 192 && b === 0 && c === 2) ||
     (a === 192 && b === 88 && c === 99) ||
     (a === 198 && (b === 18 || b === 19)) ||
@@ -54,7 +54,7 @@ async function assertPublicHostname(hostname: string): Promise<void> {
 const browserCode = `export default async ({page,context}) => {
  const started=Date.now(), errors=[], failedRequests=[]; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const publicHostCache=new Map();
- const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&(b===0||b===168))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
+ const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===192&&b===0&&(c===0||c===2))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
  const isPublicIP=ip=>{ip=String(ip).toLowerCase();if(ip.includes(":")){const first=parseInt(ip.split(":")[0]||"0",16);return first>=0x2000&&first<=0x3fff&&!ip.startsWith("2001:db8:")&&!ip.startsWith("2001:10:")&&!ip.startsWith("2001:20:")&&!ip.startsWith("2002:");}return isPublicIPv4(ip);};
  const isPublicHost=async hostname=>{
   const host=String(hostname||"").toLowerCase().replace(/\\.$/,"");
