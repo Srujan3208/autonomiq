@@ -99,7 +99,7 @@ const browserCode = `export default async ({page,context}) => {
  const visiblePasswordField=async()=>{const fields=await page.$$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
- await page.setViewport({width:390,height:844,deviceScaleFactor:1});
+ await page.setViewport({width:390,height:844,deviceScaleFactor:2});
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
  let authAttempted=false,authSucceeded=false,challenge=false;
@@ -107,7 +107,7 @@ const browserCode = `export default async ({page,context}) => {
  if(password){
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
-   const screenshotBase64=await page.screenshot({type:"jpeg",quality:78,encoding:"base64"});
+   const screenshotBase64=await page.screenshot({type:"jpeg",quality:90,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
@@ -147,7 +147,7 @@ const browserCode = `export default async ({page,context}) => {
     password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
    }));
    if(!valuesReady.username||!valuesReady.password){
-    const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+    const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
@@ -178,13 +178,13 @@ const browserCode = `export default async ({page,context}) => {
    if(!authSucceeded){
     const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
     await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
-    const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+    const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
    }
    await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
    await sleep(900);
   }else{
-   const screenshotBase64=await page.screenshot({type:"jpeg",quality:55,encoding:"base64"});
+   const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"The login form was detected, but no visible username/email field was found. Use a standard email/username field or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
   }
  }
