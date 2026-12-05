@@ -2,7 +2,9 @@ import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 
 export const dynamic = "force-dynamic";
 
-async function hasUsableBrowserlessConnection(supabase: any, workspaceId: string, userId: string): Promise<boolean> {
+type RequestSupabase = Awaited<ReturnType<typeof getRequestContext>>["supabase"];
+
+async function hasUsableBrowserlessConnection(supabase: RequestSupabase, workspaceId: string, userId: string): Promise<boolean> {
   const { data: integrations, error: integrationError } = await supabase
     .from("integrations").select("id")
     .eq("workspace_id", workspaceId).eq("provider", "browserless").eq("status", "connected");
