@@ -233,6 +233,16 @@ export default function WebsiteAuditsPage() {
         // Keep previous sign-in handoffs in history. Opening Website Lab must not
         // hijack the current session with credential prompts from older audits.
         // Users can explicitly resume a pending audit by selecting it in history.
+        // If the current URL contains an explicit audit id, restore only that run.
+        const selectedAuditId = new URLSearchParams(window.location.search).get("audit");
+        if (selectedAuditId) {
+          const selectedAudit = items.find((job: AuditJob) => job.id === selectedAuditId);
+          if (selectedAudit) {
+            setActiveId(selectedAudit.id);
+            setPreviewUrl(selectedAudit.target_url);
+            setPreviewInput(selectedAudit.target_url);
+          }
+        }
       }
     }).catch(err => { if (alive) setError(err instanceof Error ? err.message : "Could not load audit history."); })
       .finally(() => { if (alive) setLoading(false); });
