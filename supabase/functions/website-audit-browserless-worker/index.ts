@@ -35,12 +35,24 @@ const browserCode = `export default async ({page,context}) => {
    // Clear and refill through real keyboard events so React-controlled inputs receive input/change events.
    // Puppeteer's ElementHandle supports click/press/type (not Playwright's fill()).
    // Keyboard input emits the real DOM events React-controlled forms expect.
-   await user.click({clickCount:3});
-   await user.press("Backspace");
-   await user.type(String(context.auth.username),{delay:25});
-   await password.click({clickCount:3});
-   await password.press("Backspace");
-   await password.type(String(context.auth.password),{delay:25});
+   // Set values through the native input setter and dispatch real events. This works
+   // with Puppeteer and React-controlled fields without unsupported keyboard shortcuts.
+   await user.click();
+   await user.evaluate((el,value)=>{
+    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
+    if(!setter)throw new Error("Could not access the username input setter");
+    setter.call(el,value);
+    el.dispatchEvent(new Event("input",{bubbles:true}));
+    el.dispatchEvent(new Event("change",{bubbles:true}));
+   },String(context.auth.username));
+   await password.click();
+   await password.evaluate((el,value)=>{
+    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
+    if(!setter)throw new Error("Could not access the password input setter");
+    setter.call(el,value);
+    el.dispatchEvent(new Event("input",{bubbles:true}));
+    el.dispatchEvent(new Event("change",{bubbles:true}));
+   },String(context.auth.password));
    const valuesReady=await page.evaluate(()=>({
     username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
     password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
