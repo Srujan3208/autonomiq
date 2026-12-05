@@ -33,9 +33,14 @@ const browserCode = `export default async ({page,context}) => {
   }
   if(user){
    // Clear and refill through real keyboard events so React-controlled inputs receive input/change events.
-   // Playwright fill() triggers the input/change events expected by React-controlled forms.
-   await user.fill(String(context.auth.username));
-   await password.fill(String(context.auth.password));
+   // Puppeteer's ElementHandle supports click/press/type (not Playwright's fill()).
+   // Keyboard input emits the real DOM events React-controlled forms expect.
+   await user.click({clickCount:3});
+   await user.press("Control+A");
+   await user.type(String(context.auth.username),{delay:25});
+   await password.click({clickCount:3});
+   await password.press("Control+A");
+   await password.type(String(context.auth.password),{delay:25});
    const valuesReady=await page.evaluate(()=>({
     username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
     password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
