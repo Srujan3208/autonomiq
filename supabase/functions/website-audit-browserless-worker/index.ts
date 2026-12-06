@@ -116,7 +116,18 @@ const browserCode = `export default async ({page,context}) => {
   if(failedRequests.length<30)failedRequests.push(entry);
  });
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
- const visiblePasswordField=async()=>{const fields=await page.$$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
+ const waitForAppReady=async(label=null)=>{
+  await page.waitForFunction(()=>document.readyState!=="loading"&&!!document.body&&(document.body.innerText||"").trim().length>20,{timeout:15000}).catch(()=>null);
+  await sleep(900);
+  if(label){
+   await page.waitForFunction(wanted=>{
+    const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+    const selectors='nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button';
+    return Array.from(document.querySelectorAll(selectors)).some(item=>norm(item.innerText||item.getAttribute("aria-label")||item.getAttribute("title"))===norm(wanted)&&!!(item.offsetWidth||item.offsetHeight||item.getClientRects().length)&&!item.disabled);
+   },{timeout:10000},label).catch(()=>null);
+  }
+ };
+ const visiblePasswordField=async()=>{const fields=await page.$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
@@ -231,7 +242,7 @@ const browserCode = `export default async ({page,context}) => {
    links:Array.from(document.querySelectorAll("a[href]")).slice(0,200).map(a=>({label:(a.innerText||a.getAttribute("aria-label")||"").trim().slice(0,120),href:a.href})),
    controls:Array.from(document.querySelectorAll("button:not(.side-nav button),[role=button]:not(.side-nav [role=button]),input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
-   navItems:Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button")).slice(0,80).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account/i.test(item.label)),
+   navItems:Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button")).slice(0,100).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account|expand sidebar|collapse sidebar|toggle sidebar|close navigation|open navigation|new workflow/i.test(item.label)),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
    metrics:(()=>{const n=performance.getEntriesByType("navigation")[0];return {loadMs:n?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n?Math.round(n.domContentLoadedEventEnd-n.startTime):null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
@@ -327,17 +338,41 @@ const browserCode = `export default async ({page,context}) => {
  const first=await inspect();visited.add(page.url());
  const queuedLinks=new Set();
  const enqueueLinks=data=>{for(const a of (Array.isArray(data?.links)?data.links:[])){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(String(a.label||"")+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}};
- const maxPages=Math.max(1,Math.min(20,Number(context.maxPages||20)));
+ const maxPages=Math.max(1,Math.min(100,Number(context.maxPages||100)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
   const viewportChecks=[];
-  const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:4,Math.max(2,Number(context.maxProfiles||56))));
-  const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
-  for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(80);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
   const evidenceIndex=pages.length+1;
-  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});await sleep(100);
-  screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:84,encoding:"base64",fullPage:false});
-  await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(120);
-  screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false});
+  const fixedProfiles=[
+   {device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},
+   {device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},
+   {device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}
+  ];
+  // Capture every discovered section in desktop → tablet → mobile order.
+  for(const profile of fixedProfiles){
+   await page.setViewport({width:profile.width,height:profile.height,deviceScaleFactor:1});
+   await sleep(220);
+   const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only viewport check; navigation timing is reported separately."}));
+   viewportChecks.push({...profile,metrics});
+   const key="section-"+String(evidenceIndex).padStart(2,"0")+"-"+profile.device.toLowerCase();
+   screenshots[key]=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
+   if(context.progressUrl&&context.progressToken){
+    const progress=profile.device==="Desktop"?42:profile.device==="Tablet"?68:72;
+    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress,label:profile.device+" screenshot captured",detail:"Captured "+profile.device.toLowerCase()+" evidence for "+(data.section||data.title||"the current page")+".",pageUrl:data.url,screenshotBase64:screenshots[key]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+   }
+  }
+  // The 56-device matrix is a layout compatibility sweep, not 56 repeated load-time measurements.
+  if(fullMatrix){
+   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,56);
+   const groupOrder={"laptops & desktops":0,"tablets":1,"phones":2};
+   profiles.sort((a,b)=>(groupOrder[String(a.group||"").toLowerCase()]??3)-(groupOrder[String(b.group||"").toLowerCase()]??3));
+   for(const profile of profiles){
+    const width=Math.min(2560,Math.max(320,Number(profile.width)||390));
+    const height=Math.min(3000,Math.max(568,Number(profile.height)||844));
+    await page.setViewport({width,height,deviceScaleFactor:1});await sleep(90);
+    const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only compatibility check; no separate navigation was performed."}));
+    viewportChecks.push({device:String(profile.device||"Device"),maker:String(profile.maker||"Generic"),group:String(profile.group||"Other"),width,height,metrics});
+   }
+  }
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
@@ -349,27 +384,65 @@ const browserCode = `export default async ({page,context}) => {
   const section=appSections[sectionIndex];
   try{
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
-   const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:20000});
-   await sleep(350);
-   const navigationWait=page.waitForNavigation({waitUntil:"domcontentloaded",timeout:3500}).catch(()=>null);
+   const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000});
+   await waitForAppReady(section.label);
+   // Some applications restore a collapsed sidebar after a full navigation.
+   const expand=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
+   if(expand&&await expand.isVisible().catch(()=>false)){await expand.click().catch(()=>null);await sleep(450);}
+   const beforeText=await safeText();
+   const beforeUrl=page.url();
    const clicked=await page.evaluate(label=>{
     const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
-    const candidates=Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button"));
+    const selectors="nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button";
+    const candidates=Array.from(document.querySelectorAll(selectors));
     const element=candidates.find(item=>norm(item.innerText||item.getAttribute("aria-label")||item.getAttribute("title"))===norm(label)&&!!(item.offsetWidth||item.offsetHeight||item.getClientRects().length)&&!item.disabled);
     if(!element)return false;element.scrollIntoView({block:"nearest"});element.click();return true;
    },section.label).catch(()=>false);
-   const didNavigate=await Promise.race([navigationWait.then(()=>true),sleep(clicked?1200:300).then(()=>false)]);await sleep(500);
-   if(!clicked&&!didNavigate){pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:"The navigation item could not be activated in the isolated browser."}]}});continue;}
+   if(!clicked){
+    // Retry once after waiting for React hydration and opening the sidebar.
+    await sleep(1200);
+    const expandAgain=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
+    if(expandAgain&&await expandAgain.isVisible().catch(()=>false)){await expandAgain.click().catch(()=>null);await sleep(350);}
+   }
+   const clickedAgain=clicked||await page.evaluate(label=>{
+    const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+    const selectors="nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button";
+    const element=Array.from(document.querySelectorAll(selectors)).find(item=>norm(item.innerText||item.getAttribute("aria-label")||item.getAttribute("title"))===norm(label)&&!!(item.offsetWidth||item.offsetHeight||item.getClientRects().length)&&!item.disabled);
+    if(!element)return false;element.scrollIntoView({block:"nearest"});element.click();return true;
+   },section.label).catch(()=>false);
+   if(!clickedAgain){
+    pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The navigation control was not visible after the application finished loading.",reason:"The sidebar item could not be found in the hydrated browser DOM."}]}});
+    continue;
+   }
+   const transitionStart=Date.now();
+   await page.waitForFunction((oldText,label,oldUrl)=>{
+    const text=document.body?.innerText||"";
+    const hashChanged=location.href!==oldUrl;
+    const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+    const active=Array.from(document.querySelectorAll('[aria-current="page"],[aria-selected="true"],.active,[data-state="active"]')).some(el=>norm(el.innerText||el.getAttribute("aria-label")||"").includes(norm(label)));
+    return hashChanged||active||text!==oldText;
+   },{timeout:12000},beforeText,section.label,beforeUrl).catch(()=>null);
+   await sleep(500);
    const data=await inspect();
+   const afterText=await safeText();
+   if(afterText.trim().length<20||afterText===beforeText){
+    pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section content did not change",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null,routeTransitionMs:Date.now()-transitionStart},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The click did not reveal new section content.",reason:"The browser URL or visible page content did not change after clicking the navigation item."}]}});
+    continue;
+   }
    enqueueLinks(data);
    const currentUrl=page.url();
    const normalizedTarget=context.targetUrl.endsWith("/")?context.targetUrl.slice(0,-1):context.targetUrl;
    data.section=section.label;
    data.url=(currentUrl===context.targetUrl||currentUrl===normalizedTarget)?context.targetUrl+"#view="+encodeURIComponent(section.label):currentUrl;
-   const interactions=await safeInteract(data);
-   pages.push(await collect(data,resp,interactions,false));
+   data.metrics={...(data.metrics||{}),loadMs:null,domContentLoadedMs:null,routeTransitionMs:Date.now()-transitionStart,navigationType:"SPA transition"};
+   const interactions=await safeInteract(data,pages.length+1);
+   const pageResult=await collect(data,resp,interactions,false);
+   pages.push(pageResult);
+   if(context.progressUrl&&context.progressToken){
+    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(78,20+Math.round(55*pages.length/maxPages)),label:"Inspected "+(section.label||"website section"),detail:"Chromium opened "+(section.label||data.title)+" and captured desktop, tablet and mobile evidence.",pageUrl:data.url,screenshotBase64:screenshots["section-"+String(pages.length).padStart(2,"0")+"-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+   }
   }catch(e){
-   pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:String(e.message||e).slice(0,300)}]}});
+   pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The section could not be opened.",reason:String(e.message||e).slice(0,300)}]}});
   }
  }
  while(linksToVisit.length&&pages.length<maxPages){
@@ -378,12 +451,10 @@ const browserCode = `export default async ({page,context}) => {
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
  const home=pages[0];
- await page.setViewport({width:1440,height:900,deviceScaleFactor:2});
- await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
- const desktop=await page.screenshot({type:"jpeg",quality:86,encoding:"base64",fullPage:false});
- await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(180);
- const mobile=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false});
- screenshots.desktop=desktop;screenshots.mobile=mobile;
+ await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
+ if(context.progressUrl&&context.progressToken){
+  await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"analyzing_results",progress:82,label:"Browser evidence collection completed",detail:"Collected "+pages.length+" page/section records and "+Object.keys(screenshots).length+" screenshots. Preparing findings and the three reports.",pageUrl:page.url(),screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+ }
  const findings=[];
  for(const p of pages){
   if(!p.title)findings.push({severity:"medium",category:"SEO",title:"Missing page title",description:"This page does not expose a document title.",evidence:p.url,recommendation:"Add a concise, unique title element."});
@@ -488,7 +559,7 @@ Deno.serve(async(req)=>{
    // Explicitly request a bounded 120s Browserless execution window. The previous
    // 110s AbortSignal could kill a valid authenticated run before evidence returned.
    browserlessEndpoint.searchParams.set("timeout","120000");
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(20,Number(options.maxPages)||20),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
