@@ -88,10 +88,13 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         base = f"{workspace_id}/audits/{user_id}/{job_id}"
         storage = client.storage.from_("autonomiq-artifacts")
         live_screenshot_path = row.get("live_screenshot_path")
+        last_progress = max(0, min(99, int(row.get("progress") or 0)))
 
         def progress(value: int, stage: str, detail: str | None = None,
                      screenshot: bytes | None = None, page_url: str | None = None) -> None:
-            nonlocal live_screenshot_path
+            nonlocal live_screenshot_path, last_progress
+            value = max(last_progress, max(0, min(99, int(value))))
+            last_progress = value
             stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             event_detail = (detail or f'Browser test progress: {value}%')[:500]
             safe_page_url = None
@@ -114,7 +117,7 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             previous_screenshot_to_remove = None
             update_data = {
                 'progress': value, 'stage': stage, 'events': events,
-                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 900)),
+                'lease_expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 1500)),
                 'updated_at': stamp
             }
             if screenshot:
