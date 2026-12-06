@@ -25,15 +25,16 @@ from reportlab.platypus import (
 
 NAV_TIMEOUT_MS = 22000
 MAX_RUNTIME_SECONDS = max(60, min(900, int(os.getenv('AUTONOMIQ_AUDIT_MAX_RUNTIME_SECONDS', '600'))))
+# Desktop first, then tablet, then mobile for a consistent audit sequence.
 RESPONSIVE_BREAKPOINTS = [
-    {"device": "Mobile", "width": 390, "height": 844},
-    {"device": "Tablet", "width": 820, "height": 1180},
     {"device": "Desktop", "width": 1440, "height": 900},
+    {"device": "Tablet", "width": 820, "height": 1180},
+    {"device": "Mobile", "width": 390, "height": 844},
 ]
 INTERACTION_BREAKPOINTS = [
-    {"device": "Mobile", "width": 390, "height": 844},
-    {"device": "Tablet", "width": 820, "height": 1180},
     {"device": "Desktop", "width": 1440, "height": 900},
+    {"device": "Tablet", "width": 820, "height": 1180},
+    {"device": "Mobile", "width": 390, "height": 844},
 ]
 SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view", "view all", "see all", "read more", "learn more", "browse", "explore", "overview", "dashboard", "home", "back", "help", "faq", "settings", "search", "select", "profile", "preview")
 BLOCKED_CONTROL_WORDS = ("delete", "delete history", "clear history", "clear all", "erase", "remove", "disconnect", "deactivate", "revoke", "unsubscribe", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
@@ -542,6 +543,15 @@ def _exercise_controls(
             continue
 
         before_url = page.url
+        try:
+            before_observation = page.evaluate("""() => ({
+              url: location.href,
+              title: document.title || "",
+              expanded: document.activeElement?.getAttribute("aria-expanded") || null,
+              bodyText: (document.body?.innerText || "").slice(0, 5000)
+            })""")
+        except Exception:
+            before_observation = {"url": before_url, "title": "", "expanded": None, "bodyText": ""}
         original_checked = None
         if meta.get("tag") == "input" and meta.get("type") in {"checkbox", "radio"}:
             try:
@@ -585,7 +595,7 @@ def _exercise_controls(
                                     "settleMs": round((settled_at - clicked_at) * 1000),
                                     "durationMs": round((settled_at - started_option) * 1000),
                                     "reason": "Read-only filter/sort option selected"})
-                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
+                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 240:
                         try:
                             screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
                             screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = _safe_screenshot(page, type="png", timeout=6000)
@@ -640,17 +650,28 @@ def _exercise_controls(
                     if on_progress:
                         on_progress(74, "testing_functionality",
                                     f"Could not restore the original state of '{label}' after the isolated toggle check.")
-            action_status = "failed" if toggle_restored is False else "passed"
+            before_text = str(before_observation.get("bodyText") or "")
+            after_text = str(after.get("bodyText") or "")
+            observable_change = (
+                after_url != before_url
+                or str(after.get("title") or "") != str(before_observation.get("title") or "")
+                or str(after.get("expanded") or "") != str(before_observation.get("expanded") or "")
+                or after_text != before_text
+            )
+            if toggle_restored is False:
+                action_status = "failed"
+                action_reason = "Toggle state could not be restored after the interaction"
+            elif toggle_restored is True:
+                action_status = "passed"
+                action_reason = "Toggle changed state and the original state was restored"
+            elif observable_change:
+                action_status = "passed"
+                action_reason = "Visible page state changed after the click"
+            else:
+                action_status = "no_change"
+                action_reason = "Click completed, but no observable page state change was detected"
             if action_status == "passed":
                 tested_control_count += 1
-            if toggle_restored is True:
-                action_reason = "Clicked and restored the original toggle state"
-            elif toggle_restored is False:
-                action_reason = "Toggle state could not be restored"
-            elif after_url != before_url:
-                action_reason = "Clicked; URL changed"
-            else:
-                action_reason = "Click completed and settled"
             details.append({"label": label, "status": action_status, "clickMs": click_ms,
                             "settleMs": settle_ms, "durationMs": duration, "reason": action_reason})
             if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
@@ -716,7 +737,7 @@ def _exercise_controls(
     return {
         "tested": tested_control_count,
         "optionActionsTested": option_actions_tested,
-        "skipped": sum(1 for x in details if x["status"] == "skipped"),
+        "skipped": sum(1 for x in details if x["status"] in {"skipped", "no_change"}),
         "needsConfirmation": sum(1 for x in details if x["status"] == "needs_confirmation"),
         "failures": sum(1 for x in details if x["status"] == "failed"),
         "found": count,
@@ -1150,17 +1171,17 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     on_progress(18 if page_number == 1 else 70, "discovering_pages",
                                 f"Browser navigation failed on {current}; interaction tests are paused until the page can render.")
             # Never save a blank Chromium canvas as screenshot evidence.
-            if result.get("rendered") and len(screenshots) < 60:
+            if result.get("rendered") and len(screenshots) < 180:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{page_number}").lower()).strip("-")[:42] or f"page-{page_number}"
-                    screenshots[f"page-{page_number:02d}-{screenshot_slug}.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
+                    screenshots[f"page-{page_number:02d}-desktop-{screenshot_slug}.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
             if result.get("rendered"):
                 try:
                     section_headings = page.locator("h1,h2,h3")
                     for section_index in range(section_headings.count()):
-                        if len(screenshots) >= 40:
+                        if len(screenshots) >= 120:
                             break
                         heading = section_headings.nth(section_index)
                         heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
@@ -1243,6 +1264,12 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                         page.wait_for_timeout(300)
                     breakpoint_metrics = _page_metrics(page)
                     responsive_checks.append({**breakpoint, "metrics": breakpoint_metrics})
+                    if len(screenshots) < 300:
+                        try:
+                            shot_name = f"page-{page_number:02d}-{breakpoint['device'].lower()}.png"
+                            screenshots[shot_name] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
+                        except Exception:
+                            pass
                     if breakpoint_metrics.get("horizontalOverflow"):
                         _finding(findings, "Responsive layout overflows on a discovered page", "high" if breakpoint["device"] == "Mobile" else "medium", "Responsive",
                                  f"{current} overflows at {breakpoint['device']} ({breakpoint['width']}px).",
@@ -1367,7 +1394,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     controls_need_confirmation = sum(int((p.get("interactions") or {}).get("needsConfirmation") or 0) for p in pages)
     interaction_failures = sum(int((p.get("interactions") or {}).get("failures") or 0) for p in pages)
     forms_checked = sum(int((p.get("interactions") or {}).get("formsChecked") or 0) for p in pages)
-    crawl_complete = not queue and (max_pages == 0 or len(pages) < max_pages)
+    crawl_complete = not queue
     test_complete = crawl_complete and pages_tested == len(pages) and pages_tested > 0
     testability = "not_testable" if pages_tested == 0 else ("testable" if test_complete else "partial")
     if queue:
