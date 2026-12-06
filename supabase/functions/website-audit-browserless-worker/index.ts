@@ -214,7 +214,7 @@ const browserCode = `export default async ({page,context}) => {
   for(const el of handles.slice(0,24)){
    const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
    if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
-   const inPrimaryNav=await el.evaluate(e=>!!e.closest(".side-nav")).catch(()=>false);
+   const inPrimaryNav=await el.evaluate(e=>!!e.closest("nav,aside,[role=navigation],.side-nav,.sidebar")).catch(()=>false);
    if(inPrimaryNav)continue;
    const safe=/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
@@ -346,7 +346,7 @@ Deno.serve(async(req)=>{
  const {count:connectedCount}=await admin.from("integrations").select("id",{count:"exact",head:true}).eq("provider","browserless").eq("status","connected");
  if(!connectedCount)return json({ok:true,runner:"browserless",configured:false,processed:[]});
  const body=await req.json().catch(()=>({}));const limit=Math.max(1,Math.min(1,Number(body.limit)||1));
- await admin.from("website_audit_runner_status").upsert({id:"browserless",last_seen_at:new Date().toISOString(),runner_version:"browserless-puppeteer-v1"},{onConflict:"id"});
+ await admin.from("website_audit_runner_status").upsert({id:"browserless",last_seen_at:new Date().toISOString(),runner_version:"browserless-puppeteer-v2"},{onConflict:"id"});
  const processed=[];
  for(let i=0;i<limit;i++){
   const {data:job,error:claimError}=await admin.rpc("claim_website_audit_job",{p_runner_id:"browserless"});
