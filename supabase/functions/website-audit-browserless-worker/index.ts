@@ -527,7 +527,14 @@ Deno.serve(async(req)=>{
     updated_at:stamp()
    }).eq("id",row.id);
    const options=row.options&&typeof row.options==="object"?row.options:{};
-   const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
+   const progressToken=crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
+   const progressDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(progressToken)));
+   const progressTokenHash=Array.from(progressDigest).map(value=>value.toString(16).padStart(2,"0")).join("");
+   await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+   const profiles=(Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},{device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},{device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}]).sort((a:any,b:any)=>{
+    const order:any={"Laptops & desktops":0,"Tablets":1,"Phones":2};
+    return (order[a.group]??3)-(order[b.group]??3);
+   });
    const target = new URL(row.target_url);
    if (!["http:","https:"].includes(target.protocol) || (target.port && !["80","443"].includes(target.port))) throw new Error("Website Lab only permits public HTTP/HTTPS targets on standard ports.");
    await assertPublicHostname(target.hostname);
@@ -548,7 +555,7 @@ Deno.serve(async(req)=>{
    // Explicitly request a bounded 120s Browserless execution window. The previous
    // 110s AbortSignal could kill a valid authenticated run before evidence returned.
    browserlessEndpoint.searchParams.set("timeout","120000");
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56,jobId:row.id,progressToken,progressUrl:url+"/functions/v1/website-audit-browserless-progress"}}),signal:AbortSignal.timeout(125000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
@@ -570,7 +577,7 @@ Deno.serve(async(req)=>{
      const {error:imageError}=await admin.storage.from("autonomiq-artifacts").upload(imagePath,imageBytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
      if(!imageError)liveScreenshotPath=imagePath;
     }
-    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:result.authAttempted?"Credentials were entered, but the website did not confirm sign-in. They were erased; check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
+    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,options:{...options,_progressTokenHash:null},error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:result.authAttempted?"Credentials were entered, but the website did not confirm sign-in. They were erased; check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
     processed.push({id:row.id,status:"awaiting_credentials"});continue;
    }
    const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
@@ -607,10 +614,11 @@ Deno.serve(async(req)=>{
      if(parsed&&typeof parsed.executiveSummary==="string"){aiAnalysis={status:"passed",...parsed,provider:modelResult.provider,model:modelResult.model};aiProvider=modelResult.provider;aiModel=modelResult.model;}
     }
    }catch{}
-   const report={engine:"browserless-chromium-v1",score:result.score??null,pagesTested:pages.length,pagesAttempted:pages.length,testability:result.coverage?.crawlComplete?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Inspected "+pages.length+" of "+(result.coverage?.pagesDiscovered||pages.length)+" discovered same-origin pages with managed Chromium. "+findings.length+" findings were recorded. "+(result.coverage?.crawlComplete?"The configured crawl completed.":"The crawl is partial; undiscovered or unvisited sections remain unverified.")+" Safe controls and reversible filters were checked. Forms are inspected but not submitted; purchases, messages, account changes and destructive actions require explicit authorization.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:result.coverage||{},viewportResults:pages.flatMap((p:any)=>p.responsiveChecks||[]),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:pages.length,fallbackPages:aiAnalysis?0:pages.length,provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
+   const verifiedPages=Number(result.coverage?.pagesTested)||pages.filter((p:any)=>!["Navigation failed","Section navigation failed","Section content did not change"].includes(String(p.title||""))).length;
+   const report={engine:"browserless-chromium-v2",score:result.score??null,pagesTested:verifiedPages,pagesAttempted:pages.length,testability:verifiedPages===0?"not_testable":result.coverage?.crawlComplete&&verifiedPages===pages.length?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Successfully inspected "+verifiedPages+" of "+pages.length+" attempted pages/sections; "+(result.coverage?.pagesDiscovered||pages.length)+" destinations were discovered. "+findings.length+" evidence-backed findings were recorded. "+(result.coverage?.crawlComplete?"All discovered destinations within the configured scope were inspected.":"Coverage is incomplete; unvisited destinations remain unverified.")+" Forms were inspected but not submitted. Consequential actions were held for explicit approval.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:{...(result.coverage||{}),pagesAttempted:pages.length,pagesTested:verifiedPages},viewportResults:(pages[0]?.responsiveChecks||[]).filter((item:any)=>item.group),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:verifiedPages,fallbackPages:aiAnalysis?0:Math.max(0,pages.length-verifiedPages),provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
    addEvent("Generating report","Saved screenshots and PDF evidence to private Supabase Storage.","done");
    const completed=stamp();
-   await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,error:null,updated_at:completed}).eq("id",row.id);
+   await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["section-01-desktop.jpg"]||screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,options:{...options,_progressTokenHash:null},error:null,updated_at:completed}).eq("id",row.id);
    if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
    processed.push({id:row.id,status:"completed",pages:pages.length,findings:findings.length});
   }catch(error){
@@ -643,6 +651,7 @@ Deno.serve(async(req)=>{
     auth_session_id:failed?null:row.auth_session_id,
     auth_session_expires_at:failed?null:row.auth_session_expires_at,
     finished_at:failed?stamp():null,
+    options:{...options,_progressTokenHash:null},
     updated_at:stamp()
    };
    await admin.from("website_audit_jobs").update(update).eq("id",row.id);
