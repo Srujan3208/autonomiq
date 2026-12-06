@@ -706,6 +706,8 @@ const browserCode = `export default async ({page,context}) => {
  const describeScreenshot=name=>{
   const sectionMatch=name.match(/section-(\\d+)-(desktop|tablet|mobile)/i);
   if(sectionMatch)return "Page "+Number(sectionMatch[1])+" · "+sectionMatch[2].toUpperCase()+" viewport capture";
+  const pointerMatch=name.match(/pointer-(\\d+)-(\\d+)-(.+)/i);
+  if(pointerMatch)return "Page "+Number(pointerMatch[1])+" · QA pointer before click "+pointerMatch[2]+" · "+pointerMatch[3].replace(/-/g," ");
   const interactionMatch=name.match(/interaction-(\\d+)-(\\d+)-(.+)/i);
   if(interactionMatch)return "Page "+Number(interactionMatch[1])+" · Control action "+interactionMatch[2]+" · "+interactionMatch[3].replace(/-/g," ");
   if(name==="login-page")return "Website sign-in page before credentials were entered";
