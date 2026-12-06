@@ -43,9 +43,9 @@ def _styles():
         "h1": ParagraphStyle("H1X", parent=base["Heading1"], fontName="Helvetica-Bold", fontSize=17, leading=21, textColor=NAVY, spaceBefore=6*mm, spaceAfter=3*mm, keepWithNext=True),
         "h2": ParagraphStyle("H2X", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=12, leading=15, textColor=BLUE, spaceBefore=4*mm, spaceAfter=2*mm, keepWithNext=True),
         "h3": ParagraphStyle("H3X", parent=base["Heading3"], fontName="Helvetica-Bold", fontSize=10, leading=13, textColor=INK, spaceBefore=3*mm, spaceAfter=1.5*mm, keepWithNext=True),
-        "body": ParagraphStyle("BodyX", parent=base["BodyText"], fontName="Helvetica", fontSize=9, leading=13, textColor=INK, spaceAfter=2.2*mm, splitLongWords=1),
-        "small": ParagraphStyle("SmallX", parent=base["BodyText"], fontName="Helvetica", fontSize=7.5, leading=10.5, textColor=MUTED, spaceAfter=1.3*mm, splitLongWords=1),
-        "caption": ParagraphStyle("CaptionX", parent=base["BodyText"], fontName="Helvetica-Bold", fontSize=8.5, leading=11, textColor=INK, spaceAfter=1.5*mm),
+        "body": ParagraphStyle("BodyX", parent=base["BodyText"], fontName="Helvetica", fontSize=9.5, leading=14, textColor=INK, spaceAfter=2.4*mm, splitLongWords=1),
+        "small": ParagraphStyle("SmallX", parent=base["BodyText"], fontName="Helvetica", fontSize=8.3, leading=11.5, textColor=MUTED, spaceAfter=1.5*mm, splitLongWords=1),
+        "caption": ParagraphStyle("CaptionX", parent=base["BodyText"], fontName="Helvetica-Bold", fontSize=9.2, leading=12, textColor=INK, spaceAfter=1.7*mm),
         "callout": ParagraphStyle("CalloutX", parent=base["BodyText"], fontName="Helvetica", fontSize=9, leading=13, textColor=INK, backColor=PALE, borderColor=BORDER, borderWidth=.6, borderPadding=8, spaceBefore=2*mm, spaceAfter=3*mm),
         "bullet": ParagraphStyle("BulletX", parent=base["BodyText"], fontSize=8.5, leading=12, leftIndent=10, firstLineIndent=-7, textColor=INK, spaceAfter=1.5*mm),
     }
@@ -88,7 +88,7 @@ def _table(rows, widths, header=True):
         ("RIGHTPADDING", (0,0), (-1,-1), 6),
         ("TOPPADDING", (0,0), (-1,-1), 6),
         ("BOTTOMPADDING", (0,0), (-1,-1), 6),
-        ("FONTSIZE", (0,0), (-1,-1), 7.5),
+        ("FONTSIZE", (0,0), (-1,-1), 8),
     ]
     if header:
         commands += [("BACKGROUND", (0,0), (-1,0), NAVY), ("TEXTCOLOR", (0,0), (-1,0), colors.white)]
