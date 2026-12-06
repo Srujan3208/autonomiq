@@ -126,8 +126,9 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert report["coverage"]["controlsNeedConfirmation"] >= 1
     assert report["coverage"]["controlsFound"] >= report["coverage"]["controlsTested"]
     home_actions = report["pages"][0]["interactions"]["details"]
-    assert any(item["label"] == "Explore features" and item["status"] == "passed" for item in home_actions)
-    assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
+    assert any(item["label"] == "Explore features" and item["status"] == "no_change" for item in home_actions), "An inert button must not be falsely reported as working."
+    assert any(item["label"] == "Read more" and item["status"] == "no_change" for item in home_actions), "A click without a visible result must remain unverified."
+    assert any(item["label"] == "Open menu" and item["status"] == "passed" for item in home_actions), "A menu toggle must be verified from its expanded state."
     details_action = next(item for item in home_actions if item["label"] == "Show details panel")
     assert details_action["status"] == "passed"
     assert "New visible content" in details_action["observedResult"]
