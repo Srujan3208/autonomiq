@@ -629,7 +629,7 @@ const browserCode = `export default async ({page,context}) => {
   return '<tr><td><b>'+htmlEscape(item.device)+'</b><small>'+htmlEscape(item.maker||"")+'</small></td><td>'+htmlEscape(item.group)+'</td><td>'+item.width+' × '+item.height+'</td><td>'+htmlEscape(m.viewportWidth??"N/A")+'</td><td>'+htmlEscape(m.scrollWidth??"N/A")+'</td><td><span class="pill '+(m.horizontalOverflow?"high":"passed")+'">'+(m.horizontalOverflow?"Overflow":"No overflow")+'</span></td><td>Layout only</td></tr>';
  }).join("");
  const perPageResponsive=pages.map(p=>{
-  const checks=(p.responsiveChecks||[]).filter(item=>["Desktop","Tablet","Mobile"].includes(item.device));
+  const checks=(p.responsiveChecks||[]).filter(item=>item.group==="Per-page responsive sweep");
   if(!checks.length)return "";
   return '<h3>'+htmlEscape(p.section||p.title)+'</h3><div class="table-wrap"><table><thead><tr><th>Viewport</th><th>Size</th><th>Scroll width</th><th>Overflow</th></tr></thead><tbody>'+checks.map(item=>'<tr><td>'+htmlEscape(item.device)+'</td><td>'+item.width+' × '+item.height+'</td><td>'+htmlEscape(item.metrics?.scrollWidth??"N/A")+'</td><td>'+htmlEscape(item.metrics?.horizontalOverflow===true?"Yes":item.metrics?.horizontalOverflow===false?"No":"Not measured")+'</td></tr>').join("")+'</tbody></table></div>';
  }).join("");
