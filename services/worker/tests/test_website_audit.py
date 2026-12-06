@@ -92,3 +92,24 @@ def test_credentials_in_urls_are_rejected():
         pass
     else:
         raise AssertionError("URLs containing credentials must be rejected")
+
+
+def test_navigation_buttons_are_safe_to_exercise():
+    safe, reason = _control_safety({
+        "tag": "button", "role": "", "label": "AI Builder",
+        "type": "button", "visible": True, "disabled": False,
+        "inNavigation": True,
+    })
+    assert safe
+    assert reason == "In-app navigation control"
+
+
+def test_workflow_creation_navigation_is_not_executed():
+    for label in ("New workflow", "Create workflow"):
+        safe, reason = _control_safety({
+            "tag": "button", "role": "", "label": label,
+            "type": "button", "visible": True, "disabled": False,
+            "inNavigation": True,
+        })
+        assert not safe
+        assert "destructive" in reason.lower()
