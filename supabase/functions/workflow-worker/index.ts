@@ -33,13 +33,33 @@ function markdownToEmailHtml(markdown:string):string {
   value=value.replace(/(?<!["'=])\b(https?:\/\/[^\s<]+)/g,(url)=>'<a href="'+url.replace(/[.,;!?]+$/,"")+'" style="color:#2457c5;text-decoration:underline;">'+url.replace(/[.,;!?]+$/,"")+'</a>'+url.match(/[.,;!?]+$/)?.[0]?.replace(/[&<>]/g,"")?.replace(/</g,"&lt;")||"");
   return value;
  };
- const lines=String(markdown||"").replace(/\r\n?/g,"\n").split("\n");
+ const lines=String(markdown||"").replace(/\r\n?/g,"\n").split("\n").map(line=>line.replace(/(https?:\/\/[^\s)]+?)undefined(?=$|[\s)])/g,"$1"));
  const blocks:string[]=[];let paragraph:string[]=[];let listType:"ul"|"ol"|null=null;
+ const isTableLine=(value:string)=>/^\s*\|.*\|\s*$/.test(value);
+ const tableCells=(value:string)=>value.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
+ const renderTable=(rows:string[])=>{
+  const parsed=rows.map(tableCells);
+  const hasSeparator=parsed.length>1&&parsed[1].every(cell=>/^:?-{3,}:?$/.test(cell.replace(/\s/g,"")));
+  const data=hasSeparator?[parsed[0],...parsed.slice(2)]:parsed;
+  if(!data.length)return "";
+  const header=data[0],body=data.slice(1);
+  const cell=(value:string,heading:boolean)=>'<'+(heading?'th':'td')+' style="padding:12px 14px;border:1px solid #e2e8f0;text-align:left;vertical-align:top;font-size:14px;line-height:1.65;'+(heading?'background:#eef2ff;color:#1e2d50;font-weight:700;':'color:#344155;background:#ffffff;')+'">'+inline(value)+'</'+(heading?'th':'td')+'>';
+  return '<div style="width:100%;overflow-x:auto;margin:18px 0 24px;"><table role="presentation" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;"><thead><tr>'+header.map(value=>cell(value,true)).join("")+'</tr></thead><tbody>'+body.map(row=>'<tr>'+header.map((_value,index)=>cell(row[index]||"",false)).join("")+'</tr>').join("")+'</tbody></table></div>';
+ };
  const flushParagraph=()=>{if(paragraph.length){blocks.push('<p style="margin:0 0 20px;line-height:1.82;color:#263247;font-size:17px;">'+paragraph.map(inline).join("<br>")+"</p>");paragraph=[];}};
  const closeList=()=>{if(listType){blocks.push(listType==="ul"?"</ul>":"</ol>");listType=null;}};
  for(const raw of lines){
   const line=raw.trim();
   if(!line){flushParagraph();closeList();continue;}
+  if(isTableLine(line)){
+   flushParagraph();closeList();const tableRows:string[]=[];
+   let cursor=lines.indexOf(raw);
+   while(cursor<lines.length&&isTableLine(lines[cursor].trim())){tableRows.push(lines[cursor].trim());cursor++;}
+   blocks.push(renderTable(tableRows));
+   // Skip rows already consumed by this table.
+   for(let skip=0;skip<tableRows.length-1;skip++)lines[cursor-skip-1]="";
+   continue;
+  }
   const heading=line.match(/^(#{1,4})\s+(.+)$/);
   if(heading){flushParagraph();closeList();const level=heading[1].length;const size=level===1?24:level===2?20:level===3?17:15;blocks.push('<h'+level+' style="margin:'+(level<=2?"24px":"18px")+' 0 10px;color:#17243a;font-size:'+size+'px;line-height:1.3;font-weight:700;">'+inline(heading[2])+'</h'+level+'>');continue;}
   if(/^([-*_]\s*){3,}$/.test(line)){flushParagraph();closeList();blocks.push('<hr style="border:0;border-top:1px solid #e5eaf1;margin:20px 0;">');continue;}
