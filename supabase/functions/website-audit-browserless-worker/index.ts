@@ -201,10 +201,51 @@ const browserCode = `export default async ({page,context}) => {
   return {requiresAuthentication:true,authMessage:message,title:await page.title().catch(()=>"Sign-in required"),url:authLoginUrl,authAttempted,screenshotBase64};
  };
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
- // Begin with a real desktop browser view. Tablet and phone sweeps run only after
- // the complete desktop crawl and interaction walkthrough.
+ // Keep the verified website session in Supabase Vault between isolated Browserless batches.
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await page.setBypassCSP(true).catch(()=>{});
+ const captureBrowserState=async()=>{
+  try{
+   const cookies=await page.cookies(context.targetUrl);
+   const storage=await page.evaluate(()=>({localStorage:Object.entries(localStorage).slice(0,100),sessionStorage:Object.entries(sessionStorage).slice(0,100)}));
+   return {origin:new URL(context.targetUrl).origin,cookies:Array.isArray(cookies)?cookies.slice(0,100):[],localStorage:Array.isArray(storage.localStorage)?storage.localStorage:[],sessionStorage:Array.isArray(storage.sessionStorage)?storage.sessionStorage:[]};
+  }catch{return null;}
+ };
+ let restoredSession=false;
+ const savedBrowserState=context.auth?.browserState;
+ if(savedBrowserState&&typeof savedBrowserState==="object"){
+  try{
+   const savedCookies=Array.isArray(savedBrowserState.cookies)?savedBrowserState.cookies.filter(cookie=>cookie&&typeof cookie.name==="string"&&typeof cookie.value==="string").slice(0,100):[];
+   if(savedCookies.length)await page.setCookie(...savedCookies);
+   const localEntries=Array.isArray(savedBrowserState.localStorage)?savedBrowserState.localStorage.slice(0,100):[];
+   const sessionEntries=Array.isArray(savedBrowserState.sessionStorage)?savedBrowserState.sessionStorage.slice(0,100):[];
+   if((localEntries.length||sessionEntries.length)&&typeof page.evaluateOnNewDocument==="function"){
+    await page.evaluateOnNewDocument(state=>{
+     if(state.origin&&location.origin!==state.origin)return;
+     try{for(const [key,value] of state.localStorage||[])if(typeof key==="string"&&typeof value==="string")localStorage.setItem(key,value);}catch{}
+     try{for(const [key,value] of state.sessionStorage||[])if(typeof key==="string"&&typeof value==="string")sessionStorage.setItem(key,value);}catch{}
+    },{origin:savedBrowserState.origin||new URL(context.targetUrl).origin,localStorage:localEntries,sessionStorage:sessionEntries});
+   }
+   await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
+   await waitForAppReady();
+   const sessionEvidence=await page.evaluate(()=>{
+    const visible=element=>!!(element&&(element.offsetWidth||element.offsetHeight||element.getClientRects().length));
+    const passwordVisible=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
+    const keys=Object.keys(localStorage||{}).concat(Object.keys(sessionStorage||{}));
+    const cookieEvidence=document.cookie.split(";").some(item=>/^\\s*(?:sb-[a-z0-9-]+-auth-token|[^=]*(?:auth|session|token|sid)[^=]*)=/i.test(item));
+    const signedInControl=Array.from(document.querySelectorAll('a[href*="logout" i],a[href*="signout" i],button,[aria-label]')).some(element=>visible(element)&&/sign out|log out|logout/i.test((element.innerText||element.getAttribute("aria-label")||"").trim()));
+    return !passwordVisible&&(cookieEvidence||signedInControl||keys.some(key=>/(auth|session|token|supabase)/i.test(key)));
+   });
+   restoredSession=Boolean(sessionEvidence)&&!(await visiblePasswordField());
+   if(restoredSession){
+    authAttempted=true;authSucceeded=true;authLoginUrl=context.auth?.loginUrl||null;authDestinationUrl=page.url();
+    const shot=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
+    if(shot)screenshots["authenticated-session"]=shot;
+    if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"authenticated_session",progress:18,label:"Authenticated browser session restored",detail:"Chromium restored the previously verified encrypted website session from Supabase Vault and continued without asking for credentials again.",pageUrl:page.url(),screenshotName:"authenticated-session",screenshotBase64:shot});
+   }
+  }catch{restoredSession=false;}
+ }
+ if(!restoredSession){
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
  const password=await visiblePasswordField();
@@ -266,7 +307,7 @@ const browserCode = `export default async ({page,context}) => {
    const loginPath="/"+new URL(initialUrl).pathname.split("/").filter(Boolean).join("/");
    // Start API and route waits before clicking. The original login route is
    // derived from the submitted site; do not assume every website uses /login.
-   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:30000}).catch(()=>null):Promise.resolve(null);
+   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard")&&r.request().method()==="POST",{timeout:30000}).catch(()=>null):Promise.resolve(null);
    const routeTransitionPromise=page.waitForFunction(expectedPath=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
@@ -307,7 +348,7 @@ const browserCode = `export default async ({page,context}) => {
     const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
     await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
     const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
-    const authTransient=Boolean(state.busy&&!state.alertText&&!challenge&&!loginError&&!authResponse);
+    const authTransient=Boolean(state.busy&&!state.alertText&&!challenge&&!loginError&&(!authResponse||authGuardSucceeded));
     return {requiresAuthentication:true,authTransient,authMessage:authTransient?"The sign-in service is still processing. AUTONOMIQ will retry using the encrypted handoff without asking for credentials again.":String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
    }
    authLoginUrl=authLoginUrl||initialUrl;
@@ -329,6 +370,7 @@ const browserCode = `export default async ({page,context}) => {
    const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"The login form was detected, but no visible username/email field was found. Use a standard email/username field or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
   }
+ }
  }
  const origin=new URL(context.targetUrl).origin;
  const cursor=context.cursor&&typeof context.cursor==="object"?context.cursor:{};
@@ -614,7 +656,7 @@ const browserCode = `export default async ({page,context}) => {
   const nextProgress=Math.min(88,20+Math.round(65*pages.length/maxPages));
   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:nextProgress,label:"Saved exploration checkpoint · "+pages.length+" pages",detail:"This browser batch is complete. The authenticated audit is queued to resume from the saved section and URL cursor; no completed page needs to be repeated.",pageUrl:page.url()});
   await flushScreenshotEvidence();
-  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,authState:authSucceeded?await captureBrowserState():null,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  const canonicalRoute=(value)=>{try{const u=new URL(String(value||context.targetUrl),context.targetUrl);u.hash="";while(u.pathname.length>1&&u.pathname.endsWith("/"))u.pathname=u.pathname.slice(0,-1);return u.origin+u.pathname+u.search;}catch{const raw=String(value||context.targetUrl).split("#")[0];return raw.endsWith("/")?raw.slice(0,-1):raw;}};
  const uniquePages=[];
@@ -729,17 +771,17 @@ const browserCode = `export default async ({page,context}) => {
   if(responsiveEnd<pages.length){
    const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"tablet",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
    await flushScreenshotEvidence();
-  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,authState:authSucceeded?await captureBrowserState():null,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
   }
   const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:0,deviceMatrixDone:true};
   await flushScreenshotEvidence();
-  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,authState:authSucceeded?await captureBrowserState():null,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  await captureResponsiveSweep("Mobile",390,844,80,responsiveStart,responsiveEnd);
  if(responsiveEnd<pages.length){
   const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
   await flushScreenshotEvidence();
-  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,authState:authSucceeded?await captureBrowserState():null,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  }
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
@@ -1111,6 +1153,13 @@ Deno.serve(async(req)=>{
    const missingScreenshotNames=expectedScreenshotNames.filter((name:string)=>typeof screenshotPaths[name+".jpg"]!=="string");
    if(missingScreenshotNames.length)throw new Error("Chromium captured "+missingScreenshotNames.length+" screenshots that could not be persisted to private storage. Diagnostics: "+JSON.stringify(result.progressProbe||{}).slice(0,700)+". The report was not finalized with missing evidence.");
    if(result.partial===true){
+    if(auth&&result.authSucceeded===true&&result.authState&&typeof result.authState==="object"){
+     const {data:storedAuthState,error:storeAuthStateError}=await admin.rpc("persist_website_audit_browser_state_internal",{
+      p_job_id:row.id,p_user_id:row.user_id,p_auth_payload:{...auth,browserState:result.authState}
+     });
+     if(storeAuthStateError||storedAuthState?.ok!==true)throw new Error("Could not securely preserve the authenticated browser session for the next audit batch.");
+     addEvent("Authenticated browser session secured","The verified browser cookies and origin storage were encrypted in Supabase Vault. The next isolated batch will restore this session without requesting the website password again.","done");
+    }
     const partialPages=Array.isArray(result.pages)?result.pages:[];
     const nextOptions={...latestOptions,_auditCursor:result.cursor||null,_partialPages:partialPages,_partialElapsedMs:(Number(latestOptions._partialElapsedMs)||0)+(Number(result.elapsedMs)||0),_partialErrors:Array.isArray(result.errors)?result.errors:[],_partialFailedRequests:Array.isArray(result.failedRequests)?result.failedRequests:[],_partialAbortedRequests:Array.isArray(result.abortedRequests)?result.abortedRequests:[],_progressTokenHash:null};
     const nextProgress=Math.min(88,20+Math.round(65*partialPages.length/Math.max(1,Number(options.maxPages)||100)));
