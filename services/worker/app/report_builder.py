@@ -13,6 +13,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
+from PIL import Image as PILImage
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak,
     KeepTogether, Image as ReportImage, HRFlowable
@@ -104,10 +105,37 @@ def _image_flow(name: str, data: bytes, styles, width=176*mm, max_height=238*mm)
         iw, ih = reader.getSize()
         if not iw or not ih:
             return [Paragraph(_s(name) + " — image dimensions unavailable.", styles["small"])]
-        scale = min(width / float(iw), max_height / float(ih))
-        image = ReportImage(io.BytesIO(data), width=iw*scale, height=ih*scale)
-        image.hAlign = "CENTER"
-        return [Paragraph(_s(name, 240), styles["caption"]), image]
+
+        # Long full-page captures must be split into readable consecutive panels.
+        # Shrinking a 390x6000 mobile page to one A4 page makes its text illegible.
+        aspect = float(ih) / float(iw)
+        max_aspect = 2.25 if iw <= 600 else 1.7 if iw <= 1000 else 1.35
+        segments = []
+        if aspect > max_aspect:
+            panel_height = max(1, int(iw * max_aspect))
+            source = PILImage.open(io.BytesIO(data)).convert("RGB")
+            total = (ih + panel_height - 1) // panel_height
+            for index, top in enumerate(range(0, ih, panel_height), start=1):
+                panel = source.crop((0, top, iw, min(ih, top + panel_height)))
+                panel_bytes = io.BytesIO()
+                panel.save(panel_bytes, format="PNG", optimize=True)
+                segments.append((panel_bytes.getvalue(), f" · screen {index} of {total}"))
+        else:
+            segments.append((data, ""))
+
+        output = [Paragraph(_s(name, 240), styles["caption"])]
+        for index, (segment_bytes, suffix) in enumerate(segments):
+            segment_reader = ImageReader(io.BytesIO(segment_bytes))
+            sw, sh = segment_reader.getSize()
+            scale = min(width / float(sw), max_height / float(sh))
+            image = ReportImage(io.BytesIO(segment_bytes), width=sw*scale, height=sh*scale)
+            image.hAlign = "CENTER"
+            if suffix:
+                output.append(Paragraph(_s(name + suffix, 240), styles["small"]))
+            output.append(image)
+            if index < len(segments) - 1:
+                output.append(PageBreak())
+        return output
     except Exception as exc:
         return [Paragraph(_s(name) + " — screenshot could not be embedded: " + _s(exc, 160), styles["small"])]
 
