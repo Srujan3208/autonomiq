@@ -548,6 +548,8 @@ def _exercise_controls(
               url: location.href,
               title: document.title || "",
               expanded: document.activeElement?.getAttribute("aria-expanded") || null,
+              expandedControls: document.querySelectorAll('[aria-expanded="true"]').length,
+              visibleDialogs: [...document.querySelectorAll('[role="dialog"],[role="menu"],[role="listbox"]')].filter(el => { const r=el.getBoundingClientRect(); const st=getComputedStyle(el); return r.width>0 && r.height>0 && st.visibility!=="hidden" && st.display!=="none"; }).length,
               bodyText: (document.body?.innerText || "").slice(0, 5000)
             })""")
         except Exception:
@@ -570,9 +572,26 @@ def _exercise_controls(
                 }""")
             except Exception:
                 pass
+            # Show a visible QA pointer in the live preview immediately before the
+            # real click. Playwright's native mouse cursor is not part of screenshots.
+            try:
+                locator.evaluate("""el => {
+                  document.getElementById('autonomiq-qa-pointer')?.remove();
+                  const rect = el.getBoundingClientRect();
+                  const pointer = document.createElement('div');
+                  pointer.id = 'autonomiq-qa-pointer';
+                  pointer.setAttribute('aria-hidden', 'true');
+                  pointer.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:'+(rect.left+rect.width/2)+'px;top:'+(rect.top+rect.height/2)+'px;transform:translate(-50%,-50%);width:28px;height:28px;border:3px solid #35fee4;border-radius:50%;background:rgba(53,254,228,.16);box-shadow:0 0 0 5px rgba(53,254,228,.18),0 2px 12px #0009';
+                  const dot = document.createElement('span');
+                  dot.style.cssText = 'position:absolute;left:50%;top:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:50%;background:#fff';
+                  pointer.appendChild(dot);
+                  document.documentElement.appendChild(pointer);
+                }""")
+            except Exception:
+                pass
             if on_progress:
                 on_progress(72, "testing_functionality",
-                            f"AI QA Agent targeting '{label}' · {viewport_label}",
+                            f"QA pointer positioned on '{label}' · ready to click · {viewport_label}",
                             _live_screenshot(page), page.url)
             if meta.get("tag") == "select":
                 original_value = locator.input_value(timeout=1500)
@@ -634,7 +653,10 @@ def _exercise_controls(
             after = page.evaluate("""() => ({
               url: location.href,
               title: document.title,
-              expanded: document.activeElement?.getAttribute('aria-expanded') || null
+              expanded: document.activeElement?.getAttribute('aria-expanded') || null,
+              expandedControls: document.querySelectorAll('[aria-expanded="true"]').length,
+              visibleDialogs: [...document.querySelectorAll('[role="dialog"],[role="menu"],[role="listbox"]')].filter(el => { const r=el.getBoundingClientRect(); const st=getComputedStyle(el); return r.width>0 && r.height>0 && st.visibility!=="hidden" && st.display!=="none"; }).length,
+              bodyText: (document.body?.innerText || "").slice(0, 5000)
             })""")
             revealed_links = page.locator("a[href]").evaluate_all("(els) => els.map(el => el.href)")
             click_ms = round((clicked_at - started) * 1000)
@@ -658,6 +680,8 @@ def _exercise_controls(
                 after_url != before_url
                 or str(after.get("title") or "") != str(before_observation.get("title") or "")
                 or str(after.get("expanded") or "") != str(before_observation.get("expanded") or "")
+                or int(after.get("expandedControls") or 0) != int(before_observation.get("expandedControls") or 0)
+                or int(after.get("visibleDialogs") or 0) != int(before_observation.get("visibleDialogs") or 0)
                 or after_text != before_text
             )
             if toggle_restored is False:
@@ -711,6 +735,10 @@ def _exercise_controls(
                 if (parsed.scheme, parsed.hostname, parsed.port) == (original.scheme, original.hostname, original.port):
                     navigation_urls.append(candidate)
             try:
+                page.evaluate("document.getElementById('autonomiq-qa-pointer')?.remove()")
+            except Exception:
+                pass
+            try:
                 locator.evaluate("""el => {
                   if (el.dataset.autonomiqQaHighlight === 'true') {
                     el.style.removeProperty('outline');
@@ -735,6 +763,10 @@ def _exercise_controls(
                 on_progress(74, "testing_functionality",
                             f"Control '{label}' failed: {str(exc)[:180]}",
                             _live_screenshot(page), page.url)
+            try:
+                page.evaluate("document.getElementById('autonomiq-qa-pointer')?.remove()")
+            except Exception:
+                pass
             try:
                 locator.evaluate("""el => {
                   if (el.dataset.autonomiqQaHighlight === 'true') {
