@@ -440,6 +440,7 @@ Deno.serve(async(req)=>{
    await admin.from("website_audit_jobs").update({
     stage:"launching_browser",
     progress:auth?14:8,
+    error:null,
     events,
     live_action:auth?"Secure sign-in received; Chromium is authenticating":"Launching managed Chromium",
     live_page_url:auth?.loginUrl||row.target_url,
