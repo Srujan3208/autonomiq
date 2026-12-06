@@ -741,7 +741,7 @@ Deno.serve(async(req)=>{
    const progressToken=crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
    const progressDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(progressToken)));
    const progressTokenHash=Array.from(progressDigest).map(value=>value.toString(16).padStart(2,"0")).join("");
-   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash,_progressScreenshotPaths:{}}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
    if(progressTokenError)throw new Error("Could not initialize the secure live browser progress channel.");
    const profiles=(Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},{device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},{device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}]).sort((a:any,b:any)=>{
     const order:any={"Laptops & desktops":0,"Tablets":1,"Phones":2};
@@ -789,17 +789,17 @@ Deno.serve(async(req)=>{
      const {error:imageError}=await admin.storage.from("autonomiq-artifacts").upload(imagePath,imageBytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
      if(!imageError)liveScreenshotPath=imagePath;
     }
-    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,options:{...options,_progressTokenHash:null},error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:result.authAttempted?"Credentials were entered, but the website did not confirm sign-in. They were erased; check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
+    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,options:{...options,_progressTokenHash:null,_progressScreenshotPaths:null},error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:result.authAttempted?"Credentials were entered, but the website did not confirm sign-in. They were erased; check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
     processed.push({id:row.id,status:"awaiting_credentials"});continue;
    }
+   const {data:latestProgressJob}=await admin.from("website_audit_jobs").select("events,options").eq("id",row.id).maybeSingle();
+   if(Array.isArray(latestProgressJob?.events)){events.splice(0,events.length,...latestProgressJob.events);}
+   const latestOptions=latestProgressJob?.options&&typeof latestProgressJob.options==="object"?latestProgressJob.options:{};
+   const screenshotPaths:any=latestOptions._progressScreenshotPaths&&typeof latestOptions._progressScreenshotPaths==="object"?{...latestOptions._progressScreenshotPaths}:{};
+   const expectedScreenshotNames=Array.isArray(result.screenshotNames)?result.screenshotNames:[];
+   const missingScreenshotNames=expectedScreenshotNames.filter((name:string)=>typeof screenshotPaths[name+".jpg"]!=="string");
+   if(missingScreenshotNames.length)throw new Error("Chromium captured "+missingScreenshotNames.length+" screenshots that could not be persisted to private storage. The report was not finalized with missing evidence.");
    const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
-   const screenshotPaths:any={};
-   for(const [name,b64] of Object.entries(result.screenshots||{})){
-    if(typeof b64!=="string"||b64.length>8_000_000)continue;
-    const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),path=base+"/"+name+".jpg";
-    const {error:uploadError}=await storage.upload(path,bytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
-    if(!uploadError)screenshotPaths[name==="desktop"?"desktop-home.png":name==="mobile"?"mobile-home.png":name+".jpg"]=path;
-   }
    if(typeof result.pdfBase64!=="string"||result.pdfBase64.length>20_000_000)throw new Error("Browser audit PDF is missing or exceeds the safe report size.");
    const pdfBytes=Uint8Array.from(atob(result.pdfBase64),c=>c.charCodeAt(0)),reportPath=base+"/report.pdf";
    const {error:pdfError}=await storage.upload(reportPath,pdfBytes,{contentType:"application/pdf",upsert:true,cacheControl:"0"});
@@ -828,9 +828,7 @@ Deno.serve(async(req)=>{
    }catch{}
    const verifiedPages=Number(result.coverage?.pagesTested)||pages.filter((p:any)=>!["Navigation failed","Section navigation failed","Section content did not change"].includes(String(p.title||""))).length;
    const report={engine:"browserless-chromium-v2",score:result.score??null,pagesTested:verifiedPages,pagesAttempted:pages.length,testability:verifiedPages===0?"not_testable":result.coverage?.crawlComplete&&verifiedPages===pages.length?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Successfully inspected "+verifiedPages+" of "+pages.length+" attempted pages/sections; "+(result.coverage?.pagesDiscovered||pages.length)+" destinations were discovered. "+findings.length+" evidence-backed findings were recorded. "+(result.coverage?.crawlComplete?"All discovered destinations within the configured scope were inspected.":"Coverage is incomplete; unvisited destinations remain unverified.")+" Forms were inspected but not submitted. Consequential actions were held for explicit approval.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:{...(result.coverage||{}),pagesAttempted:pages.length,pagesTested:verifiedPages},viewportResults:(pages[0]?.responsiveChecks||[]).filter((item:any)=>item.group),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded,loginUrl:result.authLoginUrl||null,destinationUrl:result.authDestinationUrl||null},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:verifiedPages,fallbackPages:aiAnalysis?0:Math.max(0,pages.length-verifiedPages),provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
-   const {data:latestProgressJob}=await admin.from("website_audit_jobs").select("events").eq("id",row.id).maybeSingle();
-   if(Array.isArray(latestProgressJob?.events)){events.splice(0,events.length,...latestProgressJob.events);}
-   addEvent("Generating report","Saved screenshots and PDF evidence to private Supabase Storage.","done");
+   addEvent("Generating report","Saved "+Object.keys(screenshotPaths).length+" browser screenshots and PDF evidence to private Supabase Storage.","done");
    const completed=stamp();
    await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["section-01-desktop.jpg"]||screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,options:{...options,_progressTokenHash:null},error:null,updated_at:completed}).eq("id",row.id);
    if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
@@ -867,7 +865,7 @@ Deno.serve(async(req)=>{
     auth_session_id:failed?null:row.auth_session_id,
     auth_session_expires_at:failed?null:row.auth_session_expires_at,
     finished_at:failed?stamp():null,
-    options:{...(row.options&&typeof row.options==="object"?row.options:{}),_progressTokenHash:null},
+    options:{...(row.options&&typeof row.options==="object"?row.options:{}),_progressTokenHash:null,_progressScreenshotPaths:null},
     updated_at:stamp()
    };
    await admin.from("website_audit_jobs").update(update).eq("id",row.id);
