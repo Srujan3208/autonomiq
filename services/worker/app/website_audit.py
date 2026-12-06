@@ -594,7 +594,9 @@ def _exercise_controls(
                                     "clickMs": round((clicked_at - started_option) * 1000),
                                     "settleMs": round((settled_at - clicked_at) * 1000),
                                     "durationMs": round((settled_at - started_option) * 1000),
-                                    "reason": "Read-only filter/sort option selected"})
+                                    "viewport": viewport_label,
+                                    "observedResult": f"Selected option '{str(option.get('label') or option['value'])[:90]}' in '{label}'",
+                                    "reason": "Read-only filter/sort option selected and the selected value was recorded"})
                     if screenshots is not None and viewport_label.lower().startswith("desktop"):
                         try:
                             screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
@@ -672,9 +674,24 @@ def _exercise_controls(
                 action_reason = "Click completed, but no observable page state change was detected"
             if action_status == "passed":
                 tested_control_count += 1
+            before_lines = {line.strip() for line in before_text.splitlines() if line.strip()}
+            added_lines = [line.strip() for line in after_text.splitlines() if line.strip() and line.strip() not in before_lines]
+            if after_url != before_url:
+                observed_result = f"Navigated to {after_url}"
+            elif added_lines:
+                observed_result = "New visible content: " + " · ".join(added_lines[:3])[:420]
+            elif str(after.get("title") or "") != str(before_observation.get("title") or ""):
+                observed_result = "Page title changed to " + str(after.get("title") or "")[:180]
+            elif toggle_restored is True:
+                observed_result = "Toggle changed state and the original state was restored"
+            elif observable_change:
+                observed_result = "The visible page state changed"
+            else:
+                observed_result = "No visible result was detected"
             details.append({"label": label, "status": action_status, "clickMs": click_ms,
-                            "settleMs": settle_ms, "durationMs": duration, "reason": action_reason})
-            if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 24:
+                            "settleMs": settle_ms, "durationMs": duration, "viewport": viewport_label,
+                            "observedResult": observed_result, "reason": action_reason})
+            if screenshots is not None and viewport_label.lower().startswith("desktop"):
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", str(label).lower()).strip("-")[:28] or f"control-{index + 1}"
                     screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = _safe_screenshot(page, type="png", timeout=6000)
