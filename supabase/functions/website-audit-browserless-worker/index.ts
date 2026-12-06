@@ -673,7 +673,7 @@ const browserCode = `export default async ({page,context}) => {
   if(name==="login-page")return "Website sign-in page before credentials were entered";
   return name.replace(/[-_]/g," ");
  };
- const screenshotSrc=(image:string)=>/^https:\\/\\//i.test(image)?image:"data:image/jpeg;base64,"+image;
+ const screenshotSrc=(image)=>/^https:\\/\\//i.test(image)?image:"data:image/jpeg;base64,"+image;
  const screenshotFigures=Object.entries(screenshots).map(([name,image])=>'<figure class="evidence"><img src="'+screenshotSrc(image)+'" alt="'+htmlEscape(describeScreenshot(name))+'"><figcaption><b>'+htmlEscape(describeScreenshot(name))+'</b><span>'+htmlEscape(name)+'</span></figcaption></figure>').join("");
  const pageRows=pages.map((p,index)=>'<tr><td><b>'+htmlEscape(p.section||p.title||"Page "+(index+1))+'</b><small>'+htmlEscape(p.url)+'</small></td><td>'+htmlEscape(p.httpStatus??"—")+'</td><td>'+htmlEscape(p.guide?.controls?.length||0)+'</td><td>'+htmlEscape(p.interactions?.tested||0)+'</td><td>'+htmlEscape(p.interactions?.failures||0)+'</td><td>'+htmlEscape(p.title==="Section navigation failed"||p.title==="Section content did not change"?"Not verified":"Inspected")+'</td></tr>').join("");
  const interactionRows=pages.flatMap(p=>(p.interactions?.details||[]).map(action=>'<tr><td>'+htmlEscape(p.section||p.title)+'</td><td>'+htmlEscape(action.label)+'</td><td><span class="pill '+htmlEscape(action.status)+'">'+htmlEscape(String(action.status||"unknown").replace(/_/g," "))+'</span></td><td>'+htmlEscape(action.observedResult||action.reason||"No observed result recorded")+'</td></tr>')).join("");
