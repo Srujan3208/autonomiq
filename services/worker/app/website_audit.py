@@ -1170,7 +1170,12 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             # A hidden password field alone is not proof of authentication. Require
             # a changed destination or a browser-observed session marker.
             current_login_url = page.url
-            route_changed = current_login_url.rstrip("/") != login_url.rstrip("/")
+            current_route = urlparse(current_login_url)
+            original_login_route = urlparse(login_url)
+            route_changed = (
+                current_route.netloc != original_login_route.netloc
+                or current_route.path.rstrip("/") != original_login_route.path.rstrip("/")
+            )
             session_marker = False
             try:
                 session_marker = bool(page.evaluate("""() => {
