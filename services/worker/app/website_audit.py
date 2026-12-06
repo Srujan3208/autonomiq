@@ -1038,6 +1038,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             {"device": "Tablet 820px", "maker": "Generic", "group": "Tablets", "width": 820, "height": 1180},
             {"device": "Desktop 1440px", "maker": "Generic", "group": "Laptops & desktops", "width": 1440, "height": 900},
         ]
+    viewport_profiles.sort(key=lambda item: (viewport_group_order.get(str(item.get("group", "")).lower(), 3), str(item.get("device", ""))))
     target = validate_target_url(target_url)
     started = time.monotonic()
     findings: list[dict] = []
@@ -1180,7 +1181,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 session_marker = False
             auth_cookie = False
             try:
-                auth_cookie = any(re.search(r"(auth|session|token|supabase)", str(cookie.get("name") or ""), re.I)
+                auth_cookie = any(re.search(r"(auth|session|token|supabase|(?:^|[_-])sid(?:$|[_-]))", str(cookie.get("name") or ""), re.I)
                                   for cookie in page.context.cookies([target]))
             except Exception:
                 auth_cookie = False
