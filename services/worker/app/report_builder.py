@@ -449,13 +449,38 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
                     result_text = "Observed result: Not individually exercised in this run."
                 story.append(Paragraph(f"• <b>{_s(label, 120)}</b> ({_s(control.get('role') or 'control', 30)}): {_s(result_text, 300)}", styles["bullet"]))
         if interactions:
-            story.append(Paragraph("Observed results for every exercised option", styles["h2"]))
-            for action in interactions[:120]:
+            story.append(Paragraph("Step-by-step interaction walkthrough", styles["h2"]))
+            story.append(Paragraph(
+                "The following steps are ordered from the actual desktop browser session. Each entry records the control AUTONOMIQ located, the action attempted, the visible result observed after the page settled, and whether the result was verified. A skipped or unchanged control is not presented as a working feature.",
+                styles["body"]
+            ))
+            for step_no, action in enumerate(interactions[:160], start=1):
                 label = str(action.get("label") or "Unnamed option")
                 status = str(action.get("status") or "unknown").replace("_", " ").upper()
-                reason = str(action.get("reason") or "No additional result detail was recorded.")
+                observed = str(action.get("observedResult") or "No visible result was recorded.")
+                reason = str(action.get("reason") or "")
                 viewport = str(action.get("viewport") or "viewport not recorded")
-                story.append(Paragraph(f"• <b>{_s(label, 140)}</b> — {_s(status, 40)} · {_s(viewport, 80)}. {_s(reason, 300)}", styles["bullet"]))
+                click_ms = action.get("clickMs")
+                settle_ms = action.get("settleMs")
+                timing = []
+                if isinstance(click_ms, (int, float)):
+                    timing.append(f"click {int(click_ms)} ms")
+                if isinstance(settle_ms, (int, float)):
+                    timing.append(f"page settle {int(settle_ms)} ms")
+                timing_text = " · ".join(timing)
+                story.append(Paragraph(
+                    f"<b>Step {step_no}. {_s(label, 140)}</b> — {_s(status, 40)}",
+                    styles["caption"]
+                ))
+                story.append(Paragraph(
+                    f"<b>What happened:</b> {_s(observed, 420)}",
+                    styles["body"]
+                ))
+                story.append(Paragraph(
+                    f"<b>Verification:</b> {_s(reason, 300)} · <b>Viewport:</b> {_s(viewport, 80)}"
+                    + (f" · <b>Timing:</b> {_s(timing_text, 80)}" if timing_text else ""),
+                    styles["small"]
+                ))
         if not headings and not nav and not forms and not controls:
             story.append(Paragraph("No labelled page sections, navigation items, forms or controls were extracted from this page. Use the screenshot as the primary visual reference; do not infer functionality from an unlabeled icon.", styles["callout"]))
         page_num = index
