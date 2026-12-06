@@ -476,7 +476,8 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
     story += [
         PageBreak(),
         Paragraph("What the audit did not do", styles["h1"]),
-        Paragraph("The audit avoids submitting forms, sending messages, placing orders, making payments, deleting data, publishing content, changing account security settings, or performing other consequential actions without explicit authorization. These actions are marked as skipped or awaiting confirmation. A screenshot records what the browser displayed at that moment; it is not a recording of every interaction.", styles["body"]),
+        Paragraph("The audit avoids submitting forms, sending messages, placing orders, making payments, generating images or other AI outputs that may consume credits, uploading private files, deleting data, publishing content, changing account security settings, or performing other consequential actions without explicit authorization. These actions are marked as skipped or awaiting confirmation. A screenshot records what the browser displayed at that moment; it is not a recording of every interaction.", styles["body"]),
+        Paragraph("If this website contains an image or content-generation tool, this guide documents the visible prompt fields and Generate controls. The browser does not spend credits or create sample content automatically. A separate, user-approved demo task is required before the agent can submit a generation request and capture the resulting output.", styles["callout"]),
         Paragraph("If a page is missing", styles["h1"]),
         Paragraph("Check the audit coverage table. A page that was discovered but not inspected is not included as a verified instruction. Sign-in-only routes may require a valid test account. CAPTCHA, MFA, SSO, bot protection, inaccessible routes, rate limits and time limits can prevent the browser from completing a flow.", styles["body"]),
     ]
