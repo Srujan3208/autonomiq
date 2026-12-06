@@ -111,7 +111,7 @@ const browserCode = `export default async ({page,context}) => {
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
-  const userFields=await page.$$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  const userFields=await page.$('input[type="email"],input[autocomplete="username"],input[autocomplete="email"],input[placeholder*="email" i],input[aria-label*="email" i],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
   let user=null;
   for(const field of userFields){
    if(await field.isVisible().catch(()=>false)){
@@ -121,50 +121,42 @@ const browserCode = `export default async ({page,context}) => {
    }
   }
   if(user){
-   // Clear and refill through real keyboard events so React-controlled inputs receive input/change events.
-   // Puppeteer's ElementHandle supports click/press/type (not Playwright's fill()).
-   // Keyboard input emits the real DOM events React-controlled forms expect.
-   // Set values through the native input setter and dispatch real events. This works
-   // with Puppeteer and React-controlled fields without unsupported keyboard shortcuts.
-   await user.click();
-   await user.evaluate((el,value)=>{
-    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
-    if(!setter)throw new Error("Could not access the username input setter");
-    setter.call(el,value);
-    el.dispatchEvent(new Event("input",{bubbles:true}));
-    el.dispatchEvent(new Event("change",{bubbles:true}));
-   },String(context.auth.username));
-   await password.click();
-   await password.evaluate((el,value)=>{
-    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
-    if(!setter)throw new Error("Could not access the password input setter");
-    setter.call(el,value);
-    el.dispatchEvent(new Event("input",{bubbles:true}));
-    el.dispatchEvent(new Event("change",{bubbles:true}));
-   },String(context.auth.password));
-   const valuesReady=await page.evaluate(()=>({
-    username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
-    password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
-   }));
+   // Type through real keyboard events so controlled frameworks receive the same
+   // input sequence as a person. Avoid direct .value assignment and stale framework
+   // value trackers, which can make a field look filled but submit an empty value.
+   const typeInto=async(field,value)=>{
+    await field.click();
+    await page.keyboard.down("Control");
+    await page.keyboard.press("A");
+    await page.keyboard.up("Control");
+    await page.keyboard.type(String(value),{delay:12});
+   };
+   await typeInto(user,context.auth.username);
+   await typeInto(password,context.auth.password);
+   const valuesReady=await page.evaluate((expectedUser,expectedPassword)=>({
+    username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[autocomplete="email"],input[placeholder*="email" i],input[aria-label*="email" i],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").trim()===expectedUser),
+    password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"")===expectedPassword)
+   }),String(context.auth.username).trim(),String(context.auth.password));
    if(!valuesReady.username||!valuesReady.password){
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
-   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:25000}).catch(()=>null):Promise.resolve(null);
-   const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
-   if(submit)await submit.click();else await password.press("Enter");
-   const authResponse=await authResponsePromise;
-   // AUTONOMIQ performs a server-side login guard, persists the Supabase session, then provisions the workspace.
-   // Wait for the actual route transition or a rendered form error instead of assuming 3.5 seconds is enough.
-   await page.waitForFunction(()=>{
+   // Start API and route waits before clicking. Sequential waits could consume
+   // 50 seconds on a single login even when the route already changed.
+   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:18000}).catch(()=>null):Promise.resolve(null);
+   const routeTransitionPromise=page.waitForFunction(()=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
     const busy=Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
     return location.pathname!=="/login"||(!busy&&alert)||(!busy&&!loginForm);
-   },{timeout:25000}).catch(()=>null);
-   await sleep(500);
+   },{timeout:22000}).catch(()=>null);
+   const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
+   if(submit&&await submit.isVisible().catch(()=>false)&&await submit.isEnabled().catch(()=>false))await submit.click();
+   else await password.press("Enter");
+   const [authResponse]=await Promise.all([authResponsePromise,routeTransitionPromise]);
+   await sleep(350);
    const state=await page.evaluate(()=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).find(e=>visible(e)&&String(e.innerText||"").trim());
@@ -260,14 +252,14 @@ const browserCode = `export default async ({page,context}) => {
  const maxPages=Math.max(1,Math.min(16,Number(context.maxPages||16)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
   const viewportChecks=[];
-  const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:8,Math.max(2,Number(context.maxProfiles||56))));
+  const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:4,Math.max(2,Number(context.maxProfiles||56))));
   const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
   for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
   const evidenceIndex=pages.length+1;
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});await sleep(100);
-  screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:72,encoding:"base64",fullPage:false});
-  await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(100);
-  screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
+  screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:84,encoding:"base64",fullPage:false});
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(120);
+  screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false});
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
@@ -310,9 +302,9 @@ const browserCode = `export default async ({page,context}) => {
  const home=pages[0];
  await page.setViewport({width:1440,height:900,deviceScaleFactor:2});
  await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
- const desktop=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
- await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(150);
- const mobile=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
+ const desktop=await page.screenshot({type:"jpeg",quality:86,encoding:"base64",fullPage:false});
+ await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(180);
+ const mobile=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false});
  screenshots.desktop=desktop;screenshots.mobile=mobile;
  const findings=[];
  for(const p of pages){
@@ -405,7 +397,10 @@ Deno.serve(async(req)=>{
    ]));
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
    browserlessEndpoint.searchParams.set("token", token);
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(110000)});
+   // Explicitly request a bounded 120s Browserless execution window. The previous
+   // 110s AbortSignal could kill a valid authenticated run before evidence returned.
+   browserlessEndpoint.searchParams.set("timeout","120000");
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
