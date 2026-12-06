@@ -429,7 +429,7 @@ def _authentication_required_report(target_url: str, login_url: str, message: st
 
 def _live_screenshot(page) -> bytes | None:
     try:
-        return _safe_screenshot(page, type="jpeg", quality=55, timeout=5000)
+        return _safe_screenshot(page, type="jpeg", quality=82, timeout=5000)
     except Exception:
         return None
 
