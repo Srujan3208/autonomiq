@@ -381,7 +381,7 @@ Deno.serve(async(req)=>{
   if(!row)break;
   const stamp=()=>new Date().toISOString();
   const events=Array.isArray(row.events)?row.events:[];
-  const addEvent=(label,detail,status="running")=>events.push({at:stamp(),label,detail,status});
+  const addEvent=(label:string,detail:string,status:string="running")=>events.push({at:stamp(),label,detail,status});
   try{
    const {data:integration,error:integrationError}=await admin.from("integrations").select("id").eq("workspace_id",row.workspace_id).eq("provider","browserless").eq("status","connected").order("created_at",{ascending:false}).limit(1).maybeSingle();
    if(integrationError||!integration)throw Object.assign(new Error("Connect Browserless Cloud Browser in Integrations to run Website Lab without GitHub Actions."),{code:"BROWSERLESS_NOT_CONNECTED"});
