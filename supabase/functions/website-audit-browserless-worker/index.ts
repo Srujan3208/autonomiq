@@ -189,7 +189,7 @@ const browserCode = `export default async ({page,context}) => {
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
-   const loginPath=new URL(initialUrl).pathname.replace(/\\/+$/,"")||"/";
+   const loginPath="/"+new URL(initialUrl).pathname.split("/").filter(Boolean).join("/");
    // Start API and route waits before clicking. The original login route is
    // derived from the submitted site; do not assume every website uses /login.
    const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:18000}).catch(()=>null):Promise.resolve(null);
@@ -198,7 +198,7 @@ const browserCode = `export default async ({page,context}) => {
     const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
     const busy=Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
-    const currentPath=location.pathname.replace(/\\/+$/,"")||"/";
+    const currentPath="/"+location.pathname.split("/").filter(Boolean).join("/");
     return currentPath!==expectedPath||(!busy&&alert)||(!busy&&!loginForm);
    },{timeout:22000},loginPath).catch(()=>null);
    const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
@@ -223,7 +223,7 @@ const browserCode = `export default async ({page,context}) => {
    challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
    const loginError=!!state.alertText||/incorrect password|invalid credentials|invalid login credentials|invalid email|wrong password|unable to sign in|could not sign in|sign[- ]in failed|login failed|authentication failed|email or password/i.test(body);
    const still=await visiblePasswordField();
-   const currentLoginPath=state.pathname.replace(/\\/+$/,"")||"/";
+   const currentLoginPath="/"+state.pathname.split("/").filter(Boolean).join("/");
    authSucceeded=(currentLoginPath!==loginPath||state.signedInControl||state.sessionMarker)&&!still&&!challenge&&!state.busy&&!loginError;
    if(!authSucceeded){
     const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
