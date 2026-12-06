@@ -210,10 +210,10 @@ export default function WebsiteAuditsPage() {
   const activeError = active?.error as { code?: string; message?: string } | undefined;
   const browserTimedOut = activeError?.code === "23" || /signal timed out|browser.*timed out|HTTP 408|request has timed out/i.test(activeError?.message || "");
   const browserRequestRejected = activeError?.code === "BROWSERLESS_EXECUTION_FAILED" && /HTTP 400|HTTP 401|HTTP 403/i.test(activeError?.message || "");
-  const isFullBrowserAudit = result?.engine === "playwright-chromium-v2" || result?.engine === "browserless-chromium-v1";
+  const isFullBrowserAudit = result?.engine === "playwright-chromium-v2" || result?.engine === "browserless-chromium-v1" || result?.engine === "browserless-chromium-v2";
   const finalScreenshotUrl = active?.status === "completed"
     ? result?.screenshotUrls?.["desktop-home.png"] ||
-      Object.entries(result?.screenshotUrls || {}).find(([name]) => /page-01-desktop/i.test(name))?.[1] ||
+      Object.entries(result?.screenshotUrls || {}).find(([name]) => /(?:page|section)-0?1-desktop/i.test(name))?.[1] ||
       active.liveScreenshotUrl || null
     : active?.liveScreenshotUrl ||
       result?.screenshotUrls?.["desktop-home.png"] ||
@@ -504,12 +504,13 @@ export default function WebsiteAuditsPage() {
   const navigationBlocked = !!latestEvent?.detail && /navigation failed|not testable|could not be verified|could not render/i.test(latestEvent.detail);
   const liveStats = useMemo(() => {
     const details = timeline.map(event => event.detail || "");
-    const noChange = details.filter(detail => /no observable state change/i.test(detail)).length;
-    const clicked = details.filter(detail => /^Clicked '/.test(detail) && !/no observable state change/i.test(detail)).length;
-    const selected = details.filter(detail => /^Selected '/.test(detail)).length;
-    const pages = details.filter(detail => /^Browser opened /.test(detail)).length;
-    const confirmations = details.filter(detail => /^Needs your confirmation /.test(detail)).length;
-    const failures = details.filter(detail => /^(Control .* failed:|Could not restore|Browser navigation failed)/.test(detail)).length;
+    const labels = timeline.map(event => event.label || "");
+    const noChange = details.filter(detail => /no visible page or control state change|no observable state change/i.test(detail)).length;
+    const clicked = labels.filter(label => /^Clicked /i.test(label)).length;
+    const selected = labels.filter(label => /^Selected /i.test(label)).length;
+    const pages = labels.filter(label => /desktop screenshot captured|inspected /i.test(label)).length;
+    const confirmations = labels.filter(label => /^Needs your confirmation/i.test(label)).length;
+    const failures = timeline.filter(event => event.status === "failed" || /navigation failed|could not be verified/i.test(event.detail || "")).length;
     return { clicked, selected, pages, confirmations, failures, noChange, actions: clicked + selected };
   }, [timeline]);
   const livePhase = latestEvent?.detail || activeStage || "Waiting for the secure browser runner";
