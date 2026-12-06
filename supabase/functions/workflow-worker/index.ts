@@ -88,7 +88,7 @@ function isPermanentWorkflowError(error: unknown): boolean {
   const message = safeWorkflowError(error);
   // Configuration, validation, authorization and consent failures cannot improve by retrying.
   // Keep provider/network failures (including HTTP 429 and 5xx) retryable.
-  return /External write action requires an approved request plan|exact request plan is approved|Reconnect (Google|Microsoft)|No active .* connection is available|Active integration credential not found|requires a valid recipient email address|Workflow has no nodes|Workflow contains (duplicate|an invalid|duplicate connections)|Workflow graph contains a cycle|Workflow validation failed|ReferenceError:|unsupported type|action is not allowlisted|action is not allowed|requires integrationId|requires an active agent|format must be pdf|requires columns and rows|requires a slides array|requires source code up to|is disabled until connector allowlists|credential owner mismatch|credential belongs to a different user|private to another user|OAuth provider configuration is missing|credential could not be read|Integration credential could not be read|Integration credential not found|not configured before|requires an active agent or a built-in systemPrompt|transform operation is unsupported|Unsupported condition operator|must be an integer between|Database (insert|update|delete|select) requires|requires a valid collection name/i.test(message);
+  return /Workflow template output is unavailable|Agent input template output is unavailable|Document content template could not be resolved|External write action requires an approved request plan|exact request plan is approved|Reconnect (Google|Microsoft)|No active .* connection is available|Active integration credential not found|requires a valid recipient email address|Workflow has no nodes|Workflow contains (duplicate|an invalid|duplicate connections)|Workflow graph contains a cycle|Workflow validation failed|ReferenceError:|unsupported type|action is not allowlisted|action is not allowed|requires integrationId|requires an active agent|format must be pdf|requires columns and rows|requires a slides array|requires source code up to|is disabled until connector allowlists|credential owner mismatch|credential belongs to a different user|private to another user|OAuth provider configuration is missing|credential could not be read|Integration credential could not be read|Integration credential not found|not configured before|requires an active agent or a built-in systemPrompt|transform operation is unsupported|Unsupported condition operator|must be an integer between|Database (insert|update|delete|select) requires|requires a valid collection name/i.test(message);
 }
 function isWorkflowLeaseLost(error: unknown): boolean {
   return error instanceof WorkflowLeaseLostError ||
@@ -139,9 +139,44 @@ function edgeAllowed(edge:GraphEdge,source:StepState):boolean {
   return true;
 }
 
+
+function resolveWorkflowPath(root:any,path:string):any {
+ const keys=String(path||"").split(".").filter(Boolean);
+ const read=(value:any)=>keys.reduce((current:any,key:string)=>current==null?undefined:current[key],value);
+ const direct=read(root);
+ if(direct!==undefined&&direct!==null)return direct;
+ for(const nested of [root?.result,root?.data,root?.output,root?.value]){
+  const candidate=read(nested);
+  if(candidate!==undefined&&candidate!==null)return candidate;
+ }
+ return undefined;
+}
+function resolveWorkflowTemplate(template:string,outputs:any,currentInput:any={}):{value:string;missing:string[]} {
+ const missing:string[]=[];
+ const value=String(template??"").replace(/\{\{\s*([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_.-]+))?\s*\}\}/g,(_match:string,nodeId:string,path:string|undefined)=>{
+  if(!path&&nodeId.toLowerCase()==="today")return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  if(!path&&nodeId.toLowerCase()==="now")return new Date().toISOString();
+  const root=nodeId.toLowerCase()==="input"?currentInput:outputs?.[nodeId];
+  if(root===undefined||root===null){missing.push(nodeId+(path?"."+path:""));return _match;}
+  const selected=path?resolveWorkflowPath(root,path):root;
+  if(selected===undefined||selected===null){missing.push(nodeId+(path?"."+path:""));return _match;}
+  return typeof selected==="string"?selected:JSON.stringify(selected);
+ });
+ return {value,missing};
+}
+
 async function runAgent(node: GraphNode, input: any, workspaceId: string, requestedBy?: string | null, requestPlanId?: string | null) {
   const cfg = node.data?.config || {};
   const agentId = node.data?.agentId || cfg.agentId;
+  const workflowOutputs=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
+  const agentInput={...(input&&typeof input==="object"?input:{value:input})};
+  delete agentInput.__workflowOutputs;
+  let modelInput:any=agentInput;
+  if(typeof cfg.input==="string"&&cfg.input.trim()){
+    const resolved=resolveWorkflowTemplate(cfg.input,workflowOutputs,agentInput);
+    if(resolved.missing.length)throw new Error("Agent input template output is unavailable for: "+[...new Set(resolved.missing)].join(", "));
+    modelInput={task:resolved.value,previousOutput:agentInput};
+  }
   let systemPrompt = String(cfg.systemPrompt || "").trim();
   let provider: string | undefined;
   let model: string | undefined;
@@ -188,7 +223,7 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
     method: "POST",
     headers: { Authorization: "Bearer " + serviceKey, "Content-Type": "application/json" },
     body: JSON.stringify({ workspaceId, ...(requestedBy ? { userId: requestedBy } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}),
-      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: JSON.stringify(input) }],
+      messages: [{ role: "system", content: systemPrompt }, { role: "user", content: JSON.stringify(modelInput) }],
       task: "chat", mode: "auto", temperature, maxTokens, ...(requestPlanId ? { requestPlanId } : {}) }),
     signal: AbortSignal.timeout(65000)
   });
@@ -311,16 +346,17 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
     if(!path&&nodeId.toLowerCase()==="now")return new Date().toISOString();
     const alias=!path&&["value","output","result","text","summary","content","data","items","results"].includes(nodeId.toLowerCase());
     const output=alias?(latestOutput??incoming.value??incoming.result??incoming.output):workflowOutputs[nodeId];
-    if(output===undefined||output===null){unresolvedTemplates.push(path?nodeId:nodeId);return _match;}
-    if(!path||["output","text","value","result","summary","content","data","items","results"].includes(path)){
-     const selected=path&& !["output","text","result"].includes(path)?output[path]:output;
-     const rendered=outputText(selected);
-     if(rendered===undefined||(typeof rendered==="string"&&!rendered.trim())){unresolvedTemplates.push(nodeId+(path?"."+path:""));return _match;}
-     return typeof rendered==="string"?rendered:JSON.stringify(rendered);
-    }
-    const selected=path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],output);
+    if(output===undefined||output===null){unresolvedTemplates.push(nodeId+(path?"."+path:""));return _match;}
+    let selected:any;
+    if(!path)selected=output;
+    else if(["output","text","result"].includes(path)){
+     selected=resolveWorkflowPath(output,path);
+     if(selected===undefined||selected===null)selected=output;
+    }else selected=resolveWorkflowPath(output,path);
     if(selected===undefined||selected===null){unresolvedTemplates.push(nodeId+"."+path);return _match;}
-    const rendered=outputText(selected);return typeof rendered==="string"?rendered:JSON.stringify(rendered);
+    const rendered=outputText(selected);
+    if(rendered===undefined||(typeof rendered==="string"&&!rendered.trim())){unresolvedTemplates.push(nodeId+(path?"."+path:""));return _match;}
+    return typeof rendered==="string"?rendered:JSON.stringify(rendered);
    });
    if(Array.isArray(value))return value.map(resolveTemplates);
    if(value&&typeof value==="object"){const out:any={};for(const [key,item] of Object.entries(value)){if(key!=="__workflowOutputs")out[key]=resolveTemplates(item);}return out;}
@@ -662,7 +698,7 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
  if(!["pdf","docx","xlsx","pptx"].includes(format))throw new Error("Document format must be PDF, DOCX, XLSX or PPTX");
  const title=String(cfg.title||"AUTONOMIQ report").trim().slice(0,200);
  const source=input?.result&&typeof input.result==="object"?input.result:input;
- const resolvePath=(value:any,path:string)=>path.split(".").reduce((acc:any,key:string)=>acc==null?undefined:acc[key],value);
+ const resolvePath=(value:any,path:string)=>resolveWorkflowPath(value,path);
  const configuredContent=typeof cfg.content==="string"?cfg.content:"";
  const workflowOutputs=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
  const resolvedTemplate=configuredContent.replace(/\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_.-]+)\s*\}\}/g,(_match:string,nodeId:string,path:string)=>{
@@ -1099,7 +1135,7 @@ async function processRun(job:any,workerId:string,workspaceIds:string[]){
     const edgesIn=(incoming.get(id)||[]).filter(e=>edgeAllowed(e,states.get(String(e.source))!));
     const inputs=edgesIn.map(e=>{const output=states.get(String(e.source))!.output;return {source:String(e.source),output:output&&typeof output==="object"&&Object.prototype.hasOwnProperty.call(output,"__autonomiqWaitOutput")?output.__autonomiqWaitOutput:output};});
     const directInput=edgesIn.length===0?(run.input||{}):inputs.length===1?(inputs[0].output??{}):Object.fromEntries(inputs.map(x=>[x.source,x.output]));
-     const nodeCategory=String(node.data?.category??"");const input=["integration","document"].includes(nodeCategory)?{...(directInput&&typeof directInput==="object"?directInput:{value:directInput}),__workflowOutputs:Object.fromEntries([...states.entries()].map(([nodeId,state])=>[nodeId,state.output]))}:directInput;
+     const nodeCategory=String(node.data?.category??"");const input=["integration","document","agent"].includes(nodeCategory)?{...(directInput&&typeof directInput==="object"?directInput:{value:directInput}),__workflowOutputs:Object.fromEntries([...states.entries()].map(([nodeId,state])=>[nodeId,state.output]))}:directInput;
     const state=await executeAndCheckpoint(job,workerId,run,node,input,attempt,orderMap.get(id)??0,requestPlanId);
     return {id,state};
    }));
