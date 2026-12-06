@@ -207,15 +207,19 @@ const browserCode = `export default async ({page,context}) => {
  const captureBrowserState=async()=>{
   try{
    const cookies=await page.cookies(context.targetUrl);
-   const storage=await page.evaluate(()=>({localStorage:Object.entries(localStorage).slice(0,100),sessionStorage:Object.entries(sessionStorage).slice(0,100)}));
-   return {origin:new URL(context.targetUrl).origin,cookies:Array.isArray(cookies)?cookies.slice(0,100):[],localStorage:Array.isArray(storage.localStorage)?storage.localStorage:[],sessionStorage:Array.isArray(storage.sessionStorage)?storage.sessionStorage:[]};
+   const safeCookies=(Array.isArray(cookies)?cookies:[]).filter(cookie=>/(auth|session|token|sid|sess|identity|login)/i.test(String(cookie.name||""))).slice(0,30).map(cookie=>({name:cookie.name,value:String(cookie.value||"").slice(0,2048),domain:cookie.domain,path:cookie.path,expires:cookie.expires,httpOnly:cookie.httpOnly,secure:cookie.secure,sameSite:cookie.sameSite}));
+   const storage=await page.evaluate(()=>({
+    localStorage:Object.entries(localStorage).filter(([key])=>/(auth|session|token|supabase|login|identity|credential)/i.test(key)).slice(0,30).map(([key,value])=>[key,String(value).slice(0,2048)]),
+    sessionStorage:Object.entries(sessionStorage).filter(([key])=>/(auth|session|token|supabase|login|identity|credential)/i.test(key)).slice(0,30).map(([key,value])=>[key,String(value).slice(0,2048)])
+   }));
+   return {origin:new URL(context.targetUrl).origin,cookies:safeCookies,localStorage:Array.isArray(storage.localStorage)?storage.localStorage:[],sessionStorage:Array.isArray(storage.sessionStorage)?storage.sessionStorage:[]};
   }catch{return null;}
  };
  let restoredSession=false;
  const savedBrowserState=context.auth?.browserState;
  if(savedBrowserState&&typeof savedBrowserState==="object"){
   try{
-   const savedCookies=Array.isArray(savedBrowserState.cookies)?savedBrowserState.cookies.filter(cookie=>cookie&&typeof cookie.name==="string"&&typeof cookie.value==="string").slice(0,100):[];
+   const savedCookies=Array.isArray(savedBrowserState.cookies)?savedBrowserState.cookies.filter(cookie=>cookie&&typeof cookie.name==="string"&&typeof cookie.value==="string").slice(0,30).map(cookie=>({name:cookie.name,value:cookie.value,domain:cookie.domain,path:cookie.path,expires:cookie.expires,httpOnly:cookie.httpOnly,secure:cookie.secure,sameSite:cookie.sameSite})):[]; 
    if(savedCookies.length)await page.setCookie(...savedCookies);
    const localEntries=Array.isArray(savedBrowserState.localStorage)?savedBrowserState.localStorage.slice(0,100):[];
    const sessionEntries=Array.isArray(savedBrowserState.sessionStorage)?savedBrowserState.sessionStorage.slice(0,100):[];
@@ -232,11 +236,14 @@ const browserCode = `export default async ({page,context}) => {
     const visible=element=>!!(element&&(element.offsetWidth||element.offsetHeight||element.getClientRects().length));
     const passwordVisible=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
     const keys=Object.keys(localStorage||{}).concat(Object.keys(sessionStorage||{}));
-    const cookieEvidence=document.cookie.split(";").some(item=>/^\\s*(?:sb-[a-z0-9-]+-auth-token|[^=]*(?:auth|session|token|sid)[^=]*)=/i.test(item));
     const signedInControl=Array.from(document.querySelectorAll('a[href*="logout" i],a[href*="signout" i],button,[aria-label]')).some(element=>visible(element)&&/sign out|log out|logout/i.test((element.innerText||element.getAttribute("aria-label")||"").trim()));
-    return !passwordVisible&&(cookieEvidence||signedInControl||keys.some(key=>/(auth|session|token|supabase)/i.test(key)));
+    return {passwordVisible,storageEvidence:keys.some(key=>/(auth|session|token|supabase)/i.test(key)),signedInControl};
    });
-   restoredSession=Boolean(sessionEvidence)&&!(await visiblePasswordField());
+   const restoredCookies=await page.cookies(context.targetUrl);
+   const cookieEvidence=Array.isArray(restoredCookies)&&restoredCookies.some(cookie=>/(auth|session|token|sid|sess|identity|login)/i.test(String(cookie.name||"")));
+   const currentPath=new URL(page.url()).pathname;
+   const loginPath=context.auth?.loginUrl?new URL(context.auth.loginUrl).pathname:"";
+   restoredSession=!sessionEvidence.passwordVisible&&currentPath!==loginPath&&(cookieEvidence||sessionEvidence.signedInControl||sessionEvidence.storageEvidence);
    if(restoredSession){
     authAttempted=true;authSucceeded=true;authLoginUrl=context.auth?.loginUrl||null;authDestinationUrl=page.url();
     const shot=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
