@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { PDFDocument, StandardFonts } from "npm:pdf-lib@1.17.1";
+import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
 import ExcelJS from "npm:exceljs@4.4.0";
 import PptxGenJS from "npm:pptxgenjs@3.12.0";
 import { Document, Paragraph, TextRun, HeadingLevel, Packer } from "npm:docx@9.5.1";
@@ -679,13 +679,104 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
   for(const item of slides){if(!item||typeof item!=="object")throw new Error("Slide definitions must be objects");const slide=pptx.addSlide();slide.addText(String(item.title||"AUTONOMIQ").slice(0,200),{x:0.6,y:0.4,w:12,h:0.7,fontSize:28,bold:true,color:"283BFF"});const body=Array.isArray(item.body)?item.body:[String(item.body||"")];slide.addText(body.map((v:any)=>String(v).slice(0,1200)).join("\\n"),{x:0.8,y:1.5,w:11.5,h:5.2,fontSize:18,breakLine:false,bullet:{indent:16},paraSpaceAfterPt:8});}
   const buffer=await pptx.write({outputType:"uint8array"} as any);bytes=new Uint8Array(buffer as ArrayBuffer);mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation";extension="pptx";
  }else if(format==="pdf"){
-  const pdf=await PDFDocument.create();const font=await pdf.embedFont(StandardFonts.Helvetica);
-  const markdownToText=(value:string)=>value.replace(/\r\n?/g,"\n").replace(/^\s*#{1,6}\s*/gm,"").replace(/^\s*[-*+]\s+/gm,"- ").replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1").replace(/\x60([^\x60]+)\x60/g,"$1").replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,"$1 ($2)").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
-  const safe=(value:string)=>value.normalize("NFKD").replace(/\p{M}/gu,"").replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-").replace(/[•●]/g,"-").replace(/[^\x20-\x7E\n\r\t]/g,"?");
-  const plain=markdownToText(full);
-  const lines:string[]=[];for(const paragraph of safe(plain).split(/\r?\n/)){let rest=paragraph.trimEnd();while(rest.length>92){let cut=rest.lastIndexOf(" ",92);if(cut<30)cut=92;lines.push(rest.slice(0,cut));rest=rest.slice(cut).trimStart();}lines.push(rest);}
-  let page=pdf.addPage([595.28,841.89]),y=page.getHeight()-54;page.drawText(safe(title).slice(0,140),{x:48,y,size:18,font});y-=32;
-  for(const line of lines){if(y<48){page=pdf.addPage([595.28,841.89]);y=page.getHeight()-54;}if(line)page.drawText(line.slice(0,140),{x:48,y,size:10,font});y-=15;}
+  const pdf=await PDFDocument.create();
+  pdf.setTitle(title);pdf.setAuthor("AUTONOMIQ");pdf.setSubject("Generated workflow report");
+  const regular=await pdf.embedFont(StandardFonts.Helvetica);
+  const bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+  const italic=await pdf.embedFont(StandardFonts.HelveticaOblique);
+  const mono=await pdf.embedFont(StandardFonts.Courier);
+  const brand=rgb(0.16,0.23,0.95),ink=rgb(0.10,0.14,0.22),muted=rgb(0.38,0.43,0.52),pale=rgb(0.95,0.96,1),line=rgb(0.86,0.88,0.93),white=rgb(1,1,1);
+  const pageWidth=595.28,pageHeight=841.89,left=48,right=48,contentWidth=pageWidth-left-right,bottom=58;
+  const safe=(value:string)=>String(value??"").normalize("NFKD").replace(/\p{M}/gu,"").replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-").replace(/[→➜]/g,"->").replace(/[✓✔]/g,"[OK]").replace(/[•●]/g,"-").replace(/[^\x20-\x7E\n\r\t]/g,"");
+  const stripInline=(value:string)=>safe(value).replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,"$1 ($2)").replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1").replace(/\x60([^\x60]+)\x60/g,"$1").replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1$2").replace(/(^|[^_])_([^_\n]+)_(?!_)/g,"$1$2");
+  const blocks:any[]=[];const sourceLines=String(full??"").replace(/\r\n?/g,"\n").split("\n");let paragraph:string[]=[];
+  const flush=()=>{if(paragraph.length){blocks.push({type:"paragraph",text:paragraph.join(" ")});paragraph=[];}};
+  for(let i=0;i<sourceLines.length;i++){
+   const raw=sourceLines[i]??"",trim=raw.trim();
+   if(!trim){flush();continue;}
+   if(new RegExp("^"+String.fromCharCode(96).repeat(3)).test(trim)){flush();const code:string[]=[];i++;while(i<sourceLines.length&&!new RegExp("^"+String.fromCharCode(96).repeat(3)).test((sourceLines[i]??"").trim())){code.push(sourceLines[i]??"");i++;}blocks.push({type:"code",text:code.join("\n")});continue;}
+   const heading=trim.match(/^(#{1,4})\s+(.+)$/);if(heading){flush();blocks.push({type:"heading",level:heading[1].length,text:heading[2]});continue;}
+   if(/^(-{3,}|\*{3,}|_{3,})$/.test(trim)){flush();blocks.push({type:"rule"});continue;}
+   const quote=trim.match(/^>\s?(.*)$/);if(quote){flush();blocks.push({type:"quote",text:quote[1]});continue;}
+   const bullet=raw.match(/^(\s*)([-*+])\s+(.+)$/);if(bullet){flush();blocks.push({type:"bullet",level:Math.min(3,Math.floor(bullet[1].length/2)),text:bullet[3]});continue;}
+   const ordered=raw.match(/^(\s*)(\d+)[.)]\s+(.+)$/);if(ordered){flush();blocks.push({type:"ordered",level:Math.min(3,Math.floor(ordered[1].length/2)),number:ordered[2],text:ordered[3]});continue;}
+   if(trim.startsWith("|")){
+    flush();const rows:string[][]=[];
+    while(i<sourceLines.length&&(sourceLines[i]??"").trim().startsWith("|")){
+     const cells=(sourceLines[i]??"").trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
+     if(!cells.every(cell=>/^:?-{3,}:?$/.test(cell)))rows.push(cells);i++;
+    }
+    i--;if(rows.length)blocks.push({type:"table",rows});continue;
+   }
+   paragraph.push(trim);
+  }
+  flush();
+  const makePage=()=>{
+   const p=pdf.addPage([pageWidth,pageHeight]);
+   p.drawText("AUTONOMIQ",{x:left,y:pageHeight-34,size:9,font:bold,color:brand});
+   p.drawText("WORKFLOW REPORT",{x:pageWidth-right-112,y:pageHeight-34,size:8,font:bold,color:muted});
+   p.drawLine({start:{x:left,y:pageHeight-43},end:{x:pageWidth-right,y:pageHeight-43},thickness:0.8,color:line});
+   return {page:p,y:pageHeight-76};
+  };
+  let current=makePage(),page=current.page,y=current.y;
+  const ensure=(height:number)=>{if(y-height<bottom){current=makePage();page=current.page;y=current.y;}};
+  const rich=(text:string,x:number,startY:number,maxWidth:number,size:number,baseFont:any,color:any,lineHeight:number)=>{
+   const pattern=/(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|\x60[^\x60]+\x60|\[[^\]]+\]\(https?:\/\/[^)]+\)|\s+|[^\s]+)/g;
+   const tokens=String(text??"").match(pattern)||[];let cursorX=x,cursorY=startY;
+   for(const rawToken of tokens){
+    const whitespace=/^\s+$/.test(rawToken);let token=rawToken,font=baseFont,tokenColor=color;
+    if(whitespace){token=" ";}else if(/^\*\*.*\*\*$|^__.*__$/.test(token)){font=bold;token=token.slice(2,-2);}
+    else if(/^\*.*\*$|^_.*_$/.test(token)){font=italic;token=token.slice(1,-1);}
+    else if(/^\x60.*\x60$/.test(token)){font=mono;token=token.slice(1,-1);tokenColor=muted;}
+    else if(/^\[[^\]]+\]\(https?:\/\/[^)]+\)$/.test(token)){const m=token.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);token=m?m[1]+" ("+m[2]+")":token;tokenColor=brand;}
+    token=safe(token);if(!token)continue;
+    const width=font.widthOfTextAtSize(token,size);
+    if(!whitespace&&cursorX+width>x+maxWidth&&cursorX>x){cursorY-=lineHeight;cursorX=x;}
+    if(!whitespace||cursorX>x){page.drawText(token,{x:cursorX,y:cursorY,size,font,color:tokenColor});cursorX+=width;}
+   }
+   return cursorY;
+  };
+  const drawText=(text:string,size:number,font:any,color:any,indent=0,lineHeight=size*1.55)=>{
+   const x=left+indent;const endY=rich(text,x,y,contentWidth-indent,size,font,color,lineHeight);y=endY-lineHeight;
+  };
+  const cleanTitle=safe(title).slice(0,140);
+  page.drawText(cleanTitle,{x:left,y,size:23,font:bold,color:ink});y-=29;
+  page.drawText("Generated "+new Date().toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}),{x:left,y,size:8.5,font:regular,color:muted});y-=22;
+  page.drawLine({start:{x:left,y},end:{x:pageWidth-right,y},thickness:2,color:brand});y-=22;
+  for(const block of blocks){
+   if(block.type==="heading"){
+    const level=Number(block.level||2),size=level===1?17:level===2?14:12;
+    ensure(size*2.5);y-=level===1?8:5;
+    drawText(stripInline(block.text),size,bold,level<=2?brand:ink,0,size*1.5);
+    if(level===1||level===2){page.drawLine({start:{x:left,y:y+4},end:{x:pageWidth-right,y:y+4},thickness:0.6,color:line});y-=5;}
+   }else if(block.type==="bullet"||block.type==="ordered"){
+    ensure(24);const indent=14+Number(block.level||0)*14;const marker=block.type==="bullet"?"-":String(block.number)+".";
+    page.drawText(marker,{x:left+Number(block.level||0)*14,y,size:10,font:bold,color:brand});
+    const endY=rich(block.text,left+indent,y,contentWidth-indent,10.2,regular,ink,15);y=endY-18;
+   }else if(block.type==="quote"){
+    ensure(48);const startY=y;const endY=rich(block.text,left+18,y,contentWidth-30,10,italic,muted,15);
+    page.drawRectangle({x:left,y:endY-7,width:3,height:startY-endY+18,color:brand});page.drawRectangle({x:left+3,y:endY-7,width:contentWidth-3,height:startY-endY+18,color:pale});y=endY-25;
+   }else if(block.type==="code"){
+    const codeLines=safe(block.text).split("\n");const height=Math.max(30,codeLines.length*13+16);ensure(height+8);
+    page.drawRectangle({x:left,y:y-height+5,width:contentWidth,height,color:pale,borderColor:line,borderWidth:0.5});
+    let cy=y-12;for(const codeLine of codeLines){const text=codeLine.slice(0,110);page.drawText(text,{x:left+10,y:cy,size:8.5,font:mono,color:ink});cy-=13;}y-=height+10;
+   }else if(block.type==="rule"){
+    ensure(16);page.drawLine({start:{x:left,y},end:{x:pageWidth-right,y},thickness:0.8,color:line});y-=15;
+   }else if(block.type==="table"){
+    const rows=block.rows as string[][];const cols=Math.min(6,Math.max(1,...rows.map(row=>row.length)));const colWidth=contentWidth/cols;
+    for(let ri=0;ri<rows.length;ri++){
+     ensure(26);const row=rows[ri];const rowHeight=ri===0?25:22;
+     page.drawRectangle({x:left,y:y-rowHeight+5,width:contentWidth,height:rowHeight,color:ri===0?brand:(ri%2===0?pale:white),borderColor:line,borderWidth:0.35});
+     for(let ci=0;ci<cols;ci++){const cell=safe(stripInline(row[ci]??"")).slice(0,Math.max(8,Math.floor(colWidth/4.4)));page.drawText(cell,{x:left+ci*colWidth+6,y:y-11,size:8,font:ri===0?bold:regular,color:ri===0?white:ink});}
+     y-=rowHeight;
+    }
+    y-=8;
+   }else{
+    ensure(30);drawText(stripInline(block.text),10.2,regular,ink,0,15);y-=3;
+   }
+  }
+  const allPages=pdf.getPages();
+  allPages.forEach((p,index)=>{p.drawLine({start:{x:left,y:42},end:{x:pageWidth-right,y:42},thickness:0.6,color:line});p.drawText("Generated by AUTONOMIQ",{x:left,y:27,size:8,font:regular,color:muted});const label=(index+1)+" / "+allPages.length;p.drawText(label,{x:pageWidth-right-bold.widthOfTextAtSize(label,8),y:27,size:8,font:bold,color:muted});});
   bytes=await pdf.save();mimeType="application/pdf";extension="pdf";
  }else{
   const paragraphs=[new Paragraph({text:title,heading:HeadingLevel.TITLE}),...full.split(/\\r?\\n/).map(line=>new Paragraph({children:[new TextRun(line)]}))];
