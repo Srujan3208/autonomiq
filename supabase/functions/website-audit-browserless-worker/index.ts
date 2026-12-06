@@ -221,48 +221,87 @@ const browserCode = `export default async ({page,context}) => {
  };
  const linksToVisit=[];
  const safeInteract=async(data)=>{
-  const details=[],handles=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  let tested=0,skipped=0,failures=0,needsConfirmation=0;
-  for(const el of handles.slice(0,40)){
-   const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",role:e.getAttribute("role")||"",ariaExpanded:e.getAttribute("aria-expanded"),ariaPressed:e.getAttribute("aria-pressed"),ariaSelected:e.getAttribute("aria-selected"),ariaControls:e.getAttribute("aria-controls"),disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
-   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
-   const inPrimaryNav=await el.evaluate(e=>!!e.closest("nav,aside,[role=navigation],.side-nav,.sidebar")&&e.getAttribute("role")!=="tab").catch(()=>false);
-   if(inPrimaryNav)continue;
-   const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
-   const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
-   if(dangerous){needsConfirmation++;continue;}
-   if(!safe){skipped++;continue;}
-   try{
-    const originalTabLabel=meta.role==="tab"?await el.evaluate(e=>{const active=e.closest('[role="tablist"]')?.querySelector('[role="tab"][aria-selected="true"]');return active?(active.innerText||active.getAttribute("aria-label")||active.getAttribute("title")||"").trim().slice(0,100):null;}).catch(()=>null):null;
-    await el.click();await sleep(180);
-    const after=await el.evaluate(e=>({ariaExpanded:e.getAttribute("aria-expanded"),ariaPressed:e.getAttribute("aria-pressed"),ariaSelected:e.getAttribute("aria-selected")})).catch(()=>null);
-    let status="clicked-no-state-change";
-    if(after&&(after.ariaExpanded!==meta.ariaExpanded||after.ariaPressed!==meta.ariaPressed||after.ariaSelected!==meta.ariaSelected))status="state-change-observed";
-    if(meta.role==="tab"&&originalTabLabel&&originalTabLabel!==meta.label){
-     const tabs=await page.$$('[role="tab"]');
-     for(const tab of tabs){const label=await tab.evaluate(e=>(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100)).catch(()=>"");if(label===originalTabLabel){await tab.click().catch(()=>{});break;}}
-    }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
-     await el.click().catch(()=>{});
+  // Run the interaction audit inside the page to avoid hundreds of remote
+  // Puppeteer round-trips. Every candidate is inspected before any click.
+  return await page.evaluate(async()=>{
+   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+   const details=[];
+   const candidates=Array.from(document.querySelectorAll('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]'));
+   let tested=0,skipped=0,failures=0,needsConfirmation=0;
+   const maxSafeControls=16;
+   for(const el of candidates.slice(0,80)){
+    const meta={
+     label:(el.innerText||el.getAttribute("aria-label")||el.getAttribute("title")||"").trim().slice(0,100),
+     type:(el.getAttribute("type")||"").toLowerCase(),
+     role:el.getAttribute("role")||"",
+     ariaExpanded:el.getAttribute("aria-expanded"),
+     ariaPressed:el.getAttribute("aria-pressed"),
+     ariaSelected:el.getAttribute("aria-selected"),
+     ariaControls:el.getAttribute("aria-controls"),
+     disabled:!!el.disabled,
+     visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length)
+    };
+    if(!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
+    const inPrimaryNav=!!el.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')&&meta.role!=="tab";
+    if(inPrimaryNav){skipped++;continue;}
+    const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
+    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
+    if(dangerous){needsConfirmation++;continue;}
+    if(!safe){skipped++;continue;}
+    if(tested>=maxSafeControls){skipped++;continue;}
+    try{
+     const tablist=meta.role==="tab"?el.closest('[role="tablist"]'):null;
+     const originalTab=tablist?.querySelector('[role="tab"][aria-selected="true"]');
+     const originalTabLabel=originalTab?(originalTab.innerText||originalTab.getAttribute("aria-label")||originalTab.getAttribute("title")||"").trim().slice(0,100):null;
+     el.click();
+     await sleep(110);
+     const after={ariaExpanded:el.getAttribute("aria-expanded"),ariaPressed:el.getAttribute("aria-pressed"),ariaSelected:el.getAttribute("aria-selected")};
+     let status="clicked-no-state-change";
+     if(after.ariaExpanded!==meta.ariaExpanded||after.ariaPressed!==meta.ariaPressed||after.ariaSelected!==meta.ariaSelected)status="state-change-observed";
+     if(meta.role==="tab"&&originalTabLabel&&originalTabLabel!==meta.label){
+      const restore=Array.from(tablist?.querySelectorAll('[role="tab"]')||[]).find(tab=>(tab.innerText||tab.getAttribute("aria-label")||tab.getAttribute("title")||"").trim().slice(0,100)===originalTabLabel);
+      restore?.click();
+     }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
+      el.click();
+     }
+     tested++;
+     details.push({label:meta.label||"Safe control",status:status+"-restored",durationMs:110});
+    }catch(error){
+     failures++;
+     details.push({label:meta.label||"Safe control",status:"failed",reason:String(error?.message||error).slice(0,180)});
     }
-    tested++;details.push({label:meta.label||"Safe control",status:status+"-restored",durationMs:180});
    }
-   catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
-  }
-  skipped+=Math.max(0,handles.length-40);
-  let dropdownOptionsTested=0;
-  const selects=await page.$$('select');
-  for(let selectIndex=0;selectIndex<Math.min(8,selects.length);selectIndex++){
-   const select=selects[selectIndex];
-   const meta=await select.evaluate(el=>({label:(el.getAttribute("aria-label")||el.getAttribute("name")||el.getAttribute("id")||el.parentElement?.innerText||"").trim().slice(0,100),insideForm:!!el.closest("form"),disabled:!!el.disabled,value:el.value,options:Array.from(el.options).map(option=>({value:option.value,label:(option.textContent||"").trim()}))})).catch(()=>null);
-   if(!meta||meta.insideForm||meta.disabled||!/(filter|sort|view|category|status|type|page|limit)/i.test(meta.label))continue;
-   const option=meta.options.find(item=>item.value&&item.value!==meta.value);
-   if(!option)continue;
-   try{
-    await select.select(option.value);await sleep(120);await select.select(meta.value);
-    dropdownOptionsTested++;details.push({label:meta.label,status:"option-selected-and-restored",durationMs:120});
-   }catch(e){failures++;details.push({label:meta.label,status:"failed",reason:String(e.message||e).slice(0,180)});}
-  }
-  return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
+   skipped+=Math.max(0,candidates.length-80);
+   let dropdownOptionsTested=0;
+   const selects=Array.from(document.querySelectorAll("select"));
+   for(const select of selects.slice(0,4)){
+    const meta={
+     label:(select.getAttribute("aria-label")||select.getAttribute("name")||select.getAttribute("id")||select.parentElement?.innerText||"").trim().slice(0,100),
+     insideForm:!!select.closest("form"),
+     disabled:!!select.disabled,
+     value:select.value,
+     options:Array.from(select.options).map(option=>({value:option.value,label:(option.textContent||"").trim()}))
+    };
+    if(meta.insideForm||meta.disabled||!/(filter|sort|view|category|status|type|page|limit)/i.test(meta.label))continue;
+    const option=meta.options.find(item=>item.value&&item.value!==meta.value);
+    if(!option)continue;
+    try{
+     select.value=option.value;
+     select.dispatchEvent(new Event("input",{bubbles:true}));
+     select.dispatchEvent(new Event("change",{bubbles:true}));
+     await sleep(80);
+     select.value=meta.value;
+     select.dispatchEvent(new Event("input",{bubbles:true}));
+     select.dispatchEvent(new Event("change",{bubbles:true}));
+     dropdownOptionsTested++;
+     details.push({label:meta.label,status:"option-selected-and-restored",durationMs:80});
+    }catch(error){
+     failures++;
+     details.push({label:meta.label,status:"failed",reason:String(error?.message||error).slice(0,180)});
+    }
+   }
+   return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
+  });
  };
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
