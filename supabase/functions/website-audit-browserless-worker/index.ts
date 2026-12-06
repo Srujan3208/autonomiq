@@ -51,7 +51,7 @@ async function assertPublicHostname(hostname: string): Promise<void> {
   }
 }
 const browserCode = `export default async ({page,context}) => {
- const started=Date.now(), errors=[], failedRequests=[], abortedRequests=[], screenshots={}; let authAttempted=false,authSucceeded=false,challenge=false,authLoginUrl=null,authDestinationUrl=null; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const started=Date.now(), errors=Array.isArray(context.previousErrors)?context.previousErrors.slice(0,30):[], failedRequests=Array.isArray(context.previousFailedRequests)?context.previousFailedRequests.slice(0,30):[], abortedRequests=Array.isArray(context.previousAbortedRequests)?context.previousAbortedRequests.slice(0,50):[], screenshots={}; let authAttempted=false,authSucceeded=false,challenge=false,authLoginUrl=null,authDestinationUrl=null; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const publicHostCache=new Map();
  const allowedDomains=(Array.isArray(context.allowedDomains)?context.allowedDomains:[]).map(value=>String(value).toLowerCase());
  const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===192&&b===0&&(c===0||c===2))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
@@ -292,8 +292,16 @@ const browserCode = `export default async ({page,context}) => {
   }
  }
  const origin=new URL(context.targetUrl).origin;
- const pageData=[];
- const visited=new Set();
+ const cursor=context.cursor&&typeof context.cursor==="object"?context.cursor:{};
+ const completedSections=new Set(Array.isArray(cursor.completedSections)?cursor.completedSections.map(value=>String(value).trim().toLowerCase()):[]);
+ const completedUrls=new Set(Array.isArray(cursor.completedUrls)?cursor.completedUrls.map(String):[]);
+ const linksToVisit=Array.isArray(cursor.queuedUrls)?cursor.queuedUrls.filter(value=>typeof value==="string"&&value.length<2048):[];
+ const queuedLinks=new Set(linksToVisit);
+ const visited=new Set(completedUrls);
+ const pages=Array.isArray(context.previousPages)?context.previousPages.slice(0,100):[];
+ const homeDone=cursor.homeDone===true;
+ const batchSize=Math.max(2,Math.min(5,Number(context.batchSize)||4));
+ let batchProcessed=0;
  const inspect=async()=>{
   const data=await page.evaluate(()=>({
    title:document.title||"",url:location.href,
@@ -310,18 +318,17 @@ const browserCode = `export default async ({page,context}) => {
   const status=pageData.length===0?null:null;
   return data;
  };
- const linksToVisit=[];
  const safeInteract=async(data,pageNumber=1)=>{
   const details=[];
   let tested=0,skipped=0,failures=0,needsConfirmation=0,dropdownOptionsTested=0;
   const candidates=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  const maxSafeControls=6;
+  const maxSafeControls=4;
   for(const el of candidates.slice(0,100)){
    const meta=await el.evaluate(element=>{
     const label=(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,100);
     return {label,type:(element.getAttribute("type")||"").toLowerCase(),role:element.getAttribute("role")||"",ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected"),ariaControls:element.getAttribute("aria-controls"),disabled:!!element.disabled,visible:!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length),inPrimaryNav:!!element.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')};
    }).catch(()=>null);
-   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav){skipped++;continue;}
+   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav||/^(help|notifications?|profile|account|toggle sidebar|workspace menu)$/i.test(meta.label||"")){skipped++;continue;}
    const label=meta.label||"Unlabelled control";
    const navigationSafe=/^(view|open|explore|browse|learn|read more|see|show|hide|expand|collapse|next|previous)\\b/i.test(label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve/i.test(label)||
@@ -399,7 +406,6 @@ const browserCode = `export default async ({page,context}) => {
  if(initialSidebarExpanded)await sleep(450);
  await waitForAppReady();
  const first=await inspect();visited.add(page.url());
- const queuedLinks=new Set();
  const enqueueLinks=data=>{for(const a of (Array.isArray(data?.links)?data.links:[])){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(String(a.label||"")+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}};
  const maxPages=Math.max(1,Math.min(100,Number(context.maxPages||100)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
@@ -411,17 +417,28 @@ const browserCode = `export default async ({page,context}) => {
   screenshots[screenshotKey]=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
   if(context.progressUrl&&context.progressToken){
    try{
-    progressProbe.firstScreenshot=await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]});
+    progressProbe.firstScreenshot=await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(88,20+Math.round(65*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]});
    }catch(error){progressProbe.firstScreenshot={ok:false,error:String(error?.message||error).slice(0,300)};}
   }
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:[{device:"Desktop",maker:"Generic",group:"Per-page responsive sweep",width:1440,height:900,metrics:desktopMetrics}],interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
- const pages=[];
- const firstInteractions=await safeInteract(first);const afterFirstInteractions=await inspect();enqueueLinks(afterFirstInteractions);const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
+ let afterFirstInteractions=first;
+ if(!homeDone){
+  const firstInteractions=await safeInteract(first);
+  afterFirstInteractions=await inspect();
+  enqueueLinks(afterFirstInteractions);
+  pages.push(await collect(first,response,firstInteractions,true));
+  completedUrls.add(first.url);
+  batchProcessed++;
+ }else{
+  enqueueLinks(first);
+ }
  const appSectionsRaw=(Array.isArray(afterFirstInteractions.navItems)?afterFirstInteractions.navItems:first.navItems||[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^(home|dashboard)$/i.test(item.label));
  const appSections=appSectionsRaw.filter((item,index,all)=>all.findIndex(other=>String(other.label||"").trim().toLowerCase()===String(item.label||"").trim().toLowerCase())===index);
- for(let sectionIndex=0;sectionIndex<Math.min(appSections.length,maxPages-1);sectionIndex++){
+ for(let sectionIndex=0;sectionIndex<appSections.length&&batchProcessed<batchSize&&pages.length<maxPages;sectionIndex++){
   const section=appSections[sectionIndex];
+  const sectionKey=String(section.label||"").trim().toLowerCase();
+  if(completedSections.has(sectionKey))continue;
   try{
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000});
@@ -495,9 +512,12 @@ const browserCode = `export default async ({page,context}) => {
    }
   }catch(e){
    pages.push({url:context.targetUrl,section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The section could not be opened.",reason:String(e.message||e).slice(0,300)}]}});
+  }finally{
+   completedSections.add(sectionKey);
+   batchProcessed++;
   }
  }
- while(linksToVisit.length&&pages.length<maxPages){
+ while(linksToVisit.length&&batchProcessed<batchSize&&pages.length<maxPages){
   const href=linksToVisit.shift();if(!href||visited.has(href))continue;visited.add(href);
   try{
    const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:22000});
@@ -507,9 +527,17 @@ const browserCode = `export default async ({page,context}) => {
     pages.push({url:page.url(),title:"Authentication session expired",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:href,status:"failed",observedResult:"The protected destination redirected to the sign-in form.",reason:"Authentication could not be maintained while opening this destination."}]}});
     break;
    }
-   const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data,pages.length+1);pages.push(await collect(data,resp,interactions,false));
+   const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data,pages.length+1);pages.push(await collect(data,resp,interactions,false));completedUrls.add(href);batchProcessed++;
   }
-  catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",observedResult:"The page could not be loaded.",reason:String(e.message||e).slice(0,300)}]}});}
+  catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",observedResult:"The page could not be loaded.",reason:String(e.message||e).slice(0,300)}]}});completedUrls.add(href);batchProcessed++;}
+ }
+ const remainingSections=appSections.some(item=>!completedSections.has(String(item.label||"").trim().toLowerCase()));
+ const hasMore=(remainingSections||linksToVisit.length>0)&&pages.length<maxPages;
+ if(hasMore){
+  const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500)};
+  const nextProgress=Math.min(88,20+Math.round(65*pages.length/maxPages));
+  await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:nextProgress,label:"Saved exploration checkpoint · "+pages.length+" pages",detail:"This browser batch is complete. The authenticated audit is queued to resume from the saved section and URL cursor; no completed page needs to be repeated.",pageUrl:page.url()});
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  const findings=[];
  const home=pages[0];
@@ -599,7 +627,7 @@ const browserCode = `export default async ({page,context}) => {
  }
  const navigationSectionsTested=pages.filter(p=>p.section&&!["Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
  const expectedSections=Math.min(appSections.length,maxPages-1);
- const pagesDiscovered=Math.max(1,1+appSections.length+queuedLinks.size);
+ const pagesDiscovered=Math.max(1,appSections.length+completedUrls.size+linksToVisit.length);
  const pagesTested=pages.filter(p=>!["Navigation failed","Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
  const pageCrawlComplete=pagesTested>=Math.min(maxPages,pagesDiscovered)&&linksToVisit.length===0;
  const sectionCrawlComplete=navigationSectionsTested>=expectedSections;
