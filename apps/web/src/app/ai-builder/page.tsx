@@ -33,7 +33,7 @@ function requirementDetail(item: BuilderRequirement) {
   if (["integration","integration_permission","model_provider"].includes(String(item.type))) return item.message || (item.field ? `Grant the ${item.field} permission in the provider connection.` : "Connect this provider in Integrations and grant the listed permissions.");
   return item.message || item.reason || (item.field ? `Provide the ${item.field} value to continue.` : "Provide the requested information to continue.");
 }
-type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean; jobId?: string; requirements?: BuilderRequirement[] };
+type Message = { id: string | number; role: "user" | "assistant"; text: string; time: string; plan?: PlanResult; error?: boolean; jobId?: string; requirements?: BuilderRequirement[]; deliveryStatus?: "sent" | "processing" | "failed" };
 const examples = [
   { icon: "☀", title: "Daily WhatsApp greeting", prompt: "Every day at 8 AM, send the message Good morning to my WhatsApp number." , tag: "Scheduled" },
   { icon: "▤", title: "Capture new leads", prompt: "When someone submits my website form, add them to Google Sheets, send a WhatsApp welcome message and notify my sales team.", tag: "Lead management" },
@@ -572,7 +572,7 @@ export default function AIBuilderPage() {
         runId = String(runData.run?.id || runData.runId || "");
         runStatus = String(runData.run?.status || "queued");
         if (runId && !["succeeded","failed"].includes(runStatus)) {
-          for (let attempt=0; attempt<25; attempt++) {
+          for (let attempt=0; attempt<60; attempt++) {
             await new Promise(resolve=>window.setTimeout(resolve,1000));
             const statusResponse = await fetch("/api/runs",{cache:"no-store"}).catch(() => null);
             if (!statusResponse) continue;
@@ -587,7 +587,7 @@ export default function AIBuilderPage() {
       const next = {...plan,accepted:true,activated:activate || plan.activated,workflowId,runId};
       if (result?.draftId === draftId) setResult(next);
       setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m,plan:next} : m));
-      if (sendNow) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:runStatus==="succeeded"?"Gmail accepted the email send request. The workflow completed successfully.":runStatus==="failed"?"The email workflow failed before Gmail confirmed the send. "+runError:"Email workflow approved and queued. Check Activity for the final execution result; this is not yet a delivery confirmation.",time:initialTime(),error:runStatus==="failed"}]);
+      if (sendNow) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",deliveryStatus:runStatus==="succeeded"?"sent":runStatus==="failed"?"failed":"processing",text:runStatus==="succeeded"?"Email sent successfully. Gmail accepted the message and the workflow completed.":runStatus==="failed"?"The email could not be sent. "+runError:"Your email workflow is still processing. Gmail has not confirmed the send yet. Check Activity for the live result; do not approve this email again while the run is active.",time:initialTime(),error:runStatus==="failed"}]);
       else if (activate) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:plan.emailDraft?"Email schedule approved and activated. AUTONOMIQ will run it at the selected time.":"Workflow published and its configured triggers are active.",time:initialTime()}]);
     } catch (error) {
       setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not save workflow.",time:initialTime(),error:true}]);
@@ -719,7 +719,7 @@ export default function AIBuilderPage() {
                   <div className="builder-example-top"><b>{item.icon} &nbsp;{item.title}</b><span>{item.tag}</span></div><p>{item.prompt}</p>
                 </button>)}</div>}
               </div> : <div className="builder-messages">
-                {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""}`}>
+                {messages.map(m=><article id={`message-${m.id}`} key={m.id} className={`builder-message ${m.role} ${m.error?"error":""} ${m.deliveryStatus?`delivery-${m.deliveryStatus}`:""}`}>
                   <div className="builder-message-avatar">{m.role==="user"?<span style={{fontSize:9,fontWeight:700}}>YOU</span>:<Bot size={15}/>}</div>
                   <div className="builder-message-body"><div className="builder-message-meta">{m.role==="user"?"You":"AUTONOMIQ"} · {m.time}</div><div className="builder-message-bubble">{emailDraftForMessage(messages,m) ? "Complete the email details below in one step." : m.text}</div>
                     {m.jobId && m.requirements && !messages.slice(messages.findIndex(x=>x.id===m.id)+1).some(x=>x.role==="user") && <div className="builder-message-plan">
