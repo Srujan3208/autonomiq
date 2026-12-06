@@ -1031,6 +1031,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     origin = (urlparse(target).scheme, urlparse(target).hostname, urlparse(target).port)
     blocked_requests: list[str] = []
     auth_verified = False
+    auth_evidence = {"attempted": bool(auth_credentials), "verified": False}
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, args=[
@@ -1076,6 +1077,17 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             if username_field.count() == 0:
                 browser.close()
                 return _authentication_required_report(target, page.url, "The browser found a password field but could not identify a username or email field. This login form needs a supported selector or manual sign-in."), b"", screenshots
+            try:
+                auth_evidence["loginUrl"] = _safe_display_url(page.url)
+                auth_evidence["usernameFieldLabel"] = str(username_field.evaluate(
+                    "el => (el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || 'Username or email').trim()"
+                ))[:100]
+                auth_evidence["passwordFieldLabel"] = str(password_field.evaluate(
+                    "el => (el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || 'Password').trim()"
+                ))[:100]
+                screenshots["login-page-desktop.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
+            except Exception:
+                pass
             username_field.fill(str(auth_credentials.get("username") or ""))
             password_field.fill(str(auth_credentials.get("password") or ""))
             if on_progress:
@@ -1163,6 +1175,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     target, page.url,
                     "The login form disappeared, but Chromium could not verify a signed-in destination or session marker. The login is not marked successful. Check the website's redirect, complete any verification step, or provide the correct post-login start URL."
                 ), b"", screenshots
+            auth_evidence.update({"verified": True, "destinationUrl": _safe_display_url(page.url)})
             if on_progress:
                 on_progress(18, "authenticated_session", "Authenticated state verified from the destination route or session evidence. Continuing the protected-page audit in the same isolated browser context.", _live_screenshot(page), _safe_display_url(page.url))
         sitemap_pages = _discover_sitemap_urls(page, target, origin)
@@ -1449,7 +1462,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     )
     report = {
         "engine": "playwright-chromium-v2",
-        "authentication": {"attempted": bool(auth_credentials), "verified": bool(auth_verified)},
+        "authentication": {**auth_evidence, "attempted": bool(auth_credentials), "verified": bool(auth_verified)},
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "score": score, "testability": testability, "pagesAttempted": len(pages), "pagesTested": pages_tested,
         "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
