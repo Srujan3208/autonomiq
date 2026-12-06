@@ -604,7 +604,7 @@ export default function WebsiteAuditsPage() {
                         {Object.entries(result.screenshotUrls || {}).slice(0,50).map(([name,url]) => (
                           <a key={name} href={url} target="_blank" rel="noreferrer" style={{display:"block",minWidth:0,padding:8,border:"1px solid var(--audit-border,rgba(148,163,184,.22))",borderRadius:12,background:"rgba(15,23,42,.32)",color:"inherit",textDecoration:"none"}}>
                             <Image src={url} alt={"Browser evidence "+name} width={480} height={300} unoptimized style={{width:"100%",height:125,objectFit:"cover",borderRadius:7,display:"block"}}/>
-                            <span style={{display:"block",fontSize:11,marginTop:7,overflowWrap:"anywhere"}}>{name.replaceAll("-"," ").replace(/\\.jpg$/i,"")}</span>
+                            <span style={{display:"block",fontSize:11,marginTop:7,overflowWrap:"anywhere"}}>{name.replaceAll("-"," ").replace(/\.jpg$/i,"")}</span>
                           </a>
                         ))}
                       </div>
