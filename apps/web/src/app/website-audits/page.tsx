@@ -603,7 +603,10 @@ export default function WebsiteAuditsPage() {
 
             {result && active?.status === "completed" && (
               <div className="audit-results">
-                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className={"audit-dot " + (result.testability === "not_testable" ? "failed" : "completed")}/>{result.testability === "not_testable" ? "Not testable" : result.testability === "partial" ? "Partial test" : "Completed"}</span><button className="audit-button audit-download" onClick={()=>void downloadReport("audit")} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Functional audit + screenshots</button><button className="audit-button audit-download" onClick={()=>void downloadReport("performance")} disabled={downloading}><Download size={15}/> Performance report</button><button className="audit-button audit-download" onClick={()=>void downloadReport("guide")} disabled={downloading}><BookOpen size={15}/> Website user guide</button></div></div>
+                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className={"audit-dot " + (result.testability === "not_testable" ? "failed" : "completed")}/>{result.testability === "not_testable" ? "Not testable" : result.testability === "partial" ? "Partial test" : "Completed"}</span><button className="audit-button audit-download" onClick={()=>void downloadReport("audit")} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Functional audit + screenshots</button><button className="audit-button audit-download" onClick={()=>void downloadReport("performance")} disabled={downloading || !result.reports?.performance}><Download size={15}/> Performance report</button><button className="audit-button audit-download" onClick={()=>void downloadReport("guide")} disabled={downloading || !result.reports?.guide}><BookOpen size={15}/> Website user guide</button></div></div>
+                {(!result.reports?.performance || !result.reports?.guide) && <div className="audit-alert" style={{marginTop:14}}>
+                  This saved audit predates the three-document report format. Its old screenshots cannot be converted into missing per-page tablet/mobile evidence. Run a fresh audit to generate the redesigned audit report, performance report and user guide for the submitted website.
+                </div>}
                 <div className="audit-score-row">
                   <div className="audit-metric"><strong>{result.score === null || result.score === undefined ? "—" : result.score}<small style={{fontSize:11}}>{result.score === null || result.score === undefined ? "" : "/100"}</small></strong><span>{result.testability === "not_testable" ? "Not testable" : "Health score"}</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
@@ -630,7 +633,7 @@ export default function WebsiteAuditsPage() {
                       <h2>Captured browser evidence ({Object.entries(result.screenshotUrls || {}).length} screenshots)</h2>
                       <p className="audit-muted">Open any image to inspect the actual Chromium capture for that page and viewport.</p>
                       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:12}}>
-                        {Object.entries(result.screenshotUrls || {}).slice(0,50).map(([name,url]) => (
+                        {Object.entries(result.screenshotUrls || {}).map(([name,url]) => (
                           <a key={name} href={url} target="_blank" rel="noreferrer" style={{display:"block",minWidth:0,padding:8,border:"1px solid var(--audit-border,rgba(148,163,184,.22))",borderRadius:12,background:"rgba(15,23,42,.32)",color:"inherit",textDecoration:"none"}}>
                             <Image src={url} alt={"Browser evidence "+name} width={480} height={300} unoptimized style={{width:"100%",height:125,objectFit:"cover",borderRadius:7,display:"block"}}/>
                             <span style={{display:"block",fontSize:11,marginTop:7,overflowWrap:"anywhere"}}>{name.replaceAll("-"," ").replace(/\.jpg$/i,"")}</span>
@@ -681,7 +684,7 @@ export default function WebsiteAuditsPage() {
                     ) : <p className="audit-muted">The AI model was unavailable for this run. Browser actions and deterministic findings are still reported, but no AI conclusion is claimed.</p>}
                   </section>
                 )}
-                <p className="audit-muted">The PDF includes full-page and section screenshots, a website usage guide, device results, individual interaction outcomes, timings, the AI agent explanation and prioritized fixes.</p>
+                <p className="audit-muted">The PDFs include every captured per-page desktop, tablet and mobile screenshot, desktop interaction evidence, the target website user guide, device results, timings, the AI agent explanation and prioritized fixes.</p>
                 {Object.entries(result.screenshotUrls || {}).length > 0 && (
                   <section className="audit-evidence-gallery">
                     <div className="audit-evidence-heading"><h2>Captured website images</h2><span>{Object.entries(result.screenshotUrls || {}).length} screenshots</span></div>
