@@ -131,7 +131,7 @@ export async function GET(request: Request) {
     const safeOptions = data.options && typeof data.options === "object"
       ? { ...data.options } as Record<string, unknown>
       : data.options;
-    if (safeOptions && typeof safeOptions === "object") delete safeOptions._progressTokenHash;
+    if (safeOptions && typeof safeOptions === "object") { delete safeOptions._progressTokenHash; delete safeOptions._progressScreenshotPaths; }
     const job = {
       ...data,
       options: safeOptions,
