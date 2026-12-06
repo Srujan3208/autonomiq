@@ -111,14 +111,28 @@ const browserCode = `export default async ({page,context}) => {
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
-  const userFields=await page["$"]('input[type="email"],input[autocomplete="username"],input[autocomplete="email"],input[placeholder*="email" i],input[aria-label*="email" i],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  const userSelectors=[
+   'input[type="email"]',
+   'input[autocomplete="username"]',
+   'input[autocomplete="email"]',
+   'input[placeholder*="email" i]',
+   'input[aria-label*="email" i]',
+   'input[name*="user" i]',
+   'input[name*="email" i]',
+   'input[id*="user" i]',
+   'input[id*="email" i]'
+  ];
   let user=null;
-  for(const field of userFields){
-   if(await field.isVisible().catch(()=>false)){
-    const meta=await field.evaluate(el=>({type:(el.getAttribute("type")||"").toLowerCase(),autocomplete:(el.getAttribute("autocomplete")||"").toLowerCase()})).catch(()=>({}));
-    if(meta.type==="email"||meta.autocomplete==="username"){user=field;break;}
-    if(!user)user=field;
-   }
+  for(const selector of userSelectors){
+   const field=await page.$(selector);
+   if(field&&await field.isVisible().catch(()=>false)){user=field;break;}
+  }
+  // Some sites use a generic text input for the username. Use it only when
+  // the login form has exactly one visible text field, avoiding search boxes.
+  if(!user){
+   const fallback=await page.$('form input[type="text"]');
+   const fallbackCount=await page.evaluate(()=>Array.from(document.querySelectorAll('form input[type="text"]')).filter(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length).length);
+   if(fallback&&fallbackCount===1&&await fallback.isVisible().catch(()=>false))user=fallback;
   }
   if(user){
    // Type through real keyboard events so controlled frameworks receive the same
