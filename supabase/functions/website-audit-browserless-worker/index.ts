@@ -544,8 +544,70 @@ const browserCode = `export default async ({page,context}) => {
  '<p class="foot">AUTONOMIQ · Performance observations from this browser session. Results vary with network, cache, browser and server conditions.</p>'+
  '</body></html>';
  await page.setContent(performanceHtml,{waitUntil:"domcontentloaded"});const performancePdf=await page.pdf({format:"A4",printBackground:true});const performancePdfBase64=toBase64(performancePdf);
- const guideSections=pages.map(p=>'<section><h2>'+htmlEscape(p.section||p.title||"Website section")+'</h2><p><b>Observed page:</b> '+htmlEscape(p.url)+'</p><p><b>Page title:</b> '+htmlEscape(p.title||"Not detected")+'</p><h3>Detected headings</h3><ul>'+((p.guide?.headings||[]).map(x=>'<li>'+htmlEscape(x)+'</li>').join("")||"<li>No semantic headings were detected</li>")+'</ul><h3>Detected navigation and controls</h3><ul>'+((p.guide?.controls||[]).slice(0,30).map(x=>'<li>'+htmlEscape(x.role+" · "+x.label)+'</li>').join("")||"<li>No controls detected</li>")+'</ul><h3>Forms</h3><ul>'+((p.guide?.forms||[]).map(form=>'<li>'+htmlEscape(form.method||"GET")+" form: "+(form.fields||[]).map(field=>htmlEscape(field.label+" ("+field.type+")")).join(", ")+'</li>').join("")||"<li>No forms detected</li>")+'</ul><p><b>How to use:</b> Use the website&#39;s visible navigation to open this section. Review the listed controls and follow the labels shown in the interface. This guide documents observed UI; it does not claim an action succeeded unless the audit evidence records it.</p></section>').join("");
- const guideHtml='<html><head><style>@page{size:A4;margin:18mm}body{font:12px Arial;color:#172033;line-height:1.5}h1{font-size:24px}h2{border-bottom:1px solid #dce2ec;padding-bottom:5px}section{page-break-inside:avoid;margin:22px 0}li{margin:3px 0}</style></head><body><h1>AUTONOMIQ Website User Guide</h1><p>Based on observed browser evidence for '+htmlEscape(context.targetUrl)+'.</p><p>This guide describes the pages, navigation, controls and forms that the browser actually detected. Undetected sections are marked as not verified.</p>'+guideSections+'<h2>Important limitations</h2><p>External messages, payments, account changes, form submissions and destructive actions are not executed by default. Obtain explicit authorization and use a dedicated test account before testing those actions.</p></body></html>';
+ const normalizeLabel=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+ const guideScreenshot=(name,caption)=>{
+  const image=screenshots[name];
+  if(!image)return "";
+  return '<figure class="shot"><img src="data:image/jpeg;base64,'+image+'" alt="'+htmlEscape(caption)+'"><figcaption><b>'+htmlEscape(caption)+'</b><small>'+htmlEscape(name)+'</small></figcaption></figure>';
+ };
+ const loginGuide=authAttempted?
+  '<section class="chapter"><h2>1. Signing in to this website</h2><p><b>Website login page:</b> '+htmlEscape(authLoginUrl||"Not recorded")+'</p><ol><li>Open the website login page and confirm the address bar shows the correct website domain.</li><li>Enter the email address or username registered with this website in its Email / Username field.</li><li>Enter the password you created for this website. Keep it private; AUTONOMIQ does not print it in this guide.</li><li>Select the website's Sign in / Log in button once and wait for the signed-in destination page to load.</li><li>Confirm that the login form has disappeared and the website workspace or dashboard is visible.</li></ol><div class="callout"><b>Result from this audit: '+(authSucceeded?"AUTHENTICATION VERIFIED":"AUTHENTICATION NOT VERIFIED")+'</b><br>Post-login destination: '+htmlEscape(authDestinationUrl||"Not recorded")+'. Credentials are never included in this PDF.</div>'+guideScreenshot("login-page","Actual website sign-in page before credentials were entered")+'</section>'
+  :'<section class="chapter"><h2>Signing in</h2><p>No login form was detected in the browser session. If this website requires an account, use the website's own Sign in link and the email/username and password registered with that website.</p></section>';
+ const guideSections=pages.map((p,index)=>{
+  const pageNo=index+1;
+  const sectionName=p.section||p.title||("Page "+pageNo);
+  const controls=p.guide?.controls||[];
+  const forms=p.guide?.forms||[];
+  const nav=p.guide?.navigation||[];
+  const headings=p.guide?.headings||[];
+  const actions=p.interactions?.details||[];
+  const controlRows=controls.map(control=>{
+   const action=actions.find(item=>normalizeLabel(item.label)===normalizeLabel(control.label));
+   const status=action?String(action.status||"unknown").replace(/_/g," "):"not tested";
+   const observed=action?(action.observedResult||action.reason||"No outcome detail was recorded."):"This control was detected but not individually exercised in this run.";
+   const screenshot=action?.screenshotName?guideScreenshot(action.screenshotName,"After clicking "+control.label+" · "+status):"";
+   const confirmation=action?.status==="needs_confirmation"?"<p class=\"warning\">Not clicked. This action needs explicit approval because it may change data, execute a workflow, send a message, publish content or consume credits.</p>":"";
+   return '<article class="control"><div class="control-head"><b>'+htmlEscape(control.label||"Unlabelled control")+'</b><span class="status '+htmlEscape(action?.status||"not_tested")+'">'+htmlEscape(status)+'</span></div><p><b>Control type:</b> '+htmlEscape(control.role||"control")+' · <b>Input type:</b> '+htmlEscape(control.type||"—")+'</p><p><b>Observed result:</b> '+htmlEscape(observed)+'</p>'+(action?.reason?'<p><b>Verification detail:</b> '+htmlEscape(action.reason)+'</p>':"")+confirmation+screenshot+'</article>';
+  }).join("");
+  const formHtml=forms.map((form,formIndex)=>'<div class="form"><b>Form '+(formIndex+1)+' · '+htmlEscape(form.method||"Unknown method")+'</b><ul>'+(form.fields||[]).map(field=>{
+   let instruction="Enter the value requested by the field label.";
+   if(field.type==="password")instruction="Enter the password created for this website. Never share it.";
+   else if(field.type==="email")instruction="Enter the email address registered with this website.";
+   else if(field.type==="checkbox"||field.type==="radio")instruction="Choose this option only when it matches your intended choice.";
+   else if(field.type==="file")instruction="Choose the file requested by the website and confirm it is the correct file before uploading.";
+   return '<li><b>'+htmlEscape(field.label||"Unlabelled field")+'</b> · '+htmlEscape(field.type||"text")+' · '+(field.required?"Required":"Optional")+'<br>'+htmlEscape(instruction)+'</li>';
+  }).join("")+'</ul><p class="muted">This audit inspected the form fields. It did not submit the form.</p></div>').join("");
+  const navigationHtml=nav.length?'<ul>'+nav.map(item=>'<li><b>'+htmlEscape(item.label||"Link")+'</b> — opens '+htmlEscape(item.href||"destination not recorded")+'</li>').join("")+'</ul>':'<p>No ordinary page links were extracted. Use the section navigation shown in the screenshot.</p>';
+  const headingHtml=headings.length?'<ul>'+headings.map(heading=>'<li>'+htmlEscape(heading)+'</li>').join("")+'</ul>':'<p>No semantic headings were detected on this page.</p>';
+  const pageShots=["desktop","tablet","mobile"].map(device=>guideScreenshot("section-"+String(pageNo).padStart(2,"0")+"-"+device,sectionName+" · "+device.toUpperCase()+" screenshot")).join("");
+  const interactionShots=actions.filter(action=>action.screenshotName&&screenshots[action.screenshotName]).map(action=>guideScreenshot(action.screenshotName,"Interaction result · "+action.label)).join("");
+  const interactionList=actions.map(action=>'<li><b>'+htmlEscape(action.label)+'</b> — '+htmlEscape(String(action.status||"unknown").replace(/_/g," "))+'<br><b>Observed:</b> '+htmlEscape(action.observedResult||action.reason||"No verified outcome.")+'</li>').join("");
+  const untested=controls.filter(control=>!actions.some(action=>normalizeLabel(action.label)===normalizeLabel(control.label))).length;
+  const routeInstruction=p.section?'From the website sidebar, select <b>'+htmlEscape(p.section)+'</b>.':'Open the page URL shown below.';
+  const failure=p.title==="Section navigation failed"||p.title==="Section content did not change"||p.title==="Authentication session expired";
+  return '<section class="chapter"><div class="eyebrow">Website page '+pageNo+' of '+pages.length+'</div><h2>'+htmlEscape(sectionName)+'</h2><p class="url">'+htmlEscape(p.url)+'</p>'+
+   '<div class="callout"><b>How to open this page</b><br>'+routeInstruction+'</div>'+
+   (failure?'<div class="warning"><b>Not verified:</b> '+htmlEscape((actions[0]||{}).reason||"The browser could not confirm this page or section.")+'</div>':"")+
+   '<h3>What this page contains</h3>'+headingHtml+
+   '<h3>Navigation options</h3>'+navigationHtml+
+   (formHtml?'<h3>Forms and fields</h3>'+formHtml:"")+
+   '<h3>Buttons, menus and controls</h3>'+(controlRows||'<p>No visible controls were extracted from this page.</p>')+
+   '<h3>Action summary</h3>'+(interactionList?'<ul>'+interactionList+'</ul>':'<p>No controls were individually clicked on this page.</p>')+
+   '<p class="muted">'+untested+' detected controls were not individually exercised. A detected label is not proof that the feature works.</p>'+
+   '<h3>Page screenshots · desktop → tablet → mobile</h3>'+(pageShots||'<p>No screenshot was saved for this page.</p>')+
+   (interactionShots?'<h3>Individual interaction screenshots</h3>'+interactionShots:"")+
+   '</section>';
+ }).join("");
+ const guideHtml='<!doctype html><html><head><meta charset="utf-8"><style>'+
+ '@page{size:A4;margin:18mm 16mm 20mm}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#172033;font-size:10px;line-height:1.6}h1{font-size:28px;line-height:1.2;margin:0 0 8px;color:#fff}h2{font-size:20px;color:#152544;margin:0 0 8px}h3{font-size:13px;color:#29456d;margin:18px 0 8px}p{margin:5px 0 9px}.cover{padding:28px;background:#101a33;border-radius:15px;color:#fff;margin-bottom:22px}.cover p{color:#d7e1f2}.eyebrow{font-size:8px;text-transform:uppercase;letter-spacing:1.4px;color:#0f9d8a;font-weight:bold;margin-bottom:8px}.url{font-size:8px;color:#667085;overflow-wrap:anywhere;border-bottom:1px solid #e4e9f1;padding-bottom:10px}.chapter{break-before:page;page-break-before:always}.callout{background:#f1f5ff;border:1px solid #dce5fa;border-radius:10px;padding:12px 14px;margin:12px 0}.warning{background:#fff7e8;border:1px solid #f2d39a;border-radius:9px;padding:10px 12px;color:#8a4b00}.control,.form{border:1px solid #e0e6ef;border-radius:10px;padding:11px 13px;margin:9px 0;break-inside:avoid}.control-head{display:flex;justify-content:space-between;gap:10px;align-items:center}.status{font-size:8px;text-transform:uppercase;font-weight:bold;padding:3px 7px;border-radius:20px;background:#edf2f8;color:#475467}.status.passed{background:#e7f7ef;color:#087443}.status.needs_confirmation,.status.no_change,.status.failed,.status.not_tested{background:#fff2e0;color:#945000}.shot{margin:10px 0 15px;padding:9px;border:1px solid #dce3ef;border-radius:10px;break-inside:avoid;page-break-inside:avoid}.shot img{width:100%;height:auto;max-height:220mm;object-fit:contain;display:block;border-radius:6px;background:#f4f6fa}.shot figcaption{font-size:9px;margin-top:7px;color:#344054}.shot small{display:block;font-size:8px;color:#667085;overflow-wrap:anywhere}.muted{font-size:8px;color:#667085}li{margin:5px 0}.foot{border-top:1px solid #e2e8f0;padding-top:9px;margin-top:25px;font-size:8px;color:#667085}'+
+ '</style></head><body>'+
+ '<section class="cover"><div class="eyebrow">AUTONOMIQ · Website-specific operating instructions</div><h1>Website user guide</h1><p>'+htmlEscape(context.targetUrl)+'</p><p>Generated from actual browser observations, screenshots and safe interaction results. This is a guide to the submitted website, not to AUTONOMIQ.</p></section>'+
+ '<h2>How to use this guide</h2><p>Each chapter corresponds to a page or application section detected during the audit. Follow the navigation instruction, review the screenshot, then use the control-by-control results. The status beside each control shows whether Chromium verified a visible result, found no change, encountered an error, or held the action for approval.</p>'+
+ loginGuide+
+ '<h2>Website navigation overview</h2><p>'+htmlEscape(pages.filter(p=>p.section).map(p=>p.section).join(" · ")||"No sidebar sections were confirmed")+'</p>'+
+ guideSections+
+ '<section class="chapter"><h2>Actions that need approval</h2><p>Buttons that can create records, execute workflows, generate paid AI output, send messages, upload private files, publish content, make payments or change account settings are not clicked automatically. Review the exact control and its expected effect before authorizing it. If a website generates images or other AI content, this audit will show the generation control and its screenshot but will not spend credits without a separate explicit approval.</p><h2>Coverage and limitations</h2><p>Pages discovered: '+htmlEscape(coverage.pagesDiscovered)+' · Pages inspected: '+htmlEscape(pagesTested)+' · Sections inspected: '+htmlEscape(coverage.navigationSectionsTested)+' / '+htmlEscape(coverage.navigationSectionsDiscovered)+'.</p><p>Unvisited pages, failed navigation, CAPTCHA, MFA, SSO, bot protection and controls that were not individually exercised are not represented as verified instructions. Forms are inspected but not submitted.</p><p class="foot">AUTONOMIQ · Website-specific user guide generated from this browser session. Credentials and sensitive form values are excluded.</p></section>'+
+ '</body></html>';
  await page.setContent(guideHtml,{waitUntil:"domcontentloaded"});const guidePdf=await page.pdf({format:"A4",printBackground:true});const guidePdfBase64=toBase64(guidePdf);
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
  return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshots,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,elapsedMs:Date.now()-started};
