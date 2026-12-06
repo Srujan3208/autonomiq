@@ -51,7 +51,7 @@ async function assertPublicHostname(hostname: string): Promise<void> {
   }
 }
 const browserCode = `export default async ({page,context}) => {
- const started=Date.now(), errors=[], failedRequests=[]; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const started=Date.now(), errors=[], failedRequests=[], abortedRequests=[]; let authAttempted=false,authSucceeded=false,challenge=false; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const publicHostCache=new Map();
  const allowedDomains=(Array.isArray(context.allowedDomains)?context.allowedDomains:[]).map(value=>String(value).toLowerCase());
  const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===192&&b===0&&(c===0||c===2))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
@@ -92,9 +92,29 @@ const browserCode = `export default async ({page,context}) => {
    return await request.continue();
   }catch{return await request.abort("blockedbyclient").catch(()=>{});}
  });
- page.on("console",m=>{if(m.type()==="error"&&errors.length<30)errors.push(String(m.text()).slice(0,400));});
+ page.on("console",m=>{
+  if(m.type()!=="error"||errors.length>=30)return;
+  const message=String(m.text()).slice(0,400);
+  if(!authSucceeded&&(/\\b401\\b|status of 401/i.test(message)))return;
+  errors.push(message);
+ });
  page.on("pageerror",e=>{if(errors.length<30)errors.push(String(e.message||e).slice(0,400));});
- page.on("requestfailed",r=>{if(failedRequests.length<30)failedRequests.push({url:r.url().slice(0,1000),error:String(r.failure()?.errorText||"failed").slice(0,200)});});
+ page.on("response",r=>{
+  if(authSucceeded&&r.status()>=400&&errors.length<30){
+   const detail="HTTP "+r.status()+" "+r.request().method()+" "+r.url().slice(0,700);
+   if(!errors.some(item=>item.includes(r.url())))errors.push(detail);
+  }
+ });
+ page.on("requestfailed",r=>{
+  const error=String(r.failure()?.errorText||"failed").slice(0,200);
+  const resourceType=r.resourceType();
+  const entry={url:r.url().slice(0,1000),error,resourceType};
+  if(error==="net::ERR_ABORTED"&&["image","stylesheet","font","document"].includes(resourceType)){
+   if(abortedRequests.length<50)abortedRequests.push(entry);
+   return;
+  }
+  if(failedRequests.length<30)failedRequests.push(entry);
+ });
  const safeText=async()=>await page.evaluate(()=>document.body?.innerText?.slice(0,8000)||"");
  const visiblePasswordField=async()=>{const fields=await page.$$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
@@ -102,7 +122,6 @@ const browserCode = `export default async ({page,context}) => {
  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
- let authAttempted=false,authSucceeded=false,challenge=false;
  const password=await visiblePasswordField();
  if(password){
   if(!context.auth?.username||!context.auth?.password){
@@ -401,7 +420,7 @@ const browserCode = `export default async ({page,context}) => {
  const guideHtml='<html><head><style>@page{size:A4;margin:18mm}body{font:12px Arial;color:#172033;line-height:1.5}h1{font-size:24px}h2{border-bottom:1px solid #dce2ec;padding-bottom:5px}section{page-break-inside:avoid;margin:22px 0}li{margin:3px 0}</style></head><body><h1>AUTONOMIQ Website User Guide</h1><p>Based on observed browser evidence for '+htmlEscape(context.targetUrl)+'.</p><p>This guide describes the pages, navigation, controls and forms that the browser actually detected. Undetected sections are marked as not verified.</p>'+guideSections+'<h2>Important limitations</h2><p>External messages, payments, account changes, form submissions and destructive actions are not executed by default. Obtain explicit authorization and use a dedicated test account before testing those actions.</p></body></html>';
  await page.setContent(guideHtml,{waitUntil:"domcontentloaded"});const guidePdf=await page.pdf({format:"A4",printBackground:true});const guidePdfBase64=toBase64(guidePdf);
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
- return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,screenshots,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
+ return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshots,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
 };`;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
