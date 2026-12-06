@@ -377,7 +377,16 @@ Deno.serve(async(req)=>{
     auth=JSON.parse(authSecret);
    }
    addEvent("Launching Browser","Starting managed Chromium through Browserless Cloud.");
-   await admin.from("website_audit_jobs").update({stage:"launching_browser",progress:8,events,updated_at:stamp()}).eq("id",row.id);
+   if(auth)addEvent("Resuming authenticated session","Using the encrypted one-time sign-in handoff; authentication will be confirmed from the post-login browser state.");
+   await admin.from("website_audit_jobs").update({
+    stage:"launching_browser",
+    progress:auth?14:8,
+    events,
+    live_action:auth?"Secure sign-in received; Chromium is authenticating":"Launching managed Chromium",
+    live_page_url:auth?.loginUrl||row.target_url,
+    live_updated_at:stamp(),
+    updated_at:stamp()
+   }).eq("id",row.id);
    const options=row.options&&typeof row.options==="object"?row.options:{};
    const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
    const target = new URL(row.target_url);
@@ -467,9 +476,31 @@ Deno.serve(async(req)=>{
    processed.push({id:row.id,status:"completed",pages:pages.length,findings:findings.length});
   }catch(error){
    const code=String((error as any)?.code||"BROWSERLESS_AUDIT_FAILED"),message=String(error instanceof Error?error.message:"Browser audit failed").slice(0,500);
-   addEvent("Browser audit failed",message,"waiting");
    const attempts=Number(row.attempt_count)||1,failed=attempts>=Number(row.max_attempts||3);
-   await admin.from("website_audit_jobs").update({status:failed?"failed":"queued",stage:failed?"failed":"queued",progress:0,lease_expires_at:null,next_attempt_at:new Date(Date.now()+(failed?0:120000)).toISOString(),error:{code,message},events,finished_at:failed?stamp():null,updated_at:stamp()}).eq("id",row.id);
+   addEvent(failed?"Browser audit failed":"Browser audit retry scheduled",message,"waiting");
+   // Keep encrypted credentials only while a retry is possible. On terminal
+   // failure, destroy the Vault handoff and require the user to enter it again.
+   if(failed&&row.auth_session_id){
+    await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id}).catch(()=>({error:"cleanup failed"}));
+   }
+   const update={
+    status:failed?"failed":"queued",
+    stage:failed?"failed":"queued",
+    progress:0,
+    lease_expires_at:null,
+    next_attempt_at:new Date(Date.now()+(failed?0:120000)).toISOString(),
+    error:{code,message},
+    events,
+    live_action:row.auth_session_id
+      ?(failed?"Authenticated browser resume failed; re-enter credentials to retry":"Authenticated browser timed out; retry scheduled")
+      :(failed?"Browser audit failed":"Browser audit timed out; retry scheduled"),
+    live_updated_at:stamp(),
+    auth_session_id:failed?null:row.auth_session_id,
+    auth_session_expires_at:failed?null:row.auth_session_expires_at,
+    finished_at:failed?stamp():null,
+    updated_at:stamp()
+   };
+   await admin.from("website_audit_jobs").update(update).eq("id",row.id);
    processed.push({id:row.id,status:failed?"failed":"queued",code});
   }
  }
