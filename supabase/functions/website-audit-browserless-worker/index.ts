@@ -401,8 +401,11 @@ const browserCode = `export default async ({page,context}) => {
    if(!clicked){
     // Retry once after waiting for React hydration and opening the sidebar.
     await sleep(1200);
-    const expandAgain=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
-    if(expandAgain&&await expandAgain.isVisible().catch(()=>false)){await expandAgain.click().catch(()=>null);await sleep(350);}
+    const expandedAgain=await page.evaluate(()=>{
+     const button=Array.from(document.querySelectorAll("button")).find(element=>/expand sidebar|open sidebar/i.test((element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").trim())&&!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length)&&!element.disabled);
+     if(!button)return false;button.click();return true;
+    }).catch(()=>false);
+    if(expandedAgain)await sleep(350);
    }
    const clickedAgain=clicked||await page.evaluate(label=>{
     const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
