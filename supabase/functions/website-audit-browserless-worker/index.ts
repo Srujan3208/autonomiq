@@ -150,6 +150,14 @@ const browserCode = `export default async ({page,context}) => {
   },originalStyles).catch(()=>null);
   return shot;
  };
+ let progressProbe={configured:!!(context.progressUrl&&context.progressToken)};
+ if(progressProbe.configured){
+  try{
+   const probeResponse=await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"launching_browser",progress:8,label:"Live browser progress channel connected",detail:"The managed Chromium session is connected to the live evidence stream.",pageUrl:page.url()}),signal:AbortSignal.timeout(8000)});
+   const probeBody=await probeResponse.text();
+   progressProbe.channel={status:probeResponse.status,ok:probeResponse.ok,body:probeBody.slice(0,300)};
+  }catch(error){progressProbe.channel={ok:false,error:String(error?.message||error).slice(0,300)};}
+ }
  const visiblePasswordField=async()=>{const field=await page.$('input[type="password"]').catch(()=>null);if(field&&await field.isVisible().catch(()=>false))return field;return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
@@ -393,7 +401,11 @@ const browserCode = `export default async ({page,context}) => {
   const screenshotKey="section-"+String(evidenceIndex).padStart(2,"0")+"-desktop";
   screenshots[screenshotKey]=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
   if(context.progressUrl&&context.progressToken){
-   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+   try{
+    const screenshotResponse=await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]}),signal:AbortSignal.timeout(8000)});
+    const screenshotResponseBody=await screenshotResponse.text();
+    progressProbe.firstScreenshot={status:screenshotResponse.status,ok:screenshotResponse.ok,body:screenshotResponseBody.slice(0,300)};
+   }catch(error){progressProbe.firstScreenshot={ok:false,error:String(error?.message||error).slice(0,300)};}
   }
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:[{device:"Desktop",maker:"Generic",group:"Per-page responsive sweep",width:1440,height:900,metrics:desktopMetrics}],interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
@@ -722,7 +734,7 @@ const browserCode = `export default async ({page,context}) => {
  '</body></html>';
  await page.setContent(guideHtml,{waitUntil:"domcontentloaded"});const guidePdf=await page.pdf({format:"A4",printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:"<div></div>",footerTemplate:'<div style="font-family:Arial,sans-serif;font-size:8px;width:100%;padding:0 15mm;color:#667085;text-align:right">AUTONOMIQ · Confidential · Page <span class="pageNumber"></span> / <span class="totalPages"></span></div>',margin:{top:"18mm",bottom:"20mm",left:"15mm",right:"15mm"}});const guidePdfBase64=toBase64(guidePdf);
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
- return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshotNames:Object.keys(screenshots),pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,elapsedMs:Date.now()-started};
+ return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshotNames:Object.keys(screenshots),progressProbe,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,elapsedMs:Date.now()-started};
 };`;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
@@ -829,7 +841,7 @@ Deno.serve(async(req)=>{
    const screenshotPaths:any=latestOptions._progressScreenshotPaths&&typeof latestOptions._progressScreenshotPaths==="object"?{...latestOptions._progressScreenshotPaths}:{};
    const expectedScreenshotNames=Array.isArray(result.screenshotNames)?result.screenshotNames:[];
    const missingScreenshotNames=expectedScreenshotNames.filter((name:string)=>typeof screenshotPaths[name+".jpg"]!=="string");
-   if(missingScreenshotNames.length)throw new Error("Chromium captured "+missingScreenshotNames.length+" screenshots that could not be persisted to private storage. The report was not finalized with missing evidence.");
+   if(missingScreenshotNames.length)throw new Error("Chromium captured "+missingScreenshotNames.length+" screenshots that could not be persisted to private storage. Diagnostics: "+JSON.stringify(result.progressProbe||{}).slice(0,700)+". The report was not finalized with missing evidence.");
    const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
    if(typeof result.pdfBase64!=="string"||result.pdfBase64.length>40_000_000)throw new Error("Browser audit PDF is missing or exceeds the 40 MB evidence-report limit.");
    const pdfBytes=Uint8Array.from(atob(result.pdfBase64),c=>c.charCodeAt(0)),reportPath=base+"/report.pdf";
