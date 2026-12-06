@@ -209,21 +209,34 @@ const browserCode = `export default async ({page,context}) => {
  };
  const linksToVisit=[];
  const safeInteract=async(data)=>{
-  const details=[],handles=await page.$$('button,[role="button"],summary,[role="tab"]');
+  const details=[],handles=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
   let tested=0,skipped=0,failures=0,needsConfirmation=0;
-  for(const el of handles.slice(0,24)){
-   const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
+  for(const el of handles.slice(0,40)){
+   const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",role:e.getAttribute("role")||"",ariaExpanded:e.getAttribute("aria-expanded"),ariaPressed:e.getAttribute("aria-pressed"),ariaSelected:e.getAttribute("aria-selected"),ariaControls:e.getAttribute("aria-controls"),disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
    if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
-   const inPrimaryNav=await el.evaluate(e=>!!e.closest("nav,aside,[role=navigation],.side-nav,.sidebar")).catch(()=>false);
+   const inPrimaryNav=await el.evaluate(e=>!!e.closest("nav,aside,[role=navigation],.side-nav,.sidebar")&&e.getAttribute("role")!=="tab").catch(()=>false);
    if(inPrimaryNav)continue;
-   const safe=/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
+   const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
    if(dangerous){needsConfirmation++;continue;}
    if(!safe){skipped++;continue;}
-   try{await el.click();await sleep(160);tested++;details.push({label:meta.label||"Safe control",status:"clicked",durationMs:160});}
+   try{
+    const originalTabLabel=meta.role==="tab"?await el.evaluate(e=>{const active=e.closest('[role="tablist"]')?.querySelector('[role="tab"][aria-selected="true"]');return active?(active.innerText||active.getAttribute("aria-label")||active.getAttribute("title")||"").trim().slice(0,100):null;}).catch(()=>null):null;
+    await el.click();await sleep(180);
+    const after=await el.evaluate(e=>({ariaExpanded:e.getAttribute("aria-expanded"),ariaPressed:e.getAttribute("aria-pressed"),ariaSelected:e.getAttribute("aria-selected")})).catch(()=>null);
+    let status="clicked-no-state-change";
+    if(after&&(after.ariaExpanded!==meta.ariaExpanded||after.ariaPressed!==meta.ariaPressed||after.ariaSelected!==meta.ariaSelected))status="state-change-observed";
+    if(meta.role==="tab"&&originalTabLabel&&originalTabLabel!==meta.label){
+     const tabs=await page.$$('[role="tab"]');
+     for(const tab of tabs){const label=await tab.evaluate(e=>(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100)).catch(()=>"");if(label===originalTabLabel){await tab.click().catch(()=>{});break;}}
+    }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
+     await el.click().catch(()=>{});
+    }
+    tested++;details.push({label:meta.label||"Safe control",status:status+"-restored",durationMs:180});
+   }
    catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
   }
-  skipped+=Math.max(0,handles.length-24);
+  skipped+=Math.max(0,handles.length-40);
   let dropdownOptionsTested=0;
   const selects=await page.$$('select');
   for(let selectIndex=0;selectIndex<Math.min(8,selects.length);selectIndex++){
@@ -233,11 +246,8 @@ const browserCode = `export default async ({page,context}) => {
    const option=meta.options.find(item=>item.value&&item.value!==meta.value);
    if(!option)continue;
    try{
-    await select.select(option.value);
-    await sleep(120);
-    await select.select(meta.value);
-    dropdownOptionsTested++;
-    details.push({label:meta.label,status:"option-selected-and-restored",durationMs:120});
+    await select.select(option.value);await sleep(120);await select.select(meta.value);
+    dropdownOptionsTested++;details.push({label:meta.label,status:"option-selected-and-restored",durationMs:120});
    }catch(e){failures++;details.push({label:meta.label,status:"failed",reason:String(e.message||e).slice(0,180)});}
   }
   return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
@@ -259,7 +269,7 @@ const browserCode = `export default async ({page,context}) => {
   await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(100);
   screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
-  return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
+  return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
  const screenshots={};
@@ -313,8 +323,12 @@ const browserCode = `export default async ({page,context}) => {
  }
  const navigationSectionsTested=pages.filter(p=>p.section&&!/navigation failed|navigation item unavailable/i.test(String(p.title||""))).length;
  const expectedSections=Math.min(appSections.length,maxPages-1);
- const crawlComplete=appSections.length>0?navigationSectionsTested>=expectedSections:queuedLinks.size>0&&pages.length>=Math.min(maxPages,1+queuedLinks.size);
- const coverage={pagesDiscovered:Math.max(1,1+appSections.length+queuedLinks.size),pagesTested:pages.length,navigationSectionsDiscovered:appSections.length,navigationSectionsTested,crawlLimit:maxPages,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.length,0),uniqueViewportProfilesTested:pages[0]?.responsiveChecks.length||0,crawlComplete};
+ const pagesDiscovered=Math.max(1,1+appSections.length+queuedLinks.size);
+ const pagesTested=pages.filter(p=>p.title!=="Navigation failed"&&p.title!=="Section navigation failed").length;
+ const pageCrawlComplete=pagesTested>=Math.min(maxPages,pagesDiscovered)&&linksToVisit.length===0;
+ const sectionCrawlComplete=navigationSectionsTested>=expectedSections;
+ const crawlComplete=pageCrawlComplete&&sectionCrawlComplete;
+ const coverage={pagesDiscovered,pagesTested,navigationSectionsDiscovered:appSections.length,navigationSectionsTested,crawlLimit:maxPages,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.length,0),uniqueViewportProfilesTested:pages[0]?.responsiveChecks.length||0,crawlComplete};
  if(!coverage.crawlComplete)findings.push({severity:"medium",category:"Coverage",title:"Application crawl incomplete",description:"The crawler discovered "+coverage.pagesDiscovered+" sections or pages but inspected "+coverage.pagesTested+" within the configured limit.",evidence:"Inspected "+coverage.pagesTested+" of "+coverage.pagesDiscovered+" discovered destinations.",recommendation:"Increase the audit page limit or split the application into smaller audit scopes."});
  if(coverage.controlsFound>0&&coverage.controlsTested===0)findings.push({severity:"medium",category:"Coverage",title:"No interactive controls were exercised",description:"Visible controls were found but none passed the safe-interaction policy.",evidence:coverage.controlsFound+" visible controls detected; 0 safely interacted.",recommendation:"Review skipped controls and authorize specific non-destructive interactions."});
  if(errors.length)findings.push({severity:"medium",category:"Reliability",title:"Browser runtime errors detected",description:errors.length+" console or page errors were recorded.",evidence:errors.slice(0,5).join(" | "),recommendation:"Inspect browser runtime errors and fix the affected components."});
