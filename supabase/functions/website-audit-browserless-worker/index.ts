@@ -425,6 +425,15 @@ Deno.serve(async(req)=>{
    const pdfBytes=Uint8Array.from(atob(result.pdfBase64),c=>c.charCodeAt(0)),reportPath=base+"/report.pdf";
    const {error:pdfError}=await storage.upload(reportPath,pdfBytes,{contentType:"application/pdf",upsert:true,cacheControl:"0"});
    if(pdfError)throw new Error("Could not store the private PDF audit report.");
+   const reportPaths:any={audit:reportPath};
+   for(const [kind,key] of [["performance","performancePdfBase64"],["guide","guidePdfBase64"]]){
+    const encoded=(result as any)[key];
+    if(typeof encoded!=="string"||encoded.length>12_000_000)throw new Error("The "+kind+" PDF report is missing or exceeds the safe report size.");
+    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),path=base+"/"+kind+"-report.pdf";
+    const {error:uploadError}=await storage.upload(path,bytes,{contentType:"application/pdf",upsert:true,cacheControl:"0"});
+    if(uploadError)throw new Error("Could not store the private "+kind+" PDF report.");
+    reportPaths[kind]=path;
+   }
    const pages=Array.isArray(result.pages)?result.pages:[],findings=Array.isArray(result.findings)?result.findings:[];
    let aiAnalysis:any=null,aiProvider:string|undefined,aiModel:string|undefined;
    try{
@@ -438,7 +447,7 @@ Deno.serve(async(req)=>{
      if(parsed&&typeof parsed.executiveSummary==="string"){aiAnalysis={status:"passed",...parsed,provider:modelResult.provider,model:modelResult.model};aiProvider=modelResult.provider;aiModel=modelResult.model;}
     }
    }catch{}
-   const report={engine:"browserless-chromium-v1",score:result.score??null,pagesTested:pages.length,pagesAttempted:pages.length,testability:result.coverage?.crawlComplete?"testable":"partial",targetUrl:row.target_url,summary:"Inspected "+pages.length+" of "+(result.coverage?.pagesDiscovered||pages.length)+" discovered same-origin pages with managed Chromium. "+findings.length+" findings were recorded. "+(result.coverage?.crawlComplete?"The configured crawl completed.":"The crawl is partial; undiscovered or unvisited sections remain unverified.")+" Safe controls and reversible filters were checked. Forms are inspected but not submitted; purchases, messages, account changes and destructive actions require explicit authorization.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,coverage:result.coverage||{},viewportResults:pages.flatMap((p:any)=>p.responsiveChecks||[]),aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:pages.length,fallbackPages:aiAnalysis?0:pages.length,provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
+   const report={engine:"browserless-chromium-v1",score:result.score??null,pagesTested:pages.length,pagesAttempted:pages.length,testability:result.coverage?.crawlComplete?"testable":"partial",targetUrl:row.target_url,summary:"Inspected "+pages.length+" of "+(result.coverage?.pagesDiscovered||pages.length)+" discovered same-origin pages with managed Chromium. "+findings.length+" findings were recorded. "+(result.coverage?.crawlComplete?"The configured crawl completed.":"The crawl is partial; undiscovered or unvisited sections remain unverified.")+" Safe controls and reversible filters were checked. Forms are inspected but not submitted; purchases, messages, account changes and destructive actions require explicit authorization.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:result.coverage||{},viewportResults:pages.flatMap((p:any)=>p.responsiveChecks||[]),aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:pages.length,fallbackPages:aiAnalysis?0:pages.length,provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
    addEvent("Generating report","Saved screenshots and PDF evidence to private Supabase Storage.","done");
    const completed=stamp();
    await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,error:null,updated_at:completed}).eq("id",row.id);
