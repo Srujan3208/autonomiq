@@ -54,7 +54,8 @@ def process(client: Client, job: dict[str, Any]) -> dict[str, Any]:
 
 
 def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]:
-    from .website_audit import _make_pdf, run_website_audit
+    from .website_audit import run_website_audit
+    from .report_builder import build_audit_pdf, build_performance_pdf, build_usage_guide_pdf
     from .website_audit_agent import analyze_website_audit, build_control_planner
     workspace_id = str(uuid.UUID(str(row["workspace_id"])))
     job_id = str(uuid.UUID(str(row["id"])))
@@ -182,15 +183,22 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         }
         # Rebuild after the AI explanation is attached so the downloadable PDF
         # contains the same verified evidence and agent analysis as the live UI.
-        pdf = _make_pdf(report, screenshots)
+        pdf = build_audit_pdf(report, screenshots)
         report_path = f"{base}/website-audit-report.pdf"
         storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "true"})
+        performance_path = f"{base}/website-performance-report.pdf"
+        performance_pdf = build_performance_pdf(report)
+        storage.upload(performance_path, performance_pdf, {"content-type": "application/pdf", "upsert": "true"})
+        guide_path = f"{base}/website-user-guide.pdf"
+        guide_pdf = build_usage_guide_pdf(report, screenshots)
+        storage.upload(guide_path, guide_pdf, {"content-type": "application/pdf", "upsert": "true"})
         screenshot_paths = {}
         for name, content in screenshots.items():
             path = f"{base}/screenshots/{name}"
             storage.upload(path, content, {"content-type": "image/png", "upsert": "true"})
             screenshot_paths[name] = path
         report["screenshots"] = screenshot_paths
+        report["reports"] = {"audit": report_path, "performance": performance_path, "guide": guide_path}
         finished = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         client.table("website_audit_jobs").update({
             "status": "completed", "stage": "completed", "progress": 100,
