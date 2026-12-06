@@ -150,15 +150,41 @@ const browserCode = `export default async ({page,context}) => {
   },originalStyles).catch(()=>null);
   return shot;
  };
+ const persistedScreenshotNames=new Set(Object.keys(context.previousScreenshotUrls&&typeof context.previousScreenshotUrls==="object"?context.previousScreenshotUrls:{}).map(name=>name.replace(/\\.jpg$/i,"")+".jpg"));
  const sendProgress=async(payload)=>{
   if(!context.progressUrl||!context.progressToken)return {ok:false,error:"Progress endpoint or token was not supplied."};
   try{
-   return await page.evaluate(async ({url,payload})=>{
+   const safePayload={...payload};
+   const targetOrigin=new URL(context.targetUrl).origin;
+   if(typeof safePayload.pageUrl!=="string")safePayload.pageUrl=context.targetUrl;
+   else{
+    try{
+     const candidate=new URL(safePayload.pageUrl);
+     if(candidate.origin!==targetOrigin){
+      safePayload.pageUrl=context.targetUrl;
+      safePayload.detail=(String(safePayload.detail||"")+" Browser location was outside the audited origin; the page-level evidence retains the inspected destination.").slice(0,500);
+     }
+    }catch{safePayload.pageUrl=context.targetUrl;}
+   }
+   const result=await page.evaluate(async ({url,payload})=>{
     const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),mode:"cors",credentials:"omit"});
     const body=await response.text();
     return {status:response.status,ok:response.ok,body:body.slice(0,300)};
-   },{url:context.progressUrl,payload});
+   },{url:context.progressUrl,payload:safePayload});
+   if(result.ok&&safePayload.screenshotBase64&&safePayload.screenshotName){
+    try{if(JSON.parse(result.body||"{}").screenshotUpdated===true)persistedScreenshotNames.add(safePayload.screenshotName+".jpg");}catch{}
+   }
+   return result;
   }catch(error){return {ok:false,error:String(error?.message||error).slice(0,300)};}
+ };
+ const flushScreenshotEvidence=async()=>{
+  const entries=Object.entries(screenshots);
+  for(let index=0;index<entries.length;index++){
+   const [name,base64]=entries[index];
+   if(!base64||persistedScreenshotNames.has(name+".jpg"))continue;
+   const result=await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"saving_evidence",progress:Math.min(93,82+Math.round(10*(index+1)/Math.max(1,entries.length))),label:"Persisting screenshot evidence · "+(index+1)+"/"+entries.length,detail:"Saving a captured browser screenshot to private audit storage before report generation.",pageUrl:context.targetUrl,screenshotName:name,screenshotBase64:base64});
+   if(!result.ok)progressProbe.screenshotFlushError={name,status:result.status||null,error:result.error||result.body||"Upload failed"};
+  }
  };
  let progressProbe={configured:!!(context.progressUrl&&context.progressToken)};
  if(progressProbe.configured){
@@ -600,6 +626,7 @@ const browserCode = `export default async ({page,context}) => {
   const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],sectionAttempts:{...sectionAttempts},completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500)};
   const nextProgress=Math.min(88,20+Math.round(65*pages.length/maxPages));
   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:nextProgress,label:"Saved exploration checkpoint · "+pages.length+" pages",detail:"This browser batch is complete. The authenticated audit is queued to resume from the saved section and URL cursor; no completed page needs to be repeated.",pageUrl:page.url()});
+  await flushScreenshotEvidence();
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  const canonicalRoute=(value)=>{try{const u=new URL(String(value||context.targetUrl),context.targetUrl);u.hash="";while(u.pathname.length>1&&u.pathname.endsWith("/"))u.pathname=u.pathname.slice(0,-1);return u.origin+u.pathname+u.search;}catch{const raw=String(value||context.targetUrl).split("#")[0];return raw.endsWith("/")?raw.slice(0,-1):raw;}};
@@ -714,14 +741,17 @@ const browserCode = `export default async ({page,context}) => {
   await captureResponsiveSweep("Tablet",820,1180,68,responsiveStart,responsiveEnd);
   if(responsiveEnd<pages.length){
    const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"tablet",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
-   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+   await flushScreenshotEvidence();
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
   }
   const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:0,deviceMatrixDone:true};
+  await flushScreenshotEvidence();
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  await captureResponsiveSweep("Mobile",390,844,80,responsiveStart,responsiveEnd);
  if(responsiveEnd<pages.length){
   const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
+  await flushScreenshotEvidence();
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  }
@@ -934,6 +964,7 @@ const browserCode = `export default async ({page,context}) => {
  '</body></html>';
  const guidePdf=await renderPdf(guideHtml);const guidePdfBase64=toBase64(guidePdf);
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
+ await flushScreenshotEvidence();
  return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshotNames:Object.keys(screenshots),progressProbe,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,elapsedMs:Date.now()-started};
 };`;
 Deno.serve(async(req)=>{
