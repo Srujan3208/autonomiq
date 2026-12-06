@@ -55,8 +55,7 @@ Deno.serve(async (request: Request) => {
   const jobOptions = job.options && typeof job.options === "object" && !Array.isArray(job.options)
     ? { ...(job.options as Record<string, unknown>) }
     : {};
-  const preserveCheckpoint = jobOptions._resumeExistingAuditAfterAuth === true
-    && typeof jobOptions._auditCursor === "object"
+  const preserveCheckpoint = typeof jobOptions._auditCursor === "object"
     && jobOptions._auditCursor !== null
     && Array.isArray(jobOptions._partialPages);
   delete jobOptions._resumeExistingAuditAfterAuth;
