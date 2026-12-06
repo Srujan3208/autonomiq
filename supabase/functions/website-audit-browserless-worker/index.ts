@@ -273,7 +273,8 @@ const browserCode = `export default async ({page,context}) => {
     const busy=Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
     const currentPath="/"+location.pathname.split("/").filter(Boolean).join("/");
-    return currentPath!==expectedPath||(!busy&&alert)||(!busy&&!loginForm);
+    const sessionCookie=document.cookie.split(";").some(item=>/^\\s*sb-[a-z0-9-]+-auth-token(?:\\.\\d+)?=/i.test(item));
+    return currentPath!==expectedPath||(!busy&&alert)||(!busy&&!loginForm)||sessionCookie;
    },{timeout:35000},loginPath).catch(()=>null);
    const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    const submitState=submit?await submit.evaluate(el=>({
@@ -293,7 +294,7 @@ const browserCode = `export default async ({page,context}) => {
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).find(e=>visible(e)&&String(e.innerText||"").trim());
     const signedInControl=Array.from(document.querySelectorAll('a[href*="logout" i],a[href*="signout" i],button,[aria-label]')).some(element=>visible(element)&&/sign out|log out|logout/i.test((element.innerText||element.getAttribute("aria-label")||"").trim()));
-    const sessionMarker=(()=>{try{return Object.keys(localStorage).concat(Object.keys(sessionStorage)).some(key=>/(auth|session|token|supabase)/i.test(key));}catch{return false;}})();
+    const sessionMarker=(()=>{try{return Object.keys(localStorage).concat(Object.keys(sessionStorage)).some(key=>/(auth|session|token|supabase)/i.test(key))||document.cookie.split(";").some(item=>/^\\s*sb-[a-z0-9-]+-auth-token(?:\\.\\d+)?=/i.test(item));}catch{return false;}})();
     return {pathname:location.pathname,href:location.href,alertText:alert?String(alert.innerText||"").trim().slice(0,500):"",busy:Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||"")),signedInControl,sessionMarker};
    });
    const body=await safeText();
