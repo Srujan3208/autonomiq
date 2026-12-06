@@ -477,6 +477,7 @@ Deno.serve(async(req)=>{
   }catch(error){
    const code=String((error as any)?.code||"BROWSERLESS_AUDIT_FAILED"),message=String(error instanceof Error?error.message:"Browser audit failed").slice(0,500);
    const attempts=Number(row.attempt_count)||1,failed=attempts>=Number(row.max_attempts||3);
+   const timedOut=code==="23"||/timeout|timed out|signal timed out/i.test(message);
    addEvent(failed?"Browser audit failed":"Browser audit retry scheduled",message,"waiting");
    // Keep encrypted credentials only while a retry is possible. On terminal
    // failure, destroy the Vault handoff and require the user to enter it again.
@@ -497,8 +498,8 @@ Deno.serve(async(req)=>{
     error:{code,message},
     events,
     live_action:row.auth_session_id
-      ?(failed?"Authenticated browser resume failed; re-enter credentials to retry":"Authenticated browser timed out; retry scheduled")
-      :(failed?"Browser audit failed":"Browser audit timed out; retry scheduled"),
+      ?(failed?"Authenticated browser resume failed; re-enter credentials to retry":timedOut?"Authenticated browser timed out; retry scheduled":"Authenticated browser request failed; retry scheduled")
+      :(failed?"Browser audit failed":timedOut?"Browser audit timed out; retry scheduled":"Browser request failed; retry scheduled"),
     live_updated_at:stamp(),
     auth_session_id:failed?null:row.auth_session_id,
     auth_session_expires_at:failed?null:row.auth_session_expires_at,
