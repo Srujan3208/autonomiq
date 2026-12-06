@@ -266,7 +266,7 @@ const browserCode = `export default async ({page,context}) => {
    const loginPath="/"+new URL(initialUrl).pathname.split("/").filter(Boolean).join("/");
    // Start API and route waits before clicking. The original login route is
    // derived from the submitted site; do not assume every website uses /login.
-   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:18000}).catch(()=>null):Promise.resolve(null);
+   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:30000}).catch(()=>null):Promise.resolve(null);
    const routeTransitionPromise=page.waitForFunction(expectedPath=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
@@ -274,7 +274,7 @@ const browserCode = `export default async ({page,context}) => {
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
     const currentPath="/"+location.pathname.split("/").filter(Boolean).join("/");
     return currentPath!==expectedPath||(!busy&&alert)||(!busy&&!loginForm);
-   },{timeout:22000},loginPath).catch(()=>null);
+   },{timeout:35000},loginPath).catch(()=>null);
    const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    const submitState=submit?await submit.evaluate(el=>({
     visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length),
@@ -285,7 +285,10 @@ const browserCode = `export default async ({page,context}) => {
    if(submit&&submitState?.visible&&!submitState.disabled)await submit.click();
    else await password.press("Enter");
    const [authResponse]=await Promise.all([authResponsePromise,routeTransitionPromise]);
-   await sleep(350);
+   const authPayload=authResponse?await authResponse.json().catch(()=>null):null;
+   const authGuardSucceeded=Boolean(authResponse?.ok()&&authPayload?.ok===true&&typeof authPayload?.session?.access_token==="string"&&typeof authPayload?.session?.refresh_token==="string");
+   if(authGuardSucceeded)await page.waitForFunction(()=>{try{return Object.keys(localStorage).some(key=>/(auth|session|token|supabase)/i.test(key));}catch{return false;}},{timeout:12000}).catch(()=>null);
+   await sleep(250);
    const state=await page.evaluate(()=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).find(e=>visible(e)&&String(e.innerText||"").trim());
@@ -298,12 +301,13 @@ const browserCode = `export default async ({page,context}) => {
    const loginError=!!state.alertText||/incorrect password|invalid credentials|invalid login credentials|invalid email|wrong password|unable to sign in|could not sign in|sign[- ]in failed|login failed|authentication failed|email or password/i.test(body);
    const still=await visiblePasswordField();
    const currentLoginPath="/"+state.pathname.split("/").filter(Boolean).join("/");
-   authSucceeded=(currentLoginPath!==loginPath||state.signedInControl||state.sessionMarker)&&!still&&!challenge&&!state.busy&&!loginError;
+   authSucceeded=(!challenge&&!loginError)&&((authGuardSucceeded&&state.sessionMarker)||((currentLoginPath!==loginPath||state.signedInControl||state.sessionMarker)&&!still&&!state.busy));
    if(!authSucceeded){
     const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
     await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
     const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
-    return {requiresAuthentication:true,authMessage:String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
+    const authTransient=Boolean(state.busy&&!state.alertText&&!challenge&&!loginError&&!authResponse);
+    return {requiresAuthentication:true,authTransient,authMessage:authTransient?"The sign-in service is still processing. AUTONOMIQ will retry using the encrypted handoff without asking for credentials again.":String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
    }
    authLoginUrl=authLoginUrl||initialUrl;
    await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
@@ -1062,6 +1066,21 @@ Deno.serve(async(req)=>{
     throw Object.assign(new Error(message),{code:"BROWSERLESS_EXECUTION_FAILED"});
    }
    if(result.requiresAuthentication){
+    const transientAuth=result.authTransient===true&&Boolean(row.auth_session_id);
+    const attempts=Number(row.attempt_count)||1;
+    const maxAttempts=Number(row.max_attempts)||3;
+    if(transientAuth&&attempts<maxAttempts){
+     addEvent("Authentication still processing","The login service has not returned a final response. The encrypted sign-in handoff and completed browser checkpoints are retained; retrying without requesting credentials again.","waiting");
+     await admin.from("website_audit_jobs").update({
+      status:"queued",stage:"authenticating",progress:Math.max(14,Number(row.progress)||0),
+      lease_expires_at:null,next_attempt_at:new Date(Date.now()+20000).toISOString(),
+      auth_session_id:row.auth_session_id,auth_session_expires_at:row.auth_session_expires_at,
+      options:{...options,_progressTokenHash:null},
+      events,live_action:"Sign-in is still processing · retrying securely without another credential prompt",
+      live_page_url:String(result.url||row.target_url),live_updated_at:stamp(),error:null,updated_at:stamp()
+     }).eq("id",row.id);
+     processed.push({id:row.id,status:"queued",reason:"authentication_pending"});continue;
+    }
     if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
     addEvent(result.authAttempted?"Website sign-in was not confirmed":"Website sign-in required",String(result.authMessage||"Enter website credentials to continue."),"waiting");
     let liveScreenshotPath=row.live_screenshot_path||null;
@@ -1071,7 +1090,16 @@ Deno.serve(async(req)=>{
      const {error:imageError}=await admin.storage.from("autonomiq-artifacts").upload(imagePath,imageBytes,{contentType:"image/jpeg",upsert:true,cacheControl:"0"});
      if(!imageError)liveScreenshotPath=imagePath;
     }
-    await admin.from("website_audit_jobs").update({status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,options:{...options,_progressTokenHash:null,_progressScreenshotPaths:null,_auditCursor:null,_partialPages:null,_partialElapsedMs:null,_auditStartedAt:null,_partialErrors:null,_partialFailedRequests:null,_partialAbortedRequests:null},error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),live_action:result.authAttempted?"Credentials were entered, but the website did not confirm sign-in. They were erased; check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",live_updated_at:stamp(),updated_at:stamp()}).eq("id",row.id);
+    const preservedOptions={...options,_progressTokenHash:null};
+    await admin.from("website_audit_jobs").update({
+     status:"awaiting_credentials",stage:"awaiting_credentials",progress:20,attempt_count:0,
+     lease_expires_at:null,auth_session_id:null,auth_session_expires_at:null,
+     options:preservedOptions,
+     error:{code:"AUTH_REQUIRED",message:String(result.authMessage||"This website requires sign-in.")},
+     events,live_screenshot_path:liveScreenshotPath,live_page_url:String(result.url||row.target_url),
+     live_action:result.authAttempted?"Credentials were entered, but sign-in was not confirmed. Check the account or complete CAPTCHA/MFA/SSO.":"Sign-in page detected; credentials are required.",
+     live_updated_at:stamp(),updated_at:stamp()
+    }).eq("id",row.id);
     processed.push({id:row.id,status:"awaiting_credentials"});continue;
    }
    const {data:latestProgressJob}=await admin.from("website_audit_jobs").select("events,options").eq("id",row.id).maybeSingle();
