@@ -105,16 +105,23 @@ export async function GET(request: Request) {
         .createSignedUrl(data.live_screenshot_path, 3600);
       liveScreenshotUrl = signed?.signedUrl ?? null;
     }
-    const screenshotPaths = data.result && typeof data.result === "object" &&
+    const screenshotPaths = data.status === "completed" && data.result && typeof data.result === "object" &&
       data.result.screenshots && typeof data.result.screenshots === "object"
       ? Object.entries(data.result.screenshots as Record<string, unknown>)
           .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
-          .slice(0, 100)
+          .slice(0, 1500)
       : [];
-    const screenshotPairs = await Promise.all(screenshotPaths.map(async ([name, path]) => {
-      const { data: signed } = await supabase.storage.from("autonomiq-artifacts").createSignedUrl(path, 3600);
-      return signed?.signedUrl ? [name, signed.signedUrl] as const : null;
-    }));
+    const screenshotPairs: (readonly [string, string] | null)[] = [];
+    // Sign completed evidence in small batches. During a live run only the
+    // frequently refreshed live screenshot is signed, avoiding hundreds of
+    // redundant storage requests on every progress poll.
+    for (let offset = 0; offset < screenshotPaths.length; offset += 25) {
+      const batch = await Promise.all(screenshotPaths.slice(offset, offset + 25).map(async ([name, path]) => {
+        const { data: signed } = await supabase.storage.from("autonomiq-artifacts").createSignedUrl(path, 3600);
+        return signed?.signedUrl ? [name, signed.signedUrl] as const : null;
+      }));
+      screenshotPairs.push(...batch);
+    }
     const screenshotUrls = Object.fromEntries(screenshotPairs.filter(
       (entry): entry is readonly [string, string] => entry !== null
     ));
