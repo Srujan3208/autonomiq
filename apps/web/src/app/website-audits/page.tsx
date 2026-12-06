@@ -211,9 +211,13 @@ export default function WebsiteAuditsPage() {
   const browserTimedOut = activeError?.code === "23" || /signal timed out|browser.*timed out|HTTP 408|request has timed out/i.test(activeError?.message || "");
   const browserRequestRejected = activeError?.code === "BROWSERLESS_EXECUTION_FAILED" && /HTTP 400|HTTP 401|HTTP 403/i.test(activeError?.message || "");
   const isFullBrowserAudit = result?.engine === "playwright-chromium-v2" || result?.engine === "browserless-chromium-v1";
-  const finalScreenshotUrl = active?.liveScreenshotUrl ||
-    result?.screenshotUrls?.["desktop-home.png"] ||
-    Object.values(result?.screenshotUrls || {})[0] || null;
+  const finalScreenshotUrl = active?.status === "completed"
+    ? result?.screenshotUrls?.["desktop-home.png"] ||
+      Object.entries(result?.screenshotUrls || {}).find(([name]) => /page-01-desktop/i.test(name))?.[1] ||
+      active.liveScreenshotUrl || null
+    : active?.liveScreenshotUrl ||
+      result?.screenshotUrls?.["desktop-home.png"] ||
+      Object.values(result?.screenshotUrls || {})[0] || null;
 
 
   const refresh = useCallback(async () => {
@@ -439,7 +443,7 @@ export default function WebsiteAuditsPage() {
         body: JSON.stringify({
           targetUrl,
           options: {
-            maxPages: 20,
+            maxPages: 100,
             mobile: true,
             viewportProfiles: devicePresets.map(device => ({
               device: device.label, maker: device.maker, group: device.group,
@@ -500,12 +504,13 @@ export default function WebsiteAuditsPage() {
   const navigationBlocked = !!latestEvent?.detail && /navigation failed|not testable|could not be verified|could not render/i.test(latestEvent.detail);
   const liveStats = useMemo(() => {
     const details = timeline.map(event => event.detail || "");
-    const clicked = details.filter(detail => /^Clicked '/.test(detail)).length;
+    const noChange = details.filter(detail => /no observable state change/i.test(detail)).length;
+    const clicked = details.filter(detail => /^Clicked '/.test(detail) && !/no observable state change/i.test(detail)).length;
     const selected = details.filter(detail => /^Selected '/.test(detail)).length;
     const pages = details.filter(detail => /^Browser opened /.test(detail)).length;
     const confirmations = details.filter(detail => /^Needs your confirmation /.test(detail)).length;
     const failures = details.filter(detail => /^(Control .* failed:|Could not restore|Browser navigation failed)/.test(detail)).length;
-    return { clicked, selected, pages, confirmations, failures, actions: clicked + selected };
+    return { clicked, selected, pages, confirmations, failures, noChange, actions: clicked + selected };
   }, [timeline]);
   const livePhase = latestEvent?.detail || activeStage || "Waiting for the secure browser runner";
   useEffect(() => {
@@ -542,7 +547,7 @@ export default function WebsiteAuditsPage() {
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
               <div className="audit-options">
-                <div className="audit-scope-badge"><Globe2 size={14}/> Up to 16 app sections · 56-device home matrix + 8-device section checks</div>
+                <div className="audit-scope-badge"><Globe2 size={14}/> Up to 100 same-origin pages · desktop → tablet → mobile screenshots on every page · 56-device homepage matrix</div>
               </div>
               <button className="audit-button" type="submit" disabled={starting || !targetUrl.trim()}>
                 {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing live test…" : "Start live browser test"}
@@ -584,6 +589,7 @@ export default function WebsiteAuditsPage() {
                       <div><strong>{liveStats.pages}</strong><small>Pages opened</small></div>
                       <div><strong>{liveStats.actions}</strong><small>Actions completed</small></div>
                       <div><strong>{liveStats.confirmations}</strong><small>Need approval</small></div>
+                      <div><strong>{liveStats.noChange}</strong><small>Unverified actions</small></div>
                       <div><strong>{liveStats.failures}</strong><small>Action errors</small></div>
                     </div>}
                     {timeline.map((event,index)=>{const completedAction=event.status==="done"||Boolean(event.detail?.startsWith("Clicked '")||event.detail?.startsWith("Selected '")||event.detail?.startsWith("Loaded page ")||event.detail?.startsWith("Browser opened "));return <div className="audit-feed-item" key={`${event.at ?? active?.updated_at ?? "event"}-${index}`}><i className={"audit-feed-marker "+(completedAction?"done":event.status||"")}/><div><strong>{event.label}</strong><small>{event.detail || event.pageUrl || formatDate(event.at)}</small><time>{formatDate(event.at)}</time></div></div>})}
@@ -681,7 +687,10 @@ export default function WebsiteAuditsPage() {
                     <div className="audit-evidence-heading"><h2>Captured website images</h2><span>{Object.entries(result.screenshotUrls || {}).length} screenshots</span></div>
                     <p className="audit-muted">Real Chromium screenshots from each discovered page, visible section and device profile. Open any image to inspect it at full size.</p>
                     <div className="audit-evidence-grid">
-                      {Object.entries(result.screenshotUrls || {}).sort(([a],[b]) => a.localeCompare(b)).map(([name,url]) => (
+                      {Object.entries(result.screenshotUrls || {}).sort(([a],[b]) => {
+                        const rank = (name: string) => name.startsWith("interaction-") ? 3 : /mobile|phone/i.test(name) ? 2 : /tablet/i.test(name) ? 1 : /desktop|^section-|^page-/i.test(name) ? 0 : 4;
+                        return rank(a) - rank(b) || a.localeCompare(b);
+                      }).map(([name,url]) => (
                         <a className="audit-evidence-item" key={name} href={url} target="_blank" rel="noreferrer">
                           <img src={url} alt={"Website audit screenshot: " + name.replace(/[-_]/g," ")} loading="lazy"/>
                           <span>{name.replace(/[-_]/g," ").replace(/\.png$/i,"")}</span>
