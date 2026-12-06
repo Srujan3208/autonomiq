@@ -150,25 +150,34 @@ const browserCode = `export default async ({page,context}) => {
   },originalStyles).catch(()=>null);
   return shot;
  };
+ const sendProgress=async(payload)=>{
+  if(!context.progressUrl||!context.progressToken)return {ok:false,error:"Progress endpoint or token was not supplied."};
+  try{
+   return await page.evaluate(async ({url,payload})=>{
+    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),mode:"cors",credentials:"omit"});
+    const body=await response.text();
+    return {status:response.status,ok:response.ok,body:body.slice(0,300)};
+   },{url:context.progressUrl,payload});
+  }catch(error){return {ok:false,error:String(error?.message||error).slice(0,300)};}
+ };
  let progressProbe={configured:!!(context.progressUrl&&context.progressToken)};
  if(progressProbe.configured){
   try{
-   const probeResponse=await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"launching_browser",progress:8,label:"Live browser progress channel connected",detail:"The managed Chromium session is connected to the live evidence stream.",pageUrl:page.url()}),signal:AbortSignal.timeout(8000)});
-   const probeBody=await probeResponse.text();
-   progressProbe.channel={status:probeResponse.status,ok:probeResponse.ok,body:probeBody.slice(0,300)};
+   progressProbe.channel=await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"launching_browser",progress:8,label:"Live browser progress channel connected",detail:"The managed Chromium session is connected to the live evidence stream.",pageUrl:page.url()});
   }catch(error){progressProbe.channel={ok:false,error:String(error?.message||error).slice(0,300)};}
  }
  const visiblePasswordField=async()=>{const field=await page.$('input[type="password"]').catch(()=>null);if(field&&await field.isVisible().catch(()=>false))return field;return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
+ await page.setBypassCSP(true).catch(()=>{});
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
  const password=await visiblePasswordField();
  if(password){
   authLoginUrl=page.url();
   screenshots["login-page"]=await captureScreenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false}).catch(()=>null);
-  if(context.progressUrl&&context.progressToken&&screenshots["login-page"])await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"authenticating",progress:10,label:"Captured the website sign-in screen",detail:"Saved the actual sign-in page before entering credentials. No password or typed credential values are included in the screenshot.",pageUrl:page.url(),screenshotName:"login-page",screenshotBase64:screenshots["login-page"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+  if(context.progressUrl&&context.progressToken&&screenshots["login-page"])await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"authenticating",progress:10,label:"Captured the website sign-in screen",detail:"Saved the actual sign-in page before entering credentials. No password or typed credential values are included in the screenshot.",pageUrl:page.url(),screenshotName:"login-page",screenshotBase64:screenshots["login-page"]});
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
    const screenshotBase64=await captureScreenshot({type:"jpeg",quality:90,encoding:"base64"});
@@ -275,7 +284,7 @@ const browserCode = `export default async ({page,context}) => {
    if(context.progressUrl&&context.progressToken){
     const shot=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
     if(shot)screenshots["authenticated-session"]=shot;
-    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"authenticated_session",progress:18,label:"Authenticated session verified",detail:"Chromium confirmed the signed-in destination and resumed the protected website in the same browser session.",pageUrl:page.url(),screenshotName:"authenticated-session",screenshotBase64:shot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+    await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"authenticated_session",progress:18,label:"Authenticated session verified",detail:"Chromium confirmed the signed-in destination and resumed the protected website in the same browser session.",pageUrl:page.url(),screenshotName:"authenticated-session",screenshotBase64:shot});
    }
   }else{
    const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
@@ -321,7 +330,7 @@ const browserCode = `export default async ({page,context}) => {
     needsConfirmation++;
     const reason="Not clicked. This action may create, change, publish, send, execute or otherwise affect account data and requires explicit user approval.";
     details.push({label,status:"needs_confirmation",observedResult:reason,reason:"Requires explicit user approval before the browser can perform it."});
-    if(context.progressUrl&&context.progressToken)await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(74,25+tested),label:"Needs your confirmation · "+label,detail:reason,pageUrl:page.url()}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+    if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(74,25+tested),label:"Needs your confirmation · "+label,detail:reason,pageUrl:page.url()});
     continue;
    }
    const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(label)||navigationSafe;
@@ -355,7 +364,7 @@ const browserCode = `export default async ({page,context}) => {
     const status=changed?"passed":"no_change";
     details.push({label,status,observedResult,reason:restored?"The reversible state was restored after capturing evidence.":changed?"The browser observed a visible result.":"The click completed, but the browser could not verify an outcome.",durationMs:320,viewport:"Desktop 1440×900",screenshotName:screenshot?screenshotName:null});
     if(context.progressUrl&&context.progressToken&&screenshot){
-     await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(76,25+tested),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotName,screenshotBase64:screenshot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+     await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(76,25+tested),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotName,screenshotBase64:screenshot});
     }
    }catch(error){
     failures++;details.push({label,status:"failed",observedResult:"The browser could not complete this interaction.",reason:String(error?.message||error).slice(0,180)});
@@ -402,9 +411,7 @@ const browserCode = `export default async ({page,context}) => {
   screenshots[screenshotKey]=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
   if(context.progressUrl&&context.progressToken){
    try{
-    const screenshotResponse=await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]}),signal:AbortSignal.timeout(8000)});
-    const screenshotResponseBody=await screenshotResponse.text();
-    progressProbe.firstScreenshot={status:screenshotResponse.status,ok:screenshotResponse.ok,body:screenshotResponseBody.slice(0,300)};
+    progressProbe.firstScreenshot=await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]});
    }catch(error){progressProbe.firstScreenshot={ok:false,error:String(error?.message||error).slice(0,300)};}
   }
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:[{device:"Desktop",maker:"Generic",group:"Per-page responsive sweep",width:1440,height:900,metrics:desktopMetrics}],interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
@@ -484,7 +491,7 @@ const browserCode = `export default async ({page,context}) => {
    const pageResult=await collect(data,resp,interactions,false);
    pages.push(pageResult);
    if(context.progressUrl&&context.progressToken){
-    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(78,20+Math.round(55*pages.length/maxPages)),label:"Inspected "+(section.label||"website section"),detail:"Chromium opened "+(section.label||data.title)+" and captured desktop, tablet and mobile evidence.",pageUrl:data.url,screenshotName:"section-"+String(pages.length).padStart(2,"0")+"-desktop",screenshotBase64:screenshots["section-"+String(pages.length).padStart(2,"0")+"-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+    await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(78,20+Math.round(55*pages.length/maxPages)),label:"Inspected "+(section.label||"website section"),detail:"Chromium opened "+(section.label||data.title)+" and captured desktop, tablet and mobile evidence.",pageUrl:data.url,screenshotName:"section-"+String(pages.length).padStart(2,"0")+"-desktop",screenshotBase64:screenshots["section-"+String(pages.length).padStart(2,"0")+"-desktop"]});
    }
   }catch(e){
    pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The section could not be opened.",reason:String(e.message||e).slice(0,300)}]}});
@@ -524,7 +531,7 @@ const browserCode = `export default async ({page,context}) => {
  }
  const captureResponsiveSweep=async(device,width,height,progressValue)=>{
   if(context.progressUrl&&context.progressToken){
-   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]});
   }
   for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
    const pageResult=pages[pageIndex],pageNumber=pageIndex+1;
@@ -567,7 +574,7 @@ const browserCode = `export default async ({page,context}) => {
     if(metrics.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:device+" horizontal overflow on "+(pageResult.section||pageResult.title),description:"The rendered content exceeds the "+width+"px viewport width.",evidence:pageResult.url+" · scroll width "+metrics.scrollWidth+"px, viewport "+width+"px.",recommendation:"Fix fixed-width containers, overflowing tables, grids and unwrapped content at this breakpoint."});
     if(context.progressUrl&&context.progressToken){
      const shot=screenshots[screenshotKey];
-     await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:Math.min(92,progressValue+Math.round(18*pageNumber/Math.max(1,pages.length))),label:device+" screenshot · "+(pageResult.section||pageResult.title),detail:"Captured "+device.toLowerCase()+" view for page "+pageNumber+" of "+pages.length+".",pageUrl:pageResult.url,screenshotName:screenshotKey,screenshotBase64:shot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+     await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:Math.min(92,progressValue+Math.round(18*pageNumber/Math.max(1,pages.length))),label:device+" screenshot · "+(pageResult.section||pageResult.title),detail:"Captured "+device.toLowerCase()+" view for page "+pageNumber+" of "+pages.length+".",pageUrl:pageResult.url,screenshotName:screenshotKey,screenshotBase64:shot});
     }
    }catch(error){
     pageResult.responsiveChecks.push({device,maker:"Generic",group:"Per-page responsive sweep",width,height,metrics:null,error:String(error?.message||error).slice(0,240)});
@@ -579,7 +586,7 @@ const browserCode = `export default async ({page,context}) => {
  await captureResponsiveSweep("Mobile",390,844,80);
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  if(context.progressUrl&&context.progressToken){
-  await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"analyzing_results",progress:82,label:"Browser evidence collection completed",detail:"Collected "+pages.length+" page/section records and "+Object.keys(screenshots).length+" screenshots. Preparing findings and the three reports.",pageUrl:page.url(),screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+  await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"analyzing_results",progress:82,label:"Browser evidence collection completed",detail:"Collected "+pages.length+" page/section records and "+Object.keys(screenshots).length+" screenshots. Preparing findings and the three reports.",pageUrl:page.url(),screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]});
  }
  for(const p of pages){
   if(["Section navigation failed","Section content did not change","Authentication session expired","Navigation failed"].includes(String(p.title||""))){
@@ -799,10 +806,12 @@ Deno.serve(async(req)=>{
    // targets retain the strict same-origin + Google Fonts allowlist.
    const autonomiqTarget = target.hostname.toLowerCase() === "autonomiq-nu.vercel.app";
    const authApiHost = autonomiqTarget ? new URL(url).hostname.toLowerCase() : null;
+   const progressApiHost=new URL(url).hostname.toLowerCase();
    const allowedDomains = Array.from(new Set([
     target.hostname.toLowerCase(),
     "fonts.googleapis.com",
     "fonts.gstatic.com",
+    progressApiHost,
     ...(authApiHost ? [authApiHost] : []),
    ]));
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
