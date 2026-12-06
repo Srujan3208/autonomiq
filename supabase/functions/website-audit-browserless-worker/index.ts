@@ -598,7 +598,7 @@ const browserCode = `export default async ({page,context}) => {
  const performanceMatrix=(pages[0]?.responsiveChecks||[]).filter(item=>!["Desktop","Tablet","Mobile"].includes(item.device));
  const performancePageRows=pages.map(p=>{
   const m=p.metrics||{};
-  return '<tr><td><b>'+htmlEscape(p.section||p.title)+'</b><small>'+htmlEscape(p.url)+'</small></td><td>'+htmlEscape(p.httpStatus??"—")+'</td><td>'+htmlEscape(m.domContentLoadedMs??"N/A")+'</td><td>'+htmlEscape(m.loadMs??"N/A")+'</td><td>'+htmlEscape(m.fcpMs??"N/A")+'</td><td>'+htmlEscape(m.lcpMs??"N/A")+'</td><td>'+htmlEscape(m.routeTransitionMs??"N/A")+'</td><td>'+htmlEscape(m.horizontalOverflow===true?"Yes":m.horizontalOverflow===false?"No":"N/A")+'</td></tr>';
+  return '<tr><td><b>'+htmlEscape(p.section||p.title)+'</b><small>'+htmlEscape(p.url)+'</small></td><td>'+htmlEscape(p.httpStatus??"—")+'</td><td>'+htmlEscape(m.ttfbMs??"N/A")+'</td><td>'+htmlEscape(m.domContentLoadedMs??"N/A")+'</td><td>'+htmlEscape(m.loadMs??"N/A")+'</td><td>'+htmlEscape(m.fcpMs??"N/A")+'</td><td>'+htmlEscape(m.lcpMs??"N/A")+'</td><td>'+htmlEscape(m.routeTransitionMs??"N/A")+'</td><td>'+htmlEscape(m.horizontalOverflow===true?"Yes":m.horizontalOverflow===false?"No":"N/A")+'</td></tr>';
  }).join("");
  const deviceRows=performanceMatrix.map(item=>{
   const m=item.metrics||{};
