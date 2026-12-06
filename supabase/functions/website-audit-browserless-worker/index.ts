@@ -293,6 +293,9 @@ const browserCode = `export default async ({page,context}) => {
  }
  const origin=new URL(context.targetUrl).origin;
  const cursor=context.cursor&&typeof context.cursor==="object"?context.cursor:{};
+ const auditStartedAt=Number(cursor.auditStartedAt)||Date.now();
+ const auditBudgetMs=420000;
+ const auditBudgetExpired=()=>Date.now()-auditStartedAt>=auditBudgetMs;
  const completedSections=new Set(Array.isArray(cursor.completedSections)?cursor.completedSections.map(value=>String(value).trim().toLowerCase()):[]);
  const completedUrls=new Set(Array.isArray(cursor.completedUrls)?cursor.completedUrls.map(String):[]);
  const linksToVisit=Array.isArray(cursor.queuedUrls)?cursor.queuedUrls.filter(value=>typeof value==="string"&&value.length<2048):[];
@@ -531,9 +534,9 @@ const browserCode = `export default async ({page,context}) => {
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",observedResult:"The page could not be loaded.",reason:String(e.message||e).slice(0,300)}]}});completedUrls.add(href);batchProcessed++;}
  }
  const remainingSections=appSections.some(item=>!completedSections.has(String(item.label||"").trim().toLowerCase()));
- const hasMore=(remainingSections||linksToVisit.length>0)&&pages.length<maxPages;
+ const hasMore=(remainingSections||linksToVisit.length>0)&&pages.length<maxPages&&!auditBudgetExpired();
  if(hasMore){
-  const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500)};
+  const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500)};
   const nextProgress=Math.min(88,20+Math.round(65*pages.length/maxPages));
   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:nextProgress,label:"Saved exploration checkpoint · "+pages.length+" pages",detail:"This browser batch is complete. The authenticated audit is queued to resume from the saved section and URL cursor; no completed page needs to be repeated.",pageUrl:page.url()});
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
@@ -546,7 +549,7 @@ const browserCode = `export default async ({page,context}) => {
   const order={"laptops & desktops":0,"tablets":1,"phones":2};
   return (order[String(a.group||"").toLowerCase()]??3)-(order[String(b.group||"").toLowerCase()]??3);
  });
- const deviceMatrixDone=cursor.deviceMatrixDone===true;
+ const deviceMatrixDone=cursor.deviceMatrixDone===true||auditBudgetExpired();
  if(!deviceMatrixDone&&home&&home.title!=="Section navigation failed"&&home.title!=="Section content did not change"){
   await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000}).catch(()=>null);
   await waitForAppReady();
@@ -612,19 +615,21 @@ const browserCode = `export default async ({page,context}) => {
  const responsivePhase=cursor.phase==="mobile"?"mobile":"tablet";
  const responsiveStart=Math.max(0,Math.min(pages.length,Number(cursor.responsiveIndex)||0));
  const responsiveEnd=Math.min(pages.length,responsiveStart+batchSize);
+ if(!auditBudgetExpired()){
  if(responsivePhase==="tablet"){
   await captureResponsiveSweep("Tablet",820,1180,68,responsiveStart,responsiveEnd);
   if(responsiveEnd<pages.length){
-   const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"tablet",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
+   const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"tablet",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
    return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
   }
-  const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:0,deviceMatrixDone:true};
+  const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:0,deviceMatrixDone:true};
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  await captureResponsiveSweep("Mobile",390,844,80,responsiveStart,responsiveEnd);
  if(responsiveEnd<pages.length){
-  const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
+  const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+ }
  }
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  if(context.progressUrl&&context.progressToken){
@@ -646,9 +651,10 @@ const browserCode = `export default async ({page,context}) => {
  const pagesTested=pages.filter(p=>!["Navigation failed","Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
  const pageCrawlComplete=pagesTested>=Math.min(maxPages,pagesDiscovered)&&linksToVisit.length===0;
  const sectionCrawlComplete=navigationSectionsTested>=expectedSections;
- const crawlComplete=pageCrawlComplete&&sectionCrawlComplete;
- const coverage={pagesDiscovered,pagesTested,navigationSectionsDiscovered:appSections.length,navigationSectionsTested,crawlLimit:maxPages,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.filter((item)=>!!item.metrics).length,0),uniqueViewportProfilesTested:deviceProfiles.length,crawlComplete};
+ const crawlComplete=pageCrawlComplete&&sectionCrawlComplete&&!auditBudgetExpired();
+ const coverage={pagesDiscovered,pagesTested,navigationSectionsDiscovered:appSections.length,navigationSectionsTested,crawlLimit:maxPages,executionBudgetMs:auditBudgetMs,executionBudgetReached:auditBudgetExpired(),elapsedMs:Date.now()-auditStartedAt,sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.filter((item)=>!!item.metrics).length,0),uniqueViewportProfilesTested:deviceProfiles.length,crawlComplete};
  if(!coverage.crawlComplete)findings.push({severity:"medium",category:"Coverage",title:"Application crawl incomplete",description:"The crawler discovered "+coverage.pagesDiscovered+" sections or pages but inspected "+coverage.pagesTested+" within the configured limit.",evidence:"Inspected "+coverage.pagesTested+" of "+coverage.pagesDiscovered+" discovered destinations.",recommendation:"Increase the audit page limit or split the application into smaller audit scopes."});
+ if(coverage.executionBudgetReached)findings.push({severity:"medium",category:"Coverage",title:"Seven-minute audit time budget reached",description:"The audit reached its configured 7-minute total browser-work budget. Completed evidence is retained and unvisited pages or remaining device sweeps are explicitly left unverified.",evidence:"Elapsed browser-work time: "+Math.round(coverage.elapsedMs/1000)+" seconds.",recommendation:"Run a focused audit on the remaining sections or reduce the page scope. Do not interpret missing screenshots as a pass."});
  if(coverage.controlsFound>0&&coverage.controlsTested===0)findings.push({severity:"medium",category:"Coverage",title:"No interactive controls were exercised",description:"Visible controls were found but none passed the safe-interaction policy.",evidence:coverage.controlsFound+" visible controls detected; 0 safely interacted.",recommendation:"Review skipped controls and authorize specific non-destructive interactions."});
  if(errors.length)findings.push({severity:"medium",category:"Reliability",title:"Browser runtime errors detected",description:errors.length+" console or page errors were recorded.",evidence:errors.slice(0,5).join(" | "),recommendation:"Inspect browser runtime errors and fix the affected components."});
  if(failedRequests.length)findings.push({severity:"medium",category:"Network",title:"Failed network requests detected",description:failedRequests.length+" network requests failed during the session.",evidence:failedRequests.slice(0,5).map(x=>x.url+" ("+x.error+")").join(" | "),recommendation:"Inspect failed requests, API responses and third-party dependencies."});
