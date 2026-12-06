@@ -101,6 +101,7 @@ Deno.serve(async (request) => {
     live_page_url: pageUrl,
     live_action: label,
     live_updated_at: now,
+    lease_expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
     updated_at: now,
   };
   if (encoded) update.options = nextOptions;
