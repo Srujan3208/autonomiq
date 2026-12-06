@@ -865,7 +865,7 @@ Deno.serve(async(req)=>{
     auth_session_id:failed?null:row.auth_session_id,
     auth_session_expires_at:failed?null:row.auth_session_expires_at,
     finished_at:failed?stamp():null,
-    options:{...options,_progressTokenHash:null},
+    options:{...(row.options&&typeof row.options==="object"?row.options:{}),_progressTokenHash:null},
     updated_at:stamp()
    };
    await admin.from("website_audit_jobs").update(update).eq("id",row.id);
