@@ -25,6 +25,8 @@ def local_site():
                   <input type='button' value='Open settings'>
                   <button type='button'>Explore features</button>
                   <button type='button'>Read more</button>
+                  <button type='button' onclick="document.getElementById('details-panel').hidden=false">Show details panel</button>
+                  <div id='details-panel' hidden>New details panel is now visible</div>
                   <button type='button'>Delete account</button>
                   <label for='sort'>Sort by</label><select id='sort' aria-label='Sort by'><option value='relevance'>Relevance</option><option value='price'>Price</option><option value='rating'>Rating</option></select>
                   <label><input type='checkbox' aria-label='Show available'> Show available</label>
@@ -126,6 +128,10 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     home_actions = report["pages"][0]["interactions"]["details"]
     assert any(item["label"] == "Explore features" and item["status"] == "passed" for item in home_actions)
     assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
+    details_action = next(item for item in home_actions if item["label"] == "Show details panel")
+    assert details_action["status"] == "passed"
+    assert "New visible content" in details_action["observedResult"]
+    assert any(item.get("detail", "").startswith("QA pointer positioned") and item.get("screenshot") for item in live_events)
     assert any(item["label"].startswith("Sort by:") and item["status"] == "passed" for item in home_actions), "Safe sort dropdown options should be exercised and reported."
     assert any(item["label"] == "Show available" and item["status"] == "passed" and "restored" in item["reason"] for item in home_actions), "Reversible display toggles should be clicked and restored."
     # Interactions run on desktop first; responsive layouts are then swept in
