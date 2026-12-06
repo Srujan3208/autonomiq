@@ -949,8 +949,9 @@ Deno.serve(async(req)=>{
    const code=String((error as any)?.code||"BROWSERLESS_AUDIT_FAILED"),message=String(error instanceof Error?error.message:"Browser audit failed").slice(0,500);
    const attempts=Number(row.attempt_count)||1,failed=attempts>=Number(row.max_attempts||3);
    const timedOut=code==="23"||/timeout|timed out|signal timed out/i.test(message);
-   const {data:latestFailedProgress}=await admin.from("website_audit_jobs").select("events").eq("id",row.id).maybeSingle();
+   const {data:latestFailedProgress}=await admin.from("website_audit_jobs").select("events,options,live_screenshot_path,live_page_url,live_updated_at").eq("id",row.id).maybeSingle();
    if(Array.isArray(latestFailedProgress?.events)){events.splice(0,events.length,...latestFailedProgress.events);}
+   const latestFailedOptions=latestFailedProgress?.options&&typeof latestFailedProgress.options==="object"?latestFailedProgress.options:(row.options&&typeof row.options==="object"?row.options:{});
    addEvent(failed?"Browser audit failed":"Browser audit retry scheduled",message,"waiting");
    // Keep encrypted credentials only while a retry is possible. On terminal
    // failure, destroy the Vault handoff and require the user to enter it again.
@@ -977,7 +978,7 @@ Deno.serve(async(req)=>{
     auth_session_id:failed?null:row.auth_session_id,
     auth_session_expires_at:failed?null:row.auth_session_expires_at,
     finished_at:failed?stamp():null,
-    options:{...(row.options&&typeof row.options==="object"?row.options:{}),_progressTokenHash:null,_progressScreenshotPaths:row.options&&typeof row.options==="object"&&row.options._progressScreenshotPaths&&typeof row.options._progressScreenshotPaths==="object"?row.options._progressScreenshotPaths:{}},
+    options:{...latestFailedOptions,_progressTokenHash:null,_progressScreenshotPaths:latestFailedOptions._progressScreenshotPaths&&typeof latestFailedOptions._progressScreenshotPaths==="object"?latestFailedOptions._progressScreenshotPaths:{}},
     updated_at:stamp()
    };
    await admin.from("website_audit_jobs").update(update).eq("id",row.id);
