@@ -48,16 +48,16 @@ function markdownToEmailHtml(markdown:string):string {
  };
  const flushParagraph=()=>{if(paragraph.length){blocks.push('<p style="margin:0 0 20px;line-height:1.82;color:#263247;font-size:17px;">'+paragraph.map(inline).join("<br>")+"</p>");paragraph=[];}};
  const closeList=()=>{if(listType){blocks.push(listType==="ul"?"</ul>":"</ol>");listType=null;}};
- for(const raw of lines){
+ for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
+  const raw=lines[lineIndex];
   const line=raw.trim();
   if(!line){flushParagraph();closeList();continue;}
   if(isTableLine(line)){
    flushParagraph();closeList();const tableRows:string[]=[];
-   let cursor=lines.indexOf(raw);
+   let cursor=lineIndex;
    while(cursor<lines.length&&isTableLine(lines[cursor].trim())){tableRows.push(lines[cursor].trim());cursor++;}
    blocks.push(renderTable(tableRows));
-   // Skip rows already consumed by this table.
-   for(let skip=0;skip<tableRows.length-1;skip++)lines[cursor-skip-1]="";
+   lineIndex=cursor-1;
    continue;
   }
   const heading=line.match(/^(#{1,4})\s+(.+)$/);
