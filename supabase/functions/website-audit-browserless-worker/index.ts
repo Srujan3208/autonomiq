@@ -189,16 +189,18 @@ const browserCode = `export default async ({page,context}) => {
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
-   // Start API and route waits before clicking. Sequential waits could consume
-   // 50 seconds on a single login even when the route already changed.
+   const loginPath=new URL(initialUrl).pathname.replace(/\\/+$/,"")||"/";
+   // Start API and route waits before clicking. The original login route is
+   // derived from the submitted site; do not assume every website uses /login.
    const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:18000}).catch(()=>null):Promise.resolve(null);
-   const routeTransitionPromise=page.waitForFunction(()=>{
+   const routeTransitionPromise=page.waitForFunction(expectedPath=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
     const busy=Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
-    return location.pathname!=="/login"||(!busy&&alert)||(!busy&&!loginForm);
-   },{timeout:22000}).catch(()=>null);
+    const currentPath=location.pathname.replace(/\\/+$/,"")||"/";
+    return currentPath!==expectedPath||(!busy&&alert)||(!busy&&!loginForm);
+   },{timeout:22000},loginPath).catch(()=>null);
    const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
    const submitState=submit?await submit.evaluate(el=>({
     visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length),
@@ -213,13 +215,16 @@ const browserCode = `export default async ({page,context}) => {
    const state=await page.evaluate(()=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).find(e=>visible(e)&&String(e.innerText||"").trim());
-    return {pathname:location.pathname,href:location.href,alertText:alert?String(alert.innerText||"").trim().slice(0,500):"",busy:Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""))};
+    const signedInControl=Array.from(document.querySelectorAll('a[href*="logout" i],a[href*="signout" i],button,[aria-label]')).some(element=>visible(element)&&/sign out|log out|logout/i.test((element.innerText||element.getAttribute("aria-label")||"").trim()));
+    const sessionMarker=(()=>{try{return Object.keys(localStorage).concat(Object.keys(sessionStorage)).some(key=>/(auth|session|token|supabase)/i.test(key));}catch{return false;}})();
+    return {pathname:location.pathname,href:location.href,alertText:alert?String(alert.innerText||"").trim().slice(0,500):"",busy:Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||"")),signedInControl,sessionMarker};
    });
    const body=await safeText();
    challenge=/captcha|two[- ]factor|verification code|authenticator|multi[- ]factor|\\bmfa\\b|single sign.on/i.test(body);
    const loginError=!!state.alertText||/incorrect password|invalid credentials|invalid login credentials|invalid email|wrong password|unable to sign in|could not sign in|sign[- ]in failed|login failed|authentication failed|email or password/i.test(body);
    const still=await visiblePasswordField();
-   authSucceeded=state.pathname!=="/login"&&!still&&!challenge&&!state.busy&&!loginError;
+   const currentLoginPath=state.pathname.replace(/\\/+$/,"")||"/";
+   authSucceeded=(currentLoginPath!==loginPath||state.signedInControl||state.sessionMarker)&&!still&&!challenge&&!state.busy&&!loginError;
    if(!authSucceeded){
     const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
     await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
@@ -229,6 +234,12 @@ const browserCode = `export default async ({page,context}) => {
    authLoginUrl=authLoginUrl||initialUrl;
    await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
    await waitForAppReady();
+   if(await visiblePasswordField()){
+    authSucceeded=false;
+    await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(element=>{element.value="";element.dispatchEvent(new Event("input",{bubbles:true}));});});
+    const screenshotBase64=await page.screenshot({type:"jpeg",quality:86,encoding:"base64"}).catch(()=>null);
+    return {requiresAuthentication:true,authMessage:"The login step appeared to complete, but the submitted website URL reopened its sign-in form. Chromium could not retain a verified authenticated session; check the redirect and session persistence, then retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
+   }
    authDestinationUrl=page.url();
    if(context.progressUrl&&context.progressToken){
     const shot=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
@@ -253,7 +264,7 @@ const browserCode = `export default async ({page,context}) => {
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
    navItems:Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button")).slice(0,100).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account|expand sidebar|collapse sidebar|toggle sidebar|close navigation|open navigation|new workflow/i.test(item.label)),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
-   metrics:(()=>{const n=performance.getEntriesByType("navigation")[0],paints=performance.getEntriesByType("paint"),fcp=paints.find(entry=>entry.name==="first-contentful-paint");return {loadMs:n&&n.loadEventEnd?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n&&n.domContentLoadedEventEnd?Math.round(n.domContentLoadedEventEnd-n.startTime):null,fcpMs:fcp?Math.round(fcp.startTime):null,lcpMs:window.__autonomiqVitals?.lcp??null,cls:window.__autonomiqVitals?.cls??null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
+   metrics:(()=>{const n=performance.getEntriesByType("navigation")[0],paints=performance.getEntriesByType("paint"),fcp=paints.find(entry=>entry.name==="first-contentful-paint");return {ttfbMs:n&&n.responseStart?Math.round(n.responseStart-n.startTime):null,loadMs:n&&n.loadEventEnd?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n&&n.domContentLoadedEventEnd?Math.round(n.domContentLoadedEventEnd-n.startTime):null,fcpMs:fcp?Math.round(fcp.startTime):null,lcpMs:window.__autonomiqVitals?.lcp??null,cls:window.__autonomiqVitals?.cls??null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
   const status=pageData.length===0?null:null;
   return data;
@@ -420,7 +431,7 @@ const browserCode = `export default async ({page,context}) => {
    const normalizedTarget=context.targetUrl.endsWith("/")?context.targetUrl.slice(0,-1):context.targetUrl;
    data.section=section.label;
    data.url=(currentUrl===context.targetUrl||currentUrl===normalizedTarget)?context.targetUrl+"#view="+encodeURIComponent(section.label):currentUrl;
-   data.metrics={...(data.metrics||{}),loadMs:null,domContentLoadedMs:null,routeTransitionMs:Date.now()-transitionStart,navigationType:"SPA transition"};
+   data.metrics={...(data.metrics||{}),ttfbMs:null,loadMs:null,domContentLoadedMs:null,fcpMs:null,lcpMs:null,cls:null,transferBytes:null,routeTransitionMs:Date.now()-transitionStart,navigationType:"SPA transition"};
    const interactions=await safeInteract(data,pages.length+1);
    const pageResult=await collect(data,resp,interactions,false);
    pages.push(pageResult);
