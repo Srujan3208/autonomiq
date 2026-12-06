@@ -167,6 +167,13 @@ const browserCode = `export default async ({page,context}) => {
   }catch(error){progressProbe.channel={ok:false,error:String(error?.message||error).slice(0,300)};}
  }
  const visiblePasswordField=async()=>{const field=await page.$('input[type="password"]').catch(()=>null);if(field&&await field.isVisible().catch(()=>false))return field;return null;};
+ const pauseForLogin=async(message)=>{
+  authLoginUrl=page.url();
+  await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[autocomplete="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});}).catch(()=>{});
+  const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64",fullPage:false}).catch(()=>null);
+  if(context.progressUrl&&context.progressToken&&screenshotBase64)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"authenticating",progress:20,label:"Sign-in required on a discovered page",detail:"Chromium reached a protected destination. The audit is paused for secure credentials; no password or username value is included in the screenshot.",pageUrl:authLoginUrl,screenshotName:"login-page",screenshotBase64});
+  return {requiresAuthentication:true,authMessage:message,title:await page.title().catch(()=>"Sign-in required"),url:authLoginUrl,authAttempted,screenshotBase64};
+ };
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
@@ -456,10 +463,8 @@ const browserCode = `export default async ({page,context}) => {
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000});
    await waitForAppReady();
-   if(authAttempted&&await visiblePasswordField()){
-    authSucceeded=false;
-    pages.push({url:page.url(),section:section.label,title:"Authentication session expired",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The browser returned to the sign-in page during the audit.",reason:"Authentication could not be maintained after navigating to the next section."}]}});
-    break;
+   if(await visiblePasswordField()){
+    return await pauseForLogin(authAttempted?"The authenticated website session expired while opening "+section.label+". Re-enter the authorized test account to resume.":"The "+section.label+" section requires sign-in. Enter an authorized test account to continue.");
    }
    // Some applications restore a collapsed sidebar after a full navigation.
    const expanded=await page.evaluate(()=>{
@@ -535,11 +540,9 @@ const browserCode = `export default async ({page,context}) => {
   try{
    const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:22000});
    await waitForAppReady();
-   if(authAttempted&&await visiblePasswordField()){
-    authSucceeded=false;
-    pages.push({url:page.url(),title:"Authentication session expired",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:href,status:"failed",observedResult:"The protected destination redirected to the sign-in form.",reason:"Authentication could not be maintained while opening this destination."}]}});
-    break;
-   }
+   if(await visiblePasswordField()){
+     return await pauseForLogin(authAttempted?"The authenticated session expired while opening a discovered destination. Re-enter the authorized test account to resume.":"A discovered destination requires sign-in. Enter an authorized test account to continue.");
+    }
    const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data,pages.length+1);pages.push(await collect(data,resp,interactions,false));completedUrls.add(href);batchProcessed++;
   }
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",observedResult:"The page could not be loaded.",reason:String(e.message||e).slice(0,300)}]}});completedUrls.add(href);batchProcessed++;}
@@ -565,6 +568,7 @@ const browserCode = `export default async ({page,context}) => {
  if(!deviceMatrixDone&&home&&home.title!=="Section navigation failed"&&home.title!=="Section content did not change"){
   await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000}).catch(()=>null);
   await waitForAppReady();
+  if(await visiblePasswordField())return await pauseForLogin(authAttempted?"The authenticated session expired before the device matrix. Re-enter the authorized test account to resume.":"The website requires sign-in before its device matrix can be tested. Enter an authorized test account to continue.");
   for(const profile of deviceProfiles){
    const width=Math.min(2560,Math.max(320,Number(profile.width)||390)),height=Math.min(3000,Math.max(568,Number(profile.height)||844));
    await page.setViewport({width,height,deviceScaleFactor:1});await sleep(90);
