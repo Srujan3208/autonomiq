@@ -510,7 +510,7 @@ const browserCode = `export default async ({page,context}) => {
    const pageResult=await collect(data,resp,interactions,false);
    pages.push(pageResult);
    if(context.progressUrl&&context.progressToken){
-    await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(78,20+Math.round(55*pages.length/maxPages)),label:"Inspected "+(section.label||"website section"),detail:"Chromium opened "+(section.label||data.title)+" and captured desktop, tablet and mobile evidence.",pageUrl:data.url,screenshotName:"section-"+String(pages.length).padStart(2,"0")+"-desktop",screenshotBase64:screenshots["section-"+String(pages.length).padStart(2,"0")+"-desktop"]});
+    await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(78,20+Math.round(55*pages.length/maxPages)),label:"Inspected "+(section.label||"website section"),detail:"Chromium opened "+(section.label||data.title)+" and captured desktop evidence. Tablet and mobile sweeps run only after the desktop crawl is complete.",pageUrl:data.url,screenshotName:"section-"+String(pages.length).padStart(2,"0")+"-desktop",screenshotBase64:screenshots["section-"+String(pages.length).padStart(2,"0")+"-desktop"]});
    }
   }catch(e){
    pages.push({url:context.targetUrl,section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The section could not be opened.",reason:String(e.message||e).slice(0,300)}]}});
