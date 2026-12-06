@@ -6,9 +6,16 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin = createClient(supabaseUrl, serviceRoleKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "content-type, authorization, apikey, x-client-info",
+  "Access-Control-Max-Age": "86400",
+  "Vary": "Origin",
+};
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
-  headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
 
 async function sha256(value: string): Promise<string> {
@@ -24,6 +31,7 @@ function constantTimeEqual(left: string, right: string): boolean {
 }
 
 Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
   const length = Number(request.headers.get("content-length") || 0);
   if (Number.isFinite(length) && length > 4_000_000) return json({ error: "PAYLOAD_TOO_LARGE" }, 413);
