@@ -595,7 +595,7 @@ def _exercise_controls(
                                     "settleMs": round((settled_at - clicked_at) * 1000),
                                     "durationMs": round((settled_at - started_option) * 1000),
                                     "reason": "Read-only filter/sort option selected"})
-                    if screenshots is not None and len([name for name in screenshots if name.startswith("interaction-")]) < 240:
+                    if screenshots is not None and viewport_label.lower().startswith("desktop"):
                         try:
                             screenshot_slug = re.sub(r"[^a-z0-9]+", "-", option_label.lower()).strip("-")[:28] or f"option-{index + 1}"
                             screenshots[f"interaction-{page_number:02d}-{index + 1:03d}-{screenshot_slug}.png"] = _safe_screenshot(page, type="png", timeout=6000)
@@ -1220,32 +1220,12 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     on_progress(18 if page_number == 1 else 70, "discovering_pages",
                                 f"Browser navigation failed on {current}; interaction tests are paused until the page can render.")
             # Never save a blank Chromium canvas as screenshot evidence.
-            if result.get("rendered") and len(screenshots) < 180:
+            if result.get("rendered") and len(screenshots) < 120:
                 try:
                     screenshot_slug = re.sub(r"[^a-z0-9]+", "-", (result.get("title") or f"page-{page_number}").lower()).strip("-")[:42] or f"page-{page_number}"
                     screenshots[f"page-{page_number:02d}-desktop-{screenshot_slug}.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
                 except Exception:
                     pass
-            if result.get("rendered"):
-                try:
-                    section_headings = page.locator("h1,h2,h3")
-                    for section_index in range(section_headings.count()):
-                        if len(screenshots) >= 120:
-                            break
-                        heading = section_headings.nth(section_index)
-                        heading_text = str(heading.inner_text(timeout=1200) or f"section-{section_index+1}").strip()
-                        section_slug = re.sub(r"[^a-z0-9]+", "-", heading_text.lower()).strip("-")[:36] or f"section-{section_index+1}"
-                        section = heading.locator("xpath=ancestor-or-self::section[1]")
-                        if section.count() == 0:
-                            section = heading.locator("xpath=..")
-                        try:
-                            if section.is_visible(timeout=800):
-                                screenshots[f"section-{page_number:02d}-{section_index+1:02d}-{section_slug}.png"] = _safe_element_screenshot(page, section, type="png", timeout=6000)
-                        except Exception:
-                            continue
-                except Exception:
-                    pass
-
             if not result.get("testable"):
                 reason = result.get("navigationError") or (
                     f"The site returned HTTP {result.get('httpStatus')}." if result.get("httpStatus") else
@@ -1313,7 +1293,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                         page.wait_for_timeout(300)
                     breakpoint_metrics = _page_metrics(page)
                     responsive_checks.append({**breakpoint, "metrics": breakpoint_metrics})
-                    if len(screenshots) < 300:
+                    if breakpoint["device"] != "Desktop":
                         try:
                             shot_name = f"page-{page_number:02d}-{breakpoint['device'].lower()}.png"
                             screenshots[shot_name] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
