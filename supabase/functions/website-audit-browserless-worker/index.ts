@@ -351,6 +351,12 @@ const browserCode = `export default async ({page,context}) => {
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
  await waitForAppReady();
+ const initialSidebarExpanded=await page.evaluate(()=>{
+  const button=Array.from(document.querySelectorAll("button")).find(element=>/expand sidebar|open sidebar/i.test((element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").trim())&&!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length)&&!element.disabled);
+  if(!button)return false;button.click();return true;
+ }).catch(()=>false);
+ if(initialSidebarExpanded)await sleep(450);
+ await waitForAppReady();
  const first=await inspect();visited.add(page.url());
  const queuedLinks=new Set();
  const enqueueLinks=data=>{for(const a of (Array.isArray(data?.links)?data.links:[])){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(String(a.label||"")+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}};
