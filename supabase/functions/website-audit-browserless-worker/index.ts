@@ -339,41 +339,16 @@ const browserCode = `export default async ({page,context}) => {
  const enqueueLinks=data=>{for(const a of (Array.isArray(data?.links)?data.links:[])){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(String(a.label||"")+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}};
  const maxPages=Math.max(1,Math.min(100,Number(context.maxPages||100)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
-  const viewportChecks=[];
   const evidenceIndex=pages.length+1;
-  const fixedProfiles=[
-   {device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},
-   {device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},
-   {device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}
-  ];
-  // Capture every discovered section in desktop → tablet → mobile order.
-  for(const profile of fixedProfiles){
-   await page.setViewport({width:profile.width,height:profile.height,deviceScaleFactor:1});
-   await sleep(220);
-   const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only viewport check; navigation timing is reported separately."}));
-   viewportChecks.push({...profile,metrics});
-   const key="section-"+String(evidenceIndex).padStart(2,"0")+"-"+profile.device.toLowerCase();
-   screenshots[key]=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
-   if(context.progressUrl&&context.progressToken){
-    const progress=profile.device==="Desktop"?42:profile.device==="Tablet"?68:72;
-    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress,label:profile.device+" screenshot captured",detail:"Captured "+profile.device.toLowerCase()+" evidence for "+(data.section||data.title||"the current page")+".",pageUrl:data.url,screenshotBase64:screenshots[key]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
-   }
-  }
-  // The 56-device matrix is a layout compatibility sweep, not 56 repeated load-time measurements.
-  if(fullMatrix){
-   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,56);
-   const groupOrder={"laptops & desktops":0,"tablets":1,"phones":2};
-   profiles.sort((a,b)=>(groupOrder[String(a.group||"").toLowerCase()]??3)-(groupOrder[String(b.group||"").toLowerCase()]??3));
-   for(const profile of profiles){
-    const width=Math.min(2560,Math.max(320,Number(profile.width)||390));
-    const height=Math.min(3000,Math.max(568,Number(profile.height)||844));
-    await page.setViewport({width,height,deviceScaleFactor:1});await sleep(90);
-    const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only compatibility check; no separate navigation was performed."}));
-    viewportChecks.push({device:String(profile.device||"Device"),maker:String(profile.maker||"Generic"),group:String(profile.group||"Other"),width,height,metrics});
-   }
-  }
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
-  return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
+  await sleep(180);
+  const desktopMetrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Desktop layout check; navigation timing is recorded separately."}));
+  const screenshotKey="section-"+String(evidenceIndex).padStart(2,"0")+"-desktop";
+  screenshots[screenshotKey]=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
+  if(context.progressUrl&&context.progressToken){
+   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotBase64:screenshots[screenshotKey]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+  }
+  return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:[{device:"Desktop",maker:"Generic",group:"Per-page responsive sweep",width:1440,height:900,metrics:desktopMetrics}],interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
  const firstInteractions=await safeInteract(first);const afterFirstInteractions=await inspect();enqueueLinks(afterFirstInteractions);const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
@@ -455,6 +430,74 @@ const browserCode = `export default async ({page,context}) => {
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
  const home=pages[0];
+ // Desktop screenshots have been captured for every discovered page above.
+ // Run the 56-device layout matrix only after the complete desktop sweep.
+ const deviceProfiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,56).sort((a,b)=>{
+  const order={"laptops & desktops":0,"tablets":1,"phones":2};
+  return (order[String(a.group||"").toLowerCase()]??3)-(order[String(b.group||"").toLowerCase()]??3);
+ });
+ if(home&&home.title!=="Section navigation failed"&&home.title!=="Section content did not change"){
+  await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000}).catch(()=>null);
+  await waitForAppReady();
+  for(const profile of deviceProfiles){
+   const width=Math.min(2560,Math.max(320,Number(profile.width)||390)),height=Math.min(3000,Math.max(568,Number(profile.height)||844));
+   await page.setViewport({width,height,deviceScaleFactor:1});await sleep(90);
+   const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only viewport compatibility check; no new document navigation was measured."}));
+   home.responsiveChecks.push({device:String(profile.device||"Device"),maker:String(profile.maker||"Generic"),group:String(profile.group||"Other"),width,height,metrics});
+  }
+ }
+ const captureResponsiveSweep=async(device,width,height,progressValue)=>{
+  if(context.progressUrl&&context.progressToken){
+   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+  }
+  for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
+   const pageResult=pages[pageIndex],pageNumber=pageIndex+1;
+   if(["Section navigation failed","Section content did not change","Authentication session expired","Navigation failed"].includes(String(pageResult.title||""))) {
+    pageResult.responsiveChecks.push({device:device+" (not verified)",maker:"Generic",group:"Per-page responsive sweep",width,height,metrics:null,error:"Not captured because this page/section did not pass desktop navigation verification."});
+    continue;
+   }
+   try{
+    const targetForPage=pageResult.section?context.targetUrl:(pageResult.url||context.targetUrl);
+    await page.goto(targetForPage,{waitUntil:"domcontentloaded",timeout:22000});
+    await waitForAppReady();
+    if(authAttempted&&await visiblePasswordField()){
+     authSucceeded=false;
+     pageResult.responsiveChecks.push({device:device+" (session expired)",maker:"Generic",group:"Per-page responsive sweep",width,height,metrics:null,error:"Authentication expired while reopening this page."});
+     break;
+    }
+    if(pageResult.section){
+     const expand=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
+     if(expand&&await expand.isVisible().catch(()=>false)){await expand.click().catch(()=>null);await sleep(350);}
+     await waitForAppReady(pageResult.section);
+     const before=await safeText();
+     const clicked=await page.evaluate(label=>{
+      const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+      const selectors="nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button";
+      const item=Array.from(document.querySelectorAll(selectors)).find(element=>norm(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title"))===norm(label)&&!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length)&&!element.disabled);
+      if(!item)return false;item.scrollIntoView({block:"nearest"});item.click();return true;
+     },pageResult.section).catch(()=>false);
+     if(!clicked)throw new Error("The section navigation item was not visible during the "+device.toLowerCase()+" sweep.");
+     await page.waitForFunction((oldText,label)=>{const text=document.body?.innerText||"";return text!==oldText||location.hash.toLowerCase().includes(String(label||"").toLowerCase().replace(/\\s+/g,"%20"));},{timeout:8000},before,pageResult.section).catch(()=>null);
+     await sleep(300);
+    }
+    await page.setViewport({width,height,deviceScaleFactor:1});await sleep(220);
+    const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only responsive screenshot; page navigation timing is reported separately."}));
+    const screenshotKey="section-"+String(pageNumber).padStart(2,"0")+"-"+device.toLowerCase();
+    screenshots[screenshotKey]=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
+    pageResult.responsiveChecks.push({device,maker:"Generic",group:"Per-page responsive sweep",width,height,metrics});
+    if(metrics.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:device+" horizontal overflow on "+(pageResult.section||pageResult.title),description:"The rendered content exceeds the "+width+"px viewport width.",evidence:pageResult.url+" · scroll width "+metrics.scrollWidth+"px, viewport "+width+"px.",recommendation:"Fix fixed-width containers, overflowing tables, grids and unwrapped content at this breakpoint."});
+    if(context.progressUrl&&context.progressToken){
+     const shot=screenshots[screenshotKey];
+     await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:Math.min(92,progressValue+Math.round(18*pageNumber/Math.max(1,pages.length))),label:device+" screenshot · "+(pageResult.section||pageResult.title),detail:"Captured "+device.toLowerCase()+" view for page "+pageNumber+" of "+pages.length+".",pageUrl:pageResult.url,screenshotBase64:shot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+    }
+   }catch(error){
+    pageResult.responsiveChecks.push({device,maker:"Generic",group:"Per-page responsive sweep",width,height,metrics:null,error:String(error?.message||error).slice(0,240)});
+   }
+  }
+ };
+ // All desktop captures are complete. Tablet is captured for every page before mobile starts.
+ await captureResponsiveSweep("Tablet",820,1180,68);
+ await captureResponsiveSweep("Mobile",390,844,80);
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  if(context.progressUrl&&context.progressToken){
   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"analyzing_results",progress:82,label:"Browser evidence collection completed",detail:"Collected "+pages.length+" page/section records and "+Object.keys(screenshots).length+" screenshots. Preparing findings and the three reports.",pageUrl:page.url(),screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
