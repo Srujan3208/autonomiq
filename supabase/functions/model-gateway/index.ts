@@ -117,7 +117,7 @@ async function callCompat(p:Provider,key:string,m:Model,messages:Msg[],req:Req){
  if(p.provider==="cohere" && endpoint.includes("chat")) { payload.max_tokens=payload.max_tokens; }
  const maxAttempts=1; let last:any;
  for(let i=0;i<maxAttempts;i++){
-  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),9000);
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
   try{
    const res=await fetch(base+endpoint,{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:controller.signal});
    const data=await res.json().catch(()=>({}));
@@ -137,7 +137,7 @@ async function callGemini(p:Provider,key:string,m:Model,messages:Msg[],req:Req){
  const generationConfig:any={temperature:Math.min(2,Math.max(0,Number(req.temperature??0.2))),maxOutputTokens:Math.min(m.max_output_tokens??8192,Math.max(1,Number(req.maxTokens??1200)))};if((req.responseFormat==="json"||req.task==="json")&&m.supports_json)generationConfig.responseMimeType="application/json";const payload:any={contents,generationConfig};
  if(system) payload.systemInstruction={parts:[{text:String(system)}]};
  const endpoint=`${base}/models/${encodeURIComponent(m.model_id)}:generateContent?key=${encodeURIComponent(key)}`;
- const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(9000)});
+ const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
  const data=await res.json().catch(()=>({}));
  if(!res.ok) throw Object.assign(new Error(String(data?.error?.message??`Gemini HTTP ${res.status}`).slice(0,240)),{status:res.status,retryable:retryable(res.status)});
  const text=data.candidates?.[0]?.content?.parts?.map((x:any)=>x.text??"").join("")??null;
