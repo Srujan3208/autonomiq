@@ -250,88 +250,77 @@ const browserCode = `export default async ({page,context}) => {
   return data;
  };
  const linksToVisit=[];
- const safeInteract=async(data)=>{
-  // Run the interaction audit inside the page to avoid hundreds of remote
-  // Puppeteer round-trips. Every candidate is inspected before any click.
-  return await page.evaluate(async()=>{
-   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-   const details=[];
-   const candidates=Array.from(document.querySelectorAll('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]'));
-   let tested=0,skipped=0,failures=0,needsConfirmation=0;
-   const maxSafeControls=16;
-   for(const el of candidates.slice(0,80)){
-    const meta={
-     label:(el.innerText||el.getAttribute("aria-label")||el.getAttribute("title")||"").trim().slice(0,100),
-     type:(el.getAttribute("type")||"").toLowerCase(),
-     role:el.getAttribute("role")||"",
-     ariaExpanded:el.getAttribute("aria-expanded"),
-     ariaPressed:el.getAttribute("aria-pressed"),
-     ariaSelected:el.getAttribute("aria-selected"),
-     ariaControls:el.getAttribute("aria-controls"),
-     disabled:!!el.disabled,
-     visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length)
-    };
-    if(!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
-    const inPrimaryNav=!!el.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')&&meta.role!=="tab";
-    if(inPrimaryNav){skipped++;continue;}
-    const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
-    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
-    if(dangerous){needsConfirmation++;continue;}
-    if(!safe){skipped++;continue;}
-    if(tested>=maxSafeControls){skipped++;continue;}
-    try{
-     const tablist=meta.role==="tab"?el.closest('[role="tablist"]'):null;
-     const originalTab=tablist?.querySelector('[role="tab"][aria-selected="true"]');
-     const originalTabLabel=originalTab?(originalTab.innerText||originalTab.getAttribute("aria-label")||originalTab.getAttribute("title")||"").trim().slice(0,100):null;
-     el.click();
-     await sleep(110);
-     const after={ariaExpanded:el.getAttribute("aria-expanded"),ariaPressed:el.getAttribute("aria-pressed"),ariaSelected:el.getAttribute("aria-selected")};
-     let status="clicked-no-state-change";
-     if(after.ariaExpanded!==meta.ariaExpanded||after.ariaPressed!==meta.ariaPressed||after.ariaSelected!==meta.ariaSelected)status="state-change-observed";
-     if(meta.role==="tab"&&originalTabLabel&&originalTabLabel!==meta.label){
-      const restore=Array.from(tablist?.querySelectorAll('[role="tab"]')||[]).find(tab=>(tab.innerText||tab.getAttribute("aria-label")||tab.getAttribute("title")||"").trim().slice(0,100)===originalTabLabel);
-      restore?.click();
-     }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
-      el.click();
-     }
-     tested++;
-     details.push({label:meta.label||"Safe control",status:status+"-restored",durationMs:110});
-    }catch(error){
-     failures++;
-     details.push({label:meta.label||"Safe control",status:"failed",reason:String(error?.message||error).slice(0,180)});
+ const safeInteract=async(data,pageNumber=1)=>{
+  const details=[];
+  let tested=0,skipped=0,failures=0,needsConfirmation=0,dropdownOptionsTested=0;
+  const candidates=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
+  const maxSafeControls=10;
+  for(const el of candidates.slice(0,100)){
+   const meta=await el.evaluate(element=>{
+    const label=(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,100);
+    return {label,type:(element.getAttribute("type")||"").toLowerCase(),role:element.getAttribute("role")||"",ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected"),ariaControls:element.getAttribute("aria-controls"),disabled:!!element.disabled,visible:!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length),inPrimaryNav:!!element.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')};
+   }).catch(()=>null);
+   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav){skipped++;continue;}
+   const label=meta.label||"Unlabelled control";
+   const navigationSafe=/^(view|open|explore|browse|learn|read more|see|show|hide|expand|collapse|next|previous)\\b/i.test(label);
+   const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve/i.test(label)||
+     (!navigationSafe&&/workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(label));
+   if(dangerous){needsConfirmation++;details.push({label,status:"needs_confirmation",observedResult:"Not clicked. This action may create, change, publish, send, execute or otherwise affect account data.",reason:"Requires explicit user approval before the browser can perform it."});continue;}
+   const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(label)||navigationSafe;
+   if(!safe){skipped++;continue;}
+   if(tested>=maxSafeControls){skipped++;continue;}
+   try{
+    const before=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
+    const tabInfo=meta.role==="tab"?await el.evaluate(element=>{const list=element.closest('[role="tablist"]');const active=list?.querySelector('[role="tab"][aria-selected="true"]');return {activeLabel:active?(active.innerText||active.getAttribute("aria-label")||"").trim().slice(0,100):null};}):null;
+    await el.click({delay:25});
+    await sleep(320);
+    const after=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
+    const currentState=await el.evaluate(element=>({ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected")})).catch(()=>({}));
+    const stateChanged=currentState.ariaExpanded!==meta.ariaExpanded||currentState.ariaPressed!==meta.ariaPressed||currentState.ariaSelected!==meta.ariaSelected;
+    const contentChanged=after.text!==before.text||after.url!==before.url||after.title!==before.title;
+    const changed=stateChanged||contentChanged;
+    const slug=label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,38)||"control";
+    const screenshotName="interaction-"+String(pageNumber).padStart(2,"0")+"-"+String(tested+1).padStart(2,"0")+"-"+slug;
+    const screenshot=await page.screenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
+    if(screenshot)screenshots[screenshotName]=screenshot;
+    let restored=false;
+    if(meta.role==="tab"&&tabInfo?.activeLabel){
+     const restore=await page.$$(' [role="tab"]');
+     for(const tab of restore){const tabLabel=await tab.evaluate(element=>(element.innerText||element.getAttribute("aria-label")||"").trim().slice(0,100)).catch(()=>"");if(tabLabel===tabInfo.activeLabel){await tab.click().catch(()=>null);restored=true;break;}}
+    }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
+     await el.click({delay:15}).catch(()=>null);restored=true;
     }
-   }
-   skipped+=Math.max(0,candidates.length-80);
-   let dropdownOptionsTested=0;
-   const selects=Array.from(document.querySelectorAll("select"));
-   for(const select of selects.slice(0,4)){
-    const meta={
-     label:(select.getAttribute("aria-label")||select.getAttribute("name")||select.getAttribute("id")||select.parentElement?.innerText||"").trim().slice(0,100),
-     insideForm:!!select.closest("form"),
-     disabled:!!select.disabled,
-     value:select.value,
-     options:Array.from(select.options).map(option=>({value:option.value,label:(option.textContent||"").trim()}))
-    };
-    if(meta.insideForm||meta.disabled||!/(filter|sort|view|category|status|type|page|limit)/i.test(meta.label))continue;
-    const option=meta.options.find(item=>item.value&&item.value!==meta.value);
-    if(!option)continue;
-    try{
-     select.value=option.value;
-     select.dispatchEvent(new Event("input",{bubbles:true}));
-     select.dispatchEvent(new Event("change",{bubbles:true}));
-     await sleep(80);
-     select.value=meta.value;
-     select.dispatchEvent(new Event("input",{bubbles:true}));
-     select.dispatchEvent(new Event("change",{bubbles:true}));
-     dropdownOptionsTested++;
-     details.push({label:meta.label,status:"option-selected-and-restored",durationMs:80});
-    }catch(error){
-     failures++;
-     details.push({label:meta.label,status:"failed",reason:String(error?.message||error).slice(0,180)});
+    tested++;
+    const observedResult=changed
+      ?(after.url!==before.url?"Navigated to "+after.url:after.text!==before.text?"Visible page content changed after the click.":"The control's selected or expanded state changed.")
+      :"No visible page or control state change was detected.";
+    const status=changed?"passed":"no_change";
+    details.push({label,status,observedResult,reason:restored?"The reversible state was restored after capturing evidence.":changed?"The browser observed a visible result.":"The click completed, but the browser could not verify an outcome.",durationMs:320,viewport:"Desktop 1440×900",screenshotName:screenshot?screenshotName:null});
+    if(context.progressUrl&&context.progressToken&&screenshot){
+     await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(76,25+tested),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotBase64:screenshot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
     }
+   }catch(error){
+    failures++;details.push({label,status:"failed",observedResult:"The browser could not complete this interaction.",reason:String(error?.message||error).slice(0,180)});
    }
-   return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
-  });
+  }
+  skipped+=Math.max(0,candidates.length-100);
+  const selects=await page.$$("select");
+  for(const select of selects.slice(0,6)){
+   const meta=await select.evaluate(element=>({label:(element.getAttribute("aria-label")||element.getAttribute("name")||element.getAttribute("id")||element.parentElement?.innerText||"").trim().slice(0,100),insideForm:!!element.closest("form"),disabled:!!element.disabled,value:element.value,options:Array.from(element.options).map(option=>({value:option.value,label:(option.textContent||"").trim()}))})).catch(()=>null);
+   if(!meta||meta.insideForm||meta.disabled||!/(filter|sort|view|category|status|type|page|limit)/i.test(meta.label))continue;
+   const option=meta.options.find(item=>item.value&&item.value!==meta.value);if(!option)continue;
+   try{
+    await select.select(option.value);await sleep(250);
+    const slug=meta.label.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,30)||"dropdown";
+    const screenshotName="interaction-"+String(pageNumber).padStart(2,"0")+"-dropdown-"+slug;
+    const screenshot=await page.screenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
+    if(screenshot)screenshots[screenshotName]=screenshot;
+    await select.select(meta.value).catch(()=>null);
+    dropdownOptionsTested++;
+    details.push({label:meta.label+" → "+option.label,status:"passed",observedResult:"Selected the "+option.label+" option and restored the original selection.",reason:"Read-only dropdown option tested without submitting a form.",durationMs:250,viewport:"Desktop 1440×900",screenshotName:screenshot?screenshotName:null});
+   }catch(error){failures++;details.push({label:meta.label,status:"failed",observedResult:"The dropdown option could not be selected.",reason:String(error?.message||error).slice(0,180)});}
+  }
+  return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
  };
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
