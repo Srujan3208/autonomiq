@@ -53,7 +53,7 @@ jobs:
           const source = fs.readFileSync("supabase/functions/website-audit-browserless-worker/index.ts", "utf8");
           const startMarker = "const browserCode = `";
           const start = source.indexOf(startMarker);
-          const end = source.indexOf("`;\\nDeno.serve", start);
+          const end = source.indexOf("`;\nDeno.serve", start);
           if (start < 0 || end < 0) throw new Error("Could not extract browserCode from the worker");
           const script = source.slice(start + startMarker.length, end);
           if (script.includes("${")) throw new Error("browserCode contains template interpolation; update the extractor before checking it");
