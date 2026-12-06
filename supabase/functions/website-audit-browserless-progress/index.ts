@@ -72,10 +72,8 @@ Deno.serve(async (request) => {
     if (encoded.length > 3_200_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return json({ error: "INVALID_SCREENSHOT" }, 413);
     const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
     if (bytes.length < 100 || bytes.length > 2_400_000) return json({ error: "INVALID_SCREENSHOT_SIZE" }, 413);
-    const prefix = new TextDecoder().decode(bytes.slice(0, 3));
-    if (prefix !== "\\xff\\xd8\\xff") {
-      // JPEG magic bytes are checked below without decoding the binary as text.
-      if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) return json({ error: "SCREENSHOT_MUST_BE_JPEG" }, 415);
+    if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {
+      return json({ error: "SCREENSHOT_MUST_BE_JPEG" }, 415);
     }
     screenshotPath = job.workspace_id + "/audits/" + job.user_id + "/" + job.id + "/live/current.jpg";
     const { error: uploadError } = await admin.storage.from("autonomiq-artifacts").upload(
