@@ -481,7 +481,7 @@ const browserCode = `export default async ({page,context}) => {
  }
  const captureResponsiveSweep=async(device,width,height,progressValue)=>{
   if(context.progressUrl&&context.progressToken){
-   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
   }
   for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
    const pageResult=pages[pageIndex],pageNumber=pageIndex+1;
