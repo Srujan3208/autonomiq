@@ -175,8 +175,9 @@ const browserCode = `export default async ({page,context}) => {
   return {requiresAuthentication:true,authMessage:message,title:await page.title().catch(()=>"Sign-in required"),url:authLoginUrl,authAttempted,screenshotBase64};
  };
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
- // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
- await page.setViewport({width:390,height:844,deviceScaleFactor:2});
+ // Begin with a real desktop browser view. Tablet and phone sweeps run only after
+ // the complete desktop crawl and interaction walkthrough.
+ await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await page.setBypassCSP(true).catch(()=>{});
  let response=await page.goto(initialUrl,{waitUntil:"domcontentloaded",timeout:30000});
  await sleep(900);
@@ -342,7 +343,7 @@ const browserCode = `export default async ({page,context}) => {
   const details=[];
   let tested=0,skipped=0,failures=0,needsConfirmation=0,dropdownOptionsTested=0;
   const candidates=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  const maxSafeControls=4;
+  const maxSafeControls=16;
   for(const el of candidates.slice(0,100)){
    const meta=await el.evaluate(element=>{
     const label=(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,100);
@@ -366,8 +367,29 @@ const browserCode = `export default async ({page,context}) => {
    try{
     const before=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
     const tabInfo=meta.role==="tab"?await el.evaluate(element=>{const list=element.closest('[role="tablist"]');const active=list?.querySelector('[role="tab"][aria-selected="true"]');return {activeLabel:active?(active.innerText||active.getAttribute("aria-label")||"").trim().slice(0,100):null};}):null;
+    // Native mouse cursors are not included in screenshots. Add a visible
+    // temporary QA pointer and publish the before-click frame to the live preview.
+    const pointerName="pointer-"+String(pageNumber).padStart(2,"0")+"-"+String(tested+1).padStart(2,"0")+"-"+label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,30);
+    await el.evaluate(element=>{
+     document.getElementById("autonomiq-qa-pointer")?.remove();
+     const rect=element.getBoundingClientRect();
+     const marker=document.createElement("div");
+     marker.id="autonomiq-qa-pointer";
+     marker.setAttribute("aria-hidden","true");
+     marker.style.cssText="position:fixed;z-index:2147483647;pointer-events:none;left:"+(rect.left+rect.width/2)+"px;top:"+(rect.top+rect.height/2)+"px;transform:translate(-50%,-50%);width:30px;height:30px;border:3px solid #35fee4;border-radius:50%;background:rgba(53,254,228,.18);box-shadow:0 0 0 5px rgba(53,254,228,.2),0 2px 12px #0009";
+     const dot=document.createElement("span");
+     dot.style.cssText="position:absolute;left:50%;top:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:50%;background:#fff";
+     marker.appendChild(dot);
+     document.documentElement.appendChild(marker);
+    }).catch(()=>null);
+    const pointerScreenshot=await captureScreenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
+    if(pointerScreenshot){
+     screenshots[pointerName]=pointerScreenshot;
+     if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(75,25+tested),label:"QA pointer positioned · "+label,detail:"The desktop QA pointer is positioned on this control before the real click. The after-click state will be captured separately.",pageUrl:page.url(),screenshotName:pointerName,screenshotBase64:pointerScreenshot});
+    }
     await el.click({delay:25});
     await sleep(320);
+    await page.evaluate(()=>document.getElementById("autonomiq-qa-pointer")?.remove()).catch(()=>null);
     const after=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
     const currentState=await el.evaluate(element=>({ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected")})).catch(()=>({}));
     const stateChanged=currentState.ariaExpanded!==meta.ariaExpanded||currentState.ariaPressed!==meta.ariaPressed||currentState.ariaSelected!==meta.ariaSelected;
@@ -389,7 +411,7 @@ const browserCode = `export default async ({page,context}) => {
       ?(after.url!==before.url?"Navigated to "+after.url:after.text!==before.text?"Visible page content changed after the click.":"The control's selected or expanded state changed.")
       :"No visible page or control state change was detected.";
     const status=changed?"passed":"no_change";
-    details.push({label,status,observedResult,reason:restored?"The reversible state was restored after capturing evidence.":changed?"The browser observed a visible result.":"The click completed, but the browser could not verify an outcome.",durationMs:320,viewport:"Desktop 1440×900",screenshotName:screenshot?screenshotName:null});
+    details.push({label,status,observedResult,reason:restored?"The reversible state was restored after capturing evidence.":changed?"The browser observed a visible result.":"The click completed, but the browser could not verify an outcome.",durationMs:320,viewport:"Desktop 1440×900",pointerScreenshotName:pointerScreenshot?pointerName:null,screenshotName:screenshot?screenshotName:null});
     if(context.progressUrl&&context.progressToken&&screenshot){
      await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(76,25+tested),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotName,screenshotBase64:screenshot});
     }
@@ -788,7 +810,10 @@ const browserCode = `export default async ({page,context}) => {
   const navigationHtml=nav.length?'<ul>'+nav.map(item=>'<li><b>'+htmlEscape(item.label||"Link")+'</b> — opens '+htmlEscape(item.href||"destination not recorded")+'</li>').join("")+'</ul>':'<p>No ordinary page links were extracted. Use the section navigation shown in the screenshot.</p>';
   const headingHtml=headings.length?'<ul>'+headings.map(heading=>'<li>'+htmlEscape(heading)+'</li>').join("")+'</ul>':'<p>No semantic headings were detected on this page.</p>';
   const pageShots=["desktop","tablet","mobile"].map(device=>guideScreenshot("section-"+String(pageNo).padStart(2,"0")+"-"+device,sectionName+" · "+device.toUpperCase()+" screenshot")).join("");
-  const interactionShots=actions.filter(action=>action.screenshotName&&screenshots[action.screenshotName]).map(action=>guideScreenshot(action.screenshotName,"Interaction result · "+action.label)).join("");
+  const interactionShots=actions.flatMap(action=>[
+    ...(action.pointerScreenshotName&&screenshots[action.pointerScreenshotName]?[guideScreenshot(action.pointerScreenshotName,"Before click · QA pointer on "+action.label)]:[]),
+    ...(action.screenshotName&&screenshots[action.screenshotName]?[guideScreenshot(action.screenshotName,"After click · observed result for "+action.label)]:[])
+   ]).join("");
   const interactionList=actions.map(action=>'<li><b>'+htmlEscape(action.label)+'</b> — '+htmlEscape(String(action.status||"unknown").replace(/_/g," "))+'<br><b>Observed:</b> '+htmlEscape(action.observedResult||action.reason||"No verified outcome.")+'</li>').join("");
   const untested=controls.filter(control=>!actions.some(action=>normalizeLabel(action.label)===normalizeLabel(control.label))).length;
   const routeInstruction=p.section?'From the website sidebar, select <b>'+htmlEscape(p.section)+'</b>.':'Open the page URL shown below.';
