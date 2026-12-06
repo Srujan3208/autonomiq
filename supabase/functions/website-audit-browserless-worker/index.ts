@@ -150,7 +150,7 @@ const browserCode = `export default async ({page,context}) => {
   },originalStyles).catch(()=>null);
   return shot;
  };
- const visiblePasswordField=async()=>{const fields=await page.$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
+ const visiblePasswordField=async()=>{const field=await page.$('input[type="password"]').catch(()=>null);if(field&&await field.isVisible().catch(()=>false))return field;return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
  await page.setViewport({width:390,height:844,deviceScaleFactor:2});
