@@ -481,7 +481,12 @@ Deno.serve(async(req)=>{
    // Keep encrypted credentials only while a retry is possible. On terminal
    // failure, destroy the Vault handoff and require the user to enter it again.
    if(failed&&row.auth_session_id){
-    await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id}).catch(()=>({error:"cleanup failed"}));
+    try{
+     const {error:cleanupError}=await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
+     if(cleanupError)console.error("Could not remove expired Website Lab auth handoff",cleanupError.message);
+    }catch(cleanupError){
+     console.error("Could not remove expired Website Lab auth handoff",String(cleanupError).slice(0,180));
+    }
    }
    const update={
     status:failed?"failed":"queued",
