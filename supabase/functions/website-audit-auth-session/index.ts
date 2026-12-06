@@ -57,6 +57,7 @@ Deno.serve(async (request: Request) => {
     : {};
   const preserveCheckpoint = jobOptions._resumeExistingAuditAfterAuth === true
     && typeof jobOptions._auditCursor === "object"
+    && jobOptions._auditCursor !== null
     && Array.isArray(jobOptions._partialPages);
   delete jobOptions._resumeExistingAuditAfterAuth;
   const { data, error } = await admin.rpc("create_website_audit_auth_session_internal", {
@@ -98,7 +99,7 @@ Deno.serve(async (request: Request) => {
       .update({
         options: nextOptions,
         stage: "checking_responsive",
-        progress: Math.max(75, Number(job.progress) || 0),
+        progress: 75,
         next_attempt_at: new Date(resumedAt + 10000).toISOString(),
         result: null,
         report_path: null,
