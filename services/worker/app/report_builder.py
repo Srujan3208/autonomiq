@@ -246,6 +246,20 @@ def build_audit_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -
         ])
     if len(rows) > 1:
         story += [Paragraph("Pages inspected", styles["h2"]), _table(rows, [78*mm, 17*mm, 22*mm, 22*mm, 32*mm])]
+    story.append(Paragraph("Detailed interaction outcomes", styles["h1"]))
+    interaction_rows = [[Paragraph("<b>Page / control</b>", styles["small"]), Paragraph("<b>Status</b>", styles["small"]), Paragraph("<b>Viewport</b>", styles["small"]), Paragraph("<b>Observed result</b>", styles["small"])]]
+    for page in pages:
+        for action in ((page.get("interactions") or {}).get("details") or [])[:120]:
+            interaction_rows.append([
+                Paragraph(_s((page.get("title") or page.get("url") or "") + " · " + str(action.get("label") or "Control"), 180), styles["small"]),
+                _s(str(action.get("status") or "unknown").replace("_", " ").upper(), 40),
+                _s(action.get("viewport") or "Not recorded", 60),
+                Paragraph(_s(action.get("observedResult") or action.get("reason") or "No result recorded", 420), styles["small"]),
+            ])
+    if len(interaction_rows) > 1:
+        story.append(_table(interaction_rows, [62*mm, 23*mm, 29*mm, 57*mm]))
+    else:
+        story.append(Paragraph("No controls were individually exercised in this run. Detected controls are not assumed to work.", styles["callout"]))
     story.append(Paragraph("Findings and recommended fixes", styles["h1"]))
     findings = report.get("findings") or []
     if not findings:
@@ -423,7 +437,8 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
                 if observed:
                     status = str(observed.get("status") or "unknown").replace("_", " ").upper()
                     reason = str(observed.get("reason") or "")
-                    result_text = f"Observed result: {status}. {reason}".strip()
+                    observed = str(observed.get("observedResult") or "")
+                    result_text = f"Observed result: {status}. {observed}. {reason}".strip()
                 else:
                     result_text = "Observed result: Not individually exercised in this run."
                 story.append(Paragraph(f"• <b>{_s(label, 120)}</b> ({_s(control.get('role') or 'control', 30)}): {_s(result_text, 300)}", styles["bullet"]))
