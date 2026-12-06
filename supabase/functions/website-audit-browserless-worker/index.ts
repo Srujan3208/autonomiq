@@ -307,7 +307,7 @@ const browserCode = `export default async ({page,context}) => {
  const visited=new Set(completedUrls);
  const pages=Array.isArray(context.previousPages)?context.previousPages.slice(0,100):[];
  const homeDone=cursor.homeDone===true;
- const batchSize=Math.max(2,Math.min(5,Number(context.batchSize)||4));
+ const batchSize=Math.max(2,Math.min(10,Number(context.batchSize)||4));
  let batchProcessed=0;
  const inspect=async()=>{
   const data=await page.evaluate(()=>({
@@ -855,6 +855,8 @@ Deno.serve(async(req)=>{
    }).eq("id",row.id);
    const options=row.options&&typeof row.options==="object"?row.options:{};
    const auditStartedAt=Number(options._auditStartedAt)||Date.now();
+   const resumeCursor=options._auditCursor&&typeof options._auditCursor==="object"?options._auditCursor:{};
+   const browserBatchSize=resumeCursor.phase==="tablet"||resumeCursor.phase==="mobile"?10:2;
    const progressToken=crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
    const progressDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(progressToken)));
    const progressTokenHash=Array.from(progressDigest).map(value=>value.toString(16).padStart(2,"0")).join("");
@@ -895,7 +897,7 @@ Deno.serve(async(req)=>{
    // The full audit can span several checkpointed Browserless batches (about 6–7 minutes
    // end-to-end) without one long request being cut off by the Supabase gateway.
    browserlessEndpoint.searchParams.set("timeout","105000");
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56,jobId:row.id,progressToken,progressUrl:url+"/functions/v1/website-audit-browserless-progress",cursor:options._auditCursor||null,previousPages:Array.isArray(options._partialPages)?options._partialPages:[],previousErrors:Array.isArray(options._partialErrors)?options._partialErrors:[],previousFailedRequests:Array.isArray(options._partialFailedRequests)?options._partialFailedRequests:[],previousAbortedRequests:Array.isArray(options._partialAbortedRequests)?options._partialAbortedRequests:[],batchSize:2,auditStartedAt,previousElapsedMs:Number(options._partialElapsedMs)||0,previousScreenshotUrls}}),signal:AbortSignal.timeout(115000)});
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56,jobId:row.id,progressToken,progressUrl:url+"/functions/v1/website-audit-browserless-progress",cursor:options._auditCursor||null,previousPages:Array.isArray(options._partialPages)?options._partialPages:[],previousErrors:Array.isArray(options._partialErrors)?options._partialErrors:[],previousFailedRequests:Array.isArray(options._partialFailedRequests)?options._partialFailedRequests:[],previousAbortedRequests:Array.isArray(options._partialAbortedRequests)?options._partialAbortedRequests:[],batchSize:browserBatchSize,auditStartedAt,previousElapsedMs:Number(options._partialElapsedMs)||0,previousScreenshotUrls}}),signal:AbortSignal.timeout(115000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
