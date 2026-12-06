@@ -24,7 +24,7 @@ from reportlab.platypus import (
 )
 
 NAV_TIMEOUT_MS = 22000
-MAX_RUNTIME_SECONDS = max(60, min(900, int(os.getenv('AUTONOMIQ_AUDIT_MAX_RUNTIME_SECONDS', '600'))))
+MAX_RUNTIME_SECONDS = max(60, min(1200, int(os.getenv('AUTONOMIQ_AUDIT_MAX_RUNTIME_SECONDS', '900'))))
 # Desktop first, then tablet, then mobile for a consistent audit sequence.
 RESPONSIVE_BREAKPOINTS = [
     {"device": "Desktop", "width": 1440, "height": 900},
@@ -37,7 +37,7 @@ SECONDARY_RESPONSIVE_BREAKPOINTS = [
     {"device": "Mobile", "width": 390, "height": 844},
 ]
 SAFE_CONTROL_WORDS = ("tab", "menu", "toggle", "expand", "collapse", "show", "hide", "open", "close", "filter", "sort", "next", "previous", "prev", "details", "accordion", "theme", "language", "dark mode", "light mode", "sidebar", "navigation", "more", "less", "view", "view all", "see all", "read more", "learn more", "browse", "explore", "overview", "dashboard", "home", "back", "help", "faq", "settings", "search", "select", "profile", "preview")
-BLOCKED_CONTROL_WORDS = ("delete", "delete history", "clear history", "clear all", "erase", "remove", "disconnect", "deactivate", "revoke", "unsubscribe", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync")
+BLOCKED_CONTROL_WORDS = ("delete", "delete history", "clear history", "clear all", "erase", "remove", "disconnect", "deactivate", "revoke", "unsubscribe", "logout", "log out", "sign out", "send", "submit", "save", "purchase", "buy", "pay", "checkout", "transfer", "confirm", "place order", "cancel", "reset", "publish", "create", "update", "invite", "connect", "upload", "download", "execute", "run workflow", "start automation", "stop", "approve", "reject", "archive", "share", "deploy", "sync", "new workflow", "create workflow", "add workflow")
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
 RESOLUTION_CACHE: dict[str, tuple[float, bool]] = {}
 
@@ -207,8 +207,8 @@ def _inspect_page(page, url: str, findings: list[dict], events: dict) -> dict:
             links: [...document.querySelectorAll('a[href]')].map(x => x.href),
             guide: {
               headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(el => (el.innerText || '').trim()).filter(Boolean).slice(0,18),
-              navigation: [...document.querySelectorAll('nav a[href],header a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,24),
-              controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary,a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || ''})).filter(x => x.label).slice(0,40),
+              navigation: [...document.querySelectorAll('nav a[href],header a[href],aside a[href],[role=navigation] a[href],[data-sidebar] a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100), href:el.href})).filter(x => x.label).slice(0,40),
+              controls: [...document.querySelectorAll('button,[role=button],[role=tab],summary,a[href]')].filter(visible).map(el => ({label:(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100), role:el.getAttribute('role') || el.tagName.toLowerCase(), type:el.getAttribute('type') || '', inNavigation:!!el.closest('nav,aside,header,[role=navigation],[data-sidebar]'), href:el.href || el.getAttribute('href') || ''})).filter(x => x.label).slice(0,60),
               forms: [...document.forms].slice(0,12).map(form => ({method:(form.method || 'get').toUpperCase(), fields:[...form.querySelectorAll('input:not([type=hidden]),select,textarea')].slice(0,16).map(field => ({label:(field.labels?.[0]?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || field.id || 'Unlabelled field').trim().slice(0,90), required:!!field.required, type:field.type || field.tagName.toLowerCase()}))}))
             },
             insecureForms: [...document.forms].filter(x => x.action && location.protocol === 'https:' && x.action.startsWith('http:')).length,
@@ -307,7 +307,9 @@ def _control_safety(meta: dict) -> tuple[bool, str]:
         if not meta.get("insideForm") and re.search(r"\b(sort|filter|category|view|device)\b", label):
             return True, "Read-only sorting or filtering option"
         return False, "Dropdown selection can change page or account state; user confirmation required"
-    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup"):
+    if meta.get("inNavigation") and tag in {"button", "a"} and role not in {"menuitemcheckbox", "menuitemradio"}:
+        return True, "In-app navigation control"
+    if role == "tab" or tag == "summary" or meta.get("ariaExpanded") is not None or meta.get("ariaHaspopup") or meta.get("ariaControls"):
         return True, "Accessible UI toggle"
     if label in {"english", "kannada", "ಕನ್ನಡ", "hindi", "हिन्दी", "தமிழ்", "తెలుగు"}:
         return True, "Language selection control"
@@ -476,6 +478,9 @@ def _exercise_controls(
                 ariaExpanded: el.getAttribute('aria-expanded'),
                 ariaHaspopup: el.getAttribute('aria-haspopup'),
                 ariaPressed: el.getAttribute('aria-pressed'),
+                ariaControls: el.getAttribute('aria-controls'),
+                ariaCurrent: el.getAttribute('aria-current'),
+                inNavigation: !!el.closest('nav,aside,header,[role=navigation],[data-sidebar]'),
                 href: href.slice(0,500),
                 sameOrigin,
                 target: el.getAttribute('target') || '',
@@ -1237,6 +1242,10 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                     "The login form disappeared, but Chromium could not verify a signed-in destination or session marker. The login is not marked successful. Check the website's redirect, complete any verification step, or provide the correct post-login start URL."
                 ), b"", screenshots
             auth_evidence.update({"verified": True, "destinationUrl": _safe_display_url(page.url)})
+            try:
+                screenshots["authenticated-destination-desktop.png"] = _safe_screenshot(page, full_page=True, type="png", timeout=12000)
+            except Exception:
+                pass
             if on_progress:
                 on_progress(18, "authenticated_session", "Authenticated state verified from the destination route or session evidence. Continuing the protected-page audit in the same isolated browser context.", _live_screenshot(page), _safe_display_url(page.url))
         sitemap_pages = _discover_sitemap_urls(page, target, origin)
@@ -1261,6 +1270,19 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 continue
             seen.add(current)
             result = _inspect_page(page, current, findings, {"console": console_errors, "errors": page_errors})
+            result["requestedUrl"] = current
+            final_url = urldefrag(str(result.get("url") or current))[0]
+            duplicate_page = next((existing for existing in pages if urldefrag(str(existing.get("url") or ""))[0] == final_url), None)
+            if duplicate_page is not None:
+                aliases = duplicate_page.setdefault("redirectAliases", [])
+                if current != final_url and current not in aliases:
+                    aliases.append(current)
+                for link in result.get("links", []):
+                    normalized = urldefrag(urljoin(current, link))[0]
+                    parsed_link = urlparse(normalized)
+                    if (parsed_link.scheme, parsed_link.hostname, parsed_link.port) == origin and normalized not in seen and normalized not in queue:
+                        queue.append(normalized)
+                continue
             page_number = len(pages) + 1
             if not auth_credentials and page.locator('input[type="password"]:visible').count() > 0:
                 login_url = _safe_display_url(page.url)
