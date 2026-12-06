@@ -450,9 +450,10 @@ const browserCode = `export default async ({page,context}) => {
  }
  while(linksToVisit.length&&pages.length<maxPages){
   const href=linksToVisit.shift();if(!href||visited.has(href))continue;visited.add(href);
-  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await sleep(350);const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data);pages.push(await collect(data,resp,interactions,false));}
+  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await sleep(350);const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data,pages.length+1);pages.push(await collect(data,resp,interactions,false));}
   catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
  }
+ const findings=[];
  const home=pages[0];
  // Desktop screenshots have been captured for every discovered page above.
  // Run the 56-device layout matrix only after the complete desktop sweep.
@@ -529,7 +530,6 @@ const browserCode = `export default async ({page,context}) => {
  if(context.progressUrl&&context.progressToken){
   await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"analyzing_results",progress:82,label:"Browser evidence collection completed",detail:"Collected "+pages.length+" page/section records and "+Object.keys(screenshots).length+" screenshots. Preparing findings and the three reports.",pageUrl:page.url(),screenshotBase64:screenshots["section-01-desktop"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
  }
- const findings=[];
  for(const p of pages){
   if(["Section navigation failed","Section content did not change","Authentication session expired","Navigation failed"].includes(String(p.title||""))){
    findings.push({severity:"high",category:"Navigation",title:"Website section could not be verified",description:"Chromium could not open this destination as a real application page.",evidence:String(p.section||p.url)+" · "+String((p.interactions?.details||[])[0]?.reason||p.title),recommendation:"Verify the sidebar navigation state, application hydration and authenticated session. Retest this destination through the actual visible navigation control."});
