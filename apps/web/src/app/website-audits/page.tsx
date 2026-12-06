@@ -439,7 +439,7 @@ export default function WebsiteAuditsPage() {
         body: JSON.stringify({
           targetUrl,
           options: {
-            maxPages: 16,
+            maxPages: 20,
             mobile: true,
             viewportProfiles: devicePresets.map(device => ({
               device: device.label, maker: device.maker, group: device.group,
