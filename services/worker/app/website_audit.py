@@ -534,8 +534,9 @@ def _exercise_controls(
     safe_order = list(safe_indexes)
     safe_set = set(safe_order)
     ordered_indexes = safe_order + [index for index in range(count) if index not in safe_set]
-    for index in ordered_indexes:
+    for control_position, index in enumerate(ordered_indexes):
         locator = controls.nth(index)
+        control_progress = min(74, 72 + round(2 * (control_position + 1) / max(1, len(ordered_indexes))))
         meta = metadata.get(index, {})
         label = meta.get("label") or f"{meta.get('tag', 'control')} #{index + 1}"
         safe, reason = _control_safety(meta)
@@ -544,7 +545,7 @@ def _exercise_controls(
             details.append({"label": label, "status": status, "reason": reason})
             if on_progress:
                 message = "Needs your confirmation" if status == "needs_confirmation" else "Skipped protected control"
-                on_progress(72, "testing_functionality", f"{message} '{label}': {reason}")
+                on_progress(control_progress, "testing_functionality", f"{message} '{label}' · control {control_position + 1}/{len(ordered_indexes)}: {reason}")
             continue
 
         before_url = page.url
@@ -595,8 +596,8 @@ def _exercise_controls(
             except Exception:
                 pass
             if on_progress:
-                on_progress(72, "testing_functionality",
-                            f"QA pointer positioned on '{label}' · ready to click · {viewport_label}",
+                on_progress(control_progress, "testing_functionality",
+                            f"QA pointer positioned on '{label}' · control {control_position + 1}/{len(ordered_indexes)} · ready to click · {viewport_label}",
                             _live_screenshot(page), page.url)
             if meta.get("tag") == "select":
                 original_value = locator.input_value(timeout=1500)
@@ -628,7 +629,7 @@ def _exercise_controls(
                         except Exception:
                             pass
                     if on_progress:
-                        on_progress(74, "testing_functionality",
+                        on_progress(control_progress, "testing_functionality",
                                     f"Selected '{option.get('label') or option['value']}' in '{label}' · {viewport_label}",
                                     _live_screenshot(page), page.url)
                 if selected_options:
@@ -639,7 +640,7 @@ def _exercise_controls(
                         page.wait_for_timeout(150)
                     except Exception:
                         if on_progress:
-                            on_progress(74, "testing_functionality",
+                            on_progress(control_progress, "testing_functionality",
                                         f"Could not restore the original '{label}' selection after read-only option checks.")
                 continue
             locator.click(timeout=3500)
@@ -677,7 +678,7 @@ def _exercise_controls(
                 except Exception:
                     toggle_restored = False
                     if on_progress:
-                        on_progress(74, "testing_functionality",
+                        on_progress(control_progress, "testing_functionality",
                                     f"Could not restore the original state of '{label}' after the isolated toggle check.")
             before_text = str(before_observation.get("bodyText") or "")
             after_text = str(after.get("bodyText") or "")
@@ -732,7 +733,7 @@ def _exercise_controls(
                 if action_status == "passed" else
                 f"Clicked '{label}' · no observable state change · action not counted as verified · {duration} ms"
             )
-            on_progress(74, "testing_functionality", progress_label, _live_screenshot(page), page.url)
+            on_progress(control_progress, "testing_functionality", progress_label, _live_screenshot(page), page.url)
             original = urlparse(page_url)
             candidates = [after_url] + [str(item) for item in revealed_links]
             for candidate in candidates:
@@ -760,12 +761,12 @@ def _exercise_controls(
                     page.wait_for_timeout(120)
                 except Exception as restore_exc:
                     if on_progress:
-                        on_progress(74, "testing_functionality",
+                        on_progress(control_progress, "testing_functionality",
                                     f"Clicked '{label}', but the browser could not return to the original page: {str(restore_exc)[:120]}")
         except Exception as exc:
             details.append({"label": label, "status": "failed", "reason": str(exc)[:180]})
             if on_progress:
-                on_progress(74, "testing_functionality",
+                on_progress(control_progress, "testing_functionality",
                             f"Control '{label}' failed: {str(exc)[:180]}",
                             _live_screenshot(page), page.url)
             try:
