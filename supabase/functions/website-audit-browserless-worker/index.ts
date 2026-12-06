@@ -274,7 +274,13 @@ const browserCode = `export default async ({page,context}) => {
    const navigationSafe=/^(view|open|explore|browse|learn|read more|see|show|hide|expand|collapse|next|previous)\\b/i.test(label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve/i.test(label)||
      (!navigationSafe&&/workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(label));
-   if(dangerous){needsConfirmation++;details.push({label,status:"needs_confirmation",observedResult:"Not clicked. This action may create, change, publish, send, execute or otherwise affect account data.",reason:"Requires explicit user approval before the browser can perform it."});continue;}
+   if(dangerous){
+    needsConfirmation++;
+    const reason="Not clicked. This action may create, change, publish, send, execute or otherwise affect account data and requires explicit user approval.";
+    details.push({label,status:"needs_confirmation",observedResult:reason,reason:"Requires explicit user approval before the browser can perform it."});
+    if(context.progressUrl&&context.progressToken)await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(74,25+tested),label:"Needs your confirmation · "+label,detail:reason,pageUrl:page.url()}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+    continue;
+   }
    const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(label)||navigationSafe;
    if(!safe){skipped++;continue;}
    if(tested>=maxSafeControls){skipped++;continue;}
