@@ -68,8 +68,8 @@ Deno.serve(async (request) => {
     }
   }
 
-  const label = typeof body.label === "string" ? body.label.replace(/[\\r\\n\\t]+/g, " ").trim().slice(0, 120) : "Browser activity";
-  const detail = typeof body.detail === "string" ? body.detail.replace(/[\\r\\n\\t]+/g, " ").trim().slice(0, 500) : "";
+  const label = typeof body.label === "string" ? body.label.replace(/[\r\n\t]+/g, " ").trim().slice(0, 120) : "Browser activity";
+  const detail = typeof body.detail === "string" ? body.detail.replace(/[\r\n\t]+/g, " ").trim().slice(0, 500) : "";
   const stage = typeof body.stage === "string" && /^[a-z_]{2,40}$/.test(body.stage) ? body.stage : "discovering_pages";
   const requestedProgress = Number(body.progress);
   const progress = Number.isFinite(requestedProgress) ? Math.max(Number(job.progress) || 0, Math.min(94, Math.max(1, Math.round(requestedProgress)))) : Number(job.progress) || 1;
