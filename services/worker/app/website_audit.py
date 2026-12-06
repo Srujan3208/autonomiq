@@ -681,9 +681,12 @@ def _exercise_controls(
                 except Exception:
                     pass
             if on_progress:
-                on_progress(74, "testing_functionality",
-                            f"Clicked '{label}' · click {click_ms} ms · render settle {settle_ms} ms · total {duration} ms",
-                            _live_screenshot(page), page.url)
+                progress_label = (
+                f"Clicked '{label}' · click {click_ms} ms · render settle {settle_ms} ms · total {duration} ms"
+                if action_status == "passed" else
+                f"Clicked '{label}' · no observable state change · action not counted as verified · {duration} ms"
+            )
+            on_progress(74, "testing_functionality", progress_label, _live_screenshot(page), page.url)
             original = urlparse(page_url)
             candidates = [after_url] + [str(item) for item in revealed_links]
             for candidate in candidates:
