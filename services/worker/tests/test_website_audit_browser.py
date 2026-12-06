@@ -128,7 +128,13 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert any(item["label"] == "Read more" and item["status"] == "passed" for item in home_actions)
     assert any(item["label"].startswith("Sort by:") and item["status"] == "passed" for item in home_actions), "Safe sort dropdown options should be exercised and reported."
     assert any(item["label"] == "Show available" and item["status"] == "passed" and "restored" in item["reason"] for item in home_actions), "Reversible display toggles should be clicked and restored."
-    assert {item.get("viewport") for item in home_actions if item["status"] == "passed"} >= {"Mobile 390×844", "Tablet 820×1180", "Desktop 1440×900"}
+    # Interactions run on desktop first; responsive layouts are then swept in
+    # separate tablet and mobile passes across the full discovered page set.
+    assert {item.get("viewport") for item in home_actions if item["status"] == "passed"} == {"Desktop 1440×900"}
+    responsive_devices = {item.get("device") for item in report["pages"][0]["responsiveChecks"]}
+    assert responsive_devices >= {"Desktop", "Tablet", "Mobile"}
+    assert "page-01-tablet.png" in screenshots
+    assert "page-01-mobile.png" in screenshots
     assert any(item["label"] == "Delete account" and item["status"] == "needs_confirmation" for item in home_actions)
     assert any(name.startswith("page-01-") for name in screenshots)
     assert any(name.startswith("section-01-") for name in screenshots), "The PDF should include a screenshot for an observed page section."
