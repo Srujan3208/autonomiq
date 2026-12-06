@@ -200,7 +200,7 @@ const browserCode = `export default async ({page,context}) => {
    links:Array.from(document.querySelectorAll("a[href]")).slice(0,200).map(a=>({label:(a.innerText||a.getAttribute("aria-label")||"").trim().slice(0,120),href:a.href})),
    controls:Array.from(document.querySelectorAll("button:not(.side-nav button),[role=button]:not(.side-nav [role=button]),input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
-   navItems:Array.from(document.querySelectorAll(".side-nav button")).slice(0,40).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||"").trim().replace(/\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length)})),
+   navItems:Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button")).slice(0,80).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account/i.test(item.label)),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
    metrics:(()=>{const n=performance.getEntriesByType("navigation")[0];return {loadMs:n?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n?Math.round(n.domContentLoadedEventEnd-n.startTime):null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
@@ -253,9 +253,16 @@ const browserCode = `export default async ({page,context}) => {
   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:8,Math.max(2,Number(context.maxProfiles||56))));
   const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
   for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
+  const evidenceIndex=pages.length+1;
+  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});await sleep(100);
+  screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:72,encoding:"base64",fullPage:false});
+  await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(100);
+  screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
+  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
   return {url:data.url,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
+ const screenshots:any={};
  const firstInteractions=await safeInteract(first);const afterFirstInteractions=await inspect();enqueueLinks(afterFirstInteractions);const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
  const appSections=(Array.isArray(afterFirstInteractions.navItems)?afterFirstInteractions.navItems:first.navItems||[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^home$/i.test(item.label));
  for(let sectionIndex=0;sectionIndex<Math.min(appSections.length,maxPages-1);sectionIndex++){
@@ -264,9 +271,15 @@ const browserCode = `export default async ({page,context}) => {
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:20000});
    await sleep(350);
-   const clicked=await page.evaluate(index=>{const buttons=Array.from(document.querySelectorAll(".side-nav button"));const button=buttons[index];if(!button)return false;button.click();return true;},section.index);
-   if(!clicked){pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Navigation item unavailable",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:"Navigation item not present after workspace reload."}]}});continue;}
-   await sleep(650);
+   const navigationWait=page.waitForNavigation({waitUntil:"domcontentloaded",timeout:3500}).catch(()=>null);
+   const clicked=await page.evaluate(label=>{
+    const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+    const candidates=Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button"));
+    const element=candidates.find(item=>norm(item.innerText||item.getAttribute("aria-label")||item.getAttribute("title"))===norm(label)&&!!(item.offsetWidth||item.offsetHeight||item.getClientRects().length)&&!item.disabled);
+    if(!element)return false;element.scrollIntoView({block:"nearest"});element.click();return true;
+   },section.label).catch(()=>false);
+   await Promise.race([navigationWait,sleep(clicked?1200:300)]);await sleep(500);
+   if(!clicked){pages.push({url:context.targetUrl+"#view="+encodeURIComponent(section.label),section:section.label,title:"Section navigation failed",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",reason:"The navigation item could not be activated in the isolated browser."}]}});continue;}
    const data=await inspect();
    enqueueLinks(data);
    const currentUrl=page.url();
@@ -287,9 +300,10 @@ const browserCode = `export default async ({page,context}) => {
  const home=pages[0];
  await page.setViewport({width:1440,height:900,deviceScaleFactor:2});
  await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
- const desktop=await page.screenshot({type:"jpeg",quality:88,encoding:"base64",fullPage:false});
- await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(150);
- const mobile=await page.screenshot({type:"jpeg",quality:60,encoding:"base64",fullPage:false});
+ const desktop=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
+ await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(150);
+ const mobile=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
+ screenshots.desktop=desktop;screenshots.mobile=mobile;
  const findings=[];
  for(const p of pages){
   if(!p.title)findings.push({severity:"medium",category:"SEO",title:"Missing page title",description:"This page does not expose a document title.",evidence:p.url,recommendation:"Add a concise, unique title element."});
@@ -313,7 +327,7 @@ const browserCode = `export default async ({page,context}) => {
  await page.setContent(reportHtml,{waitUntil:"domcontentloaded"});const pdf=await page.pdf({format:"A4",printBackground:true});
  const pdfBytes=new Uint8Array(pdf);let pdfBinary="";for(let i=0;i<pdfBytes.length;i+=0x8000)pdfBinary+=String.fromCharCode(...pdfBytes.subarray(i,i+0x8000));const pdfBase64=btoa(pdfBinary);
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
- return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,screenshots:{desktop:desktop,mobile:mobile},pdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
+ return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,screenshots,pdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
 };`;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
