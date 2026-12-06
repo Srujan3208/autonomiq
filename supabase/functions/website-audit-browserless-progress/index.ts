@@ -67,6 +67,10 @@ Deno.serve(async (request) => {
   const progress = Number.isFinite(requestedProgress) ? Math.max(Number(job.progress) || 0, Math.min(94, Math.max(1, Math.round(requestedProgress)))) : Number(job.progress) || 1;
 
   let screenshotPath: string | null = null;
+  const nextOptions = { ...options };
+  const screenshotPaths = nextOptions._progressScreenshotPaths && typeof nextOptions._progressScreenshotPaths === "object"
+    ? { ...(nextOptions._progressScreenshotPaths as Record<string, string>) }
+    : {};
   const encoded = typeof body.screenshotBase64 === "string" ? body.screenshotBase64 : "";
   if (encoded) {
     if (encoded.length > 3_200_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return json({ error: "INVALID_SCREENSHOT" }, 413);
@@ -75,11 +79,16 @@ Deno.serve(async (request) => {
     if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {
       return json({ error: "SCREENSHOT_MUST_BE_JPEG" }, 415);
     }
-    screenshotPath = job.workspace_id + "/audits/" + job.user_id + "/" + job.id + "/live/current.jpg";
+    const screenshotName = typeof body.screenshotName === "string" ? body.screenshotName : "";
+    if (screenshotName && !/^[a-z0-9][a-z0-9._-]{0,100}$/i.test(screenshotName)) return json({ error: "INVALID_SCREENSHOT_NAME" }, 400);
+    const fileName = (screenshotName || "live-current") + ".jpg";
+    screenshotPath = job.workspace_id + "/audits/" + job.user_id + "/" + job.id + "/screenshots/" + fileName;
     const { error: uploadError } = await admin.storage.from("autonomiq-artifacts").upload(
       screenshotPath, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "0" },
     );
     if (uploadError) return json({ error: "SCREENSHOT_UPLOAD_FAILED" }, 502);
+    if (screenshotName) screenshotPaths[fileName] = screenshotPath;
+    nextOptions._progressScreenshotPaths = screenshotPaths;
   }
 
   const now = new Date().toISOString();
@@ -94,6 +103,7 @@ Deno.serve(async (request) => {
     live_updated_at: now,
     updated_at: now,
   };
+  if (encoded) update.options = nextOptions;
   if (screenshotPath) update.live_screenshot_path = screenshotPath;
 
   const { error: updateError } = await admin.from("website_audit_jobs").update(update)
