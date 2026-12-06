@@ -731,7 +731,7 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
     else if(/^\[[^\]]+\]\(https?:\/\/[^)]+\)$/.test(token)){const m=token.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);token=m?m[1]+" ("+m[2]+")":token;tokenColor=brand;}
     token=safe(token);if(!token)continue;
     const width=font.widthOfTextAtSize(token,size);
-    if(!whitespace&&cursorX+width>x+maxWidth&&cursorX>x){cursorY-=lineHeight;cursorX=x;}
+    if(!whitespace&&cursorX+width>x+maxWidth&&cursorX>x){cursorY-=lineHeight;cursorX=x;if(cursorY<bottom){current=makePage();page=current.page;cursorY=current.y;cursorX=x;}}
     if(!whitespace||cursorX>x){page.drawText(token,{x:cursorX,y:cursorY,size,font,color:tokenColor});cursorX+=width;}
    }
    return cursorY;
@@ -754,8 +754,11 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string){
     page.drawText(marker,{x:left+Number(block.level||0)*14,y,size:10,font:bold,color:brand});
     const endY=rich(block.text,left+indent,y,contentWidth-indent,10.2,regular,ink,15);y=endY-18;
    }else if(block.type==="quote"){
-    ensure(48);const startY=y;const endY=rich(block.text,left+18,y,contentWidth-30,10,italic,muted,15);
-    page.drawRectangle({x:left,y:endY-7,width:3,height:startY-endY+18,color:brand});page.drawRectangle({x:left+3,y:endY-7,width:contentWidth-3,height:startY-endY+18,color:pale});y=endY-25;
+    const estimateLines=Math.max(1,Math.ceil(stripInline(block.text).length/Math.max(30,Math.floor((contentWidth-30)/5.2))));
+    const boxHeight=estimateLines*15+18;ensure(boxHeight+8);const startY=y;
+    page.drawRectangle({x:left,y:y-boxHeight+5,width:contentWidth,height:boxHeight,color:pale});
+    page.drawRectangle({x:left,y:y-boxHeight+5,width:3,height:boxHeight,color:brand});
+    const endY=rich(block.text,left+18,y-8,contentWidth-30,10,italic,muted,15);y=Math.min(endY-25,startY-boxHeight-5);
    }else if(block.type==="code"){
     const codeLines=safe(block.text).split("\n");const height=Math.max(30,codeLines.length*13+16);ensure(height+8);
     page.drawRectangle({x:left,y:y-height+5,width:contentWidth,height,color:pale,borderColor:line,borderWidth:0.5});
