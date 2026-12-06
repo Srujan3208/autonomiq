@@ -1475,5 +1475,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
         on_progress(92, "generating_report")
     if on_progress:
         on_progress(94, "generating_report", "Compiling the complete PDF, browser diagnostics and device screenshots.")
-    pdf = _make_pdf(report, screenshots)
+    # Keep the worker return value consistent with the final evidence-first PDF.
+    from .report_builder import build_audit_pdf
+    pdf = build_audit_pdf(report, screenshots)
     return report, pdf, screenshots
