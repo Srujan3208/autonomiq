@@ -366,145 +366,273 @@ def build_performance_pdf(report: dict) -> bytes:
 
 def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -> bytes:
     styles = _styles()
-    out, doc = _document("Website User Guide")
-    pages = report.get("pages") or []
-    shot_items = _screenshot_groups(screenshots or {})
-    story = [
-        Spacer(1, 12*mm),
-        Paragraph("Website user guide", styles["cover"]),
-        Paragraph(_s(report.get("targetUrl"), 500), styles["subtitle"]),
-        Paragraph("A practical guide generated from the pages, labels, forms, controls and browser evidence observed during this audit.", styles["body"]),
-        Paragraph("How to use this guide", styles["h1"]),
-        Paragraph("Each chapter describes one page of the submitted website. Screenshots show the actual page captured by Chromium. Control outcomes are labelled as verified, no visible change, failed, skipped, or awaiting confirmation. A description is not a claim that an action completed unless the browser observed the result.", styles["body"]),
-    ]
-    has_login = any(
-        any(str(field.get("type", "")).lower() == "password" for form in ((p.get("guide") or {}).get("forms") or []) for field in (form.get("fields") or []))
-        for p in pages
-    )
+    out, doc = _document("AUTONOMIQ Professional Website User Manual")
+    raw_pages = report.get("pages") or []
+    shots = _screenshot_groups(screenshots or {})
+    used: set[str] = set()
+
+    # Deduplicate final destinations but retain all source screenshot indexes and redirect aliases.
+    pages, by_route = [], {}
+    for source_index, original in enumerate(raw_pages, start=1):
+        page = dict(original or {})
+        route = str(page.get("url") or page.get("requestedUrl") or "")
+        key = route.split("#", 1)[0].rstrip("/") or "/"
+        if key in by_route:
+            existing = by_route[key]
+            existing.setdefault("_sourceIndices", []).append(source_index)
+            aliases = existing.setdefault("redirectAliases", [])
+            requested = str(page.get("requestedUrl") or "")
+            if requested and requested != route and requested not in aliases:
+                aliases.append(requested)
+            for alias in page.get("redirectAliases") or []:
+                if alias not in aliases:
+                    aliases.append(alias)
+            for field in ("headings", "navigation", "controls", "forms"):
+                target = existing.setdefault("guide", {}).setdefault(field, [])
+                seen_items = {str(item) for item in target}
+                for item in ((page.get("guide") or {}).get(field) or []):
+                    if str(item) not in seen_items:
+                        target.append(item)
+                        seen_items.add(str(item))
+            existing.setdefault("responsiveChecks", []).extend(page.get("responsiveChecks") or [])
+            existing.setdefault("interactions", {}).setdefault("details", []).extend(
+                ((page.get("interactions") or {}).get("details") or []))
+            continue
+        page["_sourceIndices"] = [source_index]
+        by_route[key] = page
+        pages.append(page)
+
     auth = report.get("authentication") if isinstance(report.get("authentication"), dict) else {}
-    login_shots = [item for item in shot_items if item["name"] == "login-page-desktop.png"]
+    coverage = report.get("coverage") if isinstance(report.get("coverage"), dict) else {}
+    target_url = str(report.get("targetUrl") or "Target website not recorded")
+    story = [
+        Spacer(1, 14 * mm),
+        Paragraph("Website User Manual", styles["cover"]),
+        Paragraph(_s(target_url, 500), styles["subtitle"]),
+        Paragraph("AUTONOMIQ Website Lab · Professional operating reference", styles["subtitle"]),
+        Paragraph("Browser evidence date: " + _s(report.get("generatedAt") or "Not recorded", 120), styles["small"]),
+        Paragraph("Purpose and audience", styles["h1"]),
+        Paragraph("This manual is written for first-time users, everyday operators and website administrators. It explains the pages, navigation, forms and controls that were visible during the recorded browser assessment. Instructions are based on captured evidence; an action is described as successful only when the browser observed an outcome.", styles["body"]),
+        Paragraph("How to use this manual", styles["h1"]),
+        Paragraph("Start with Before you begin, then use the Website map to locate the relevant page. Each page chapter explains its visible sections, navigation, fields, controls and recorded outcomes. Screenshots are placed with the page they document. Use the evidence labels to distinguish verified behaviour from untested actions.", styles["body"]),
+        Paragraph("Before you begin", styles["h1"]),
+        Paragraph("Open the website using the address on this cover in a current browser. If the website requires an account, use an account issued or registered for that website. Keep passwords and one-time codes private. Complete the site's normal MFA, SSO or CAPTCHA checks yourself when required.", styles["body"]),
+        Paragraph("Understanding the evidence labels", styles["h1"]),
+    ]
+    status_rows = [
+        [Paragraph("<b>Status</b>", styles["small"]), Paragraph("<b>Meaning</b>", styles["small"])],
+        [Paragraph("PASSED", styles["small"]), Paragraph("The browser observed the expected visible result or navigation.", styles["small"])],
+        [Paragraph("NO CHANGE", styles["small"]), Paragraph("The action was attempted, but no visible page-state change was detected.", styles["small"])],
+        [Paragraph("FAILED", styles["small"]), Paragraph("The browser could not complete the action or recorded an error.", styles["small"])],
+        [Paragraph("SKIPPED", styles["small"]), Paragraph("The action was deliberately not triggered, commonly because it submits data or changes account state.", styles["small"])],
+        [Paragraph("NEEDS CONFIRMATION", styles["small"]), Paragraph("The action may have an external, destructive or consequential effect and requires an authorized person.", styles["small"])],
+        [Paragraph("NOT TESTED", styles["small"]), Paragraph("The control was visible, but no individual interaction result was recorded.", styles["small"])],
+    ]
+    story.append(_table(status_rows, [42 * mm, 134 * mm]))
+
+    has_login = any(
+        any(str(field.get("type", "")).lower() == "password"
+            for form in ((page.get("guide") or {}).get("forms") or [])
+            for field in (form.get("fields") or []))
+        for page in pages)
     if has_login or auth.get("attempted"):
         story += [
-            Paragraph("Signing in to this website", styles["h1"]),
-            Paragraph("1. Open the website's own Sign in / Log in page. Confirm that the address bar shows the correct website domain.", styles["body"]),
-            Paragraph("2. In the Email address / Username field, enter the email address or username you registered with this website. This is the account for the submitted website, not your AUTONOMIQ account.", styles["body"]),
-            Paragraph("3. In the Password field, enter the password you created for this website. Use the eye icon only if you need to check what you typed. Never share your password in a report or screenshot.", styles["body"]),
-            Paragraph("4. Select the website's Sign in / Log in button once. Wait for the destination page to load. A successful login should take you to the signed-in workspace or dashboard and the login form should disappear.", styles["body"]),
-            Paragraph("5. If the website shows an error, remain on the login page, asks for a one-time code, or displays CAPTCHA / SSO, follow the website's own recovery or verification flow. This audit records authentication as unverified unless the browser confirms the post-login state.", styles["callout"]),
-            Paragraph("6. If you do not have an account, use Create account / Sign up. If you cannot remember your password, use Forgot password and follow the email sent by the website. Do not invent credentials or use another person's account.", styles["body"]),
+            Paragraph("Signing in and account access", styles["h1"]),
+            Paragraph("Open the website's own Sign in or Log in page. Enter the username or email address registered with this website, then enter its password. Do not use your AUTONOMIQ account unless it is also the account for the target website. Never include passwords, recovery codes or one-time codes in screenshots or reports.", styles["body"]),
         ]
-        if auth.get("attempted"):
-            auth_status = "Verified" if auth.get("verified") else "Not verified"
-            story.append(Paragraph(f"Authentication result: <b>{_s(auth_status)}</b>. " + _s(auth.get("destinationUrl") or auth.get("loginUrl") or "No destination URL recorded", 400), styles["callout"]))
-        for item in login_shots:
-            story.extend(_image_flow("Actual website login page (credentials not entered in this screenshot)", item["bytes"], styles, width=170*mm, max_height=180*mm))
+        if auth.get("verified"):
+            story.append(Paragraph("Authentication was verified during this audit. The browser observed the signed-in destination: " + _s(auth.get("destinationUrl") or "Destination URL not recorded", 400), styles["callout"]))
+        else:
+            story.append(Paragraph("Authentication was not verified during this audit. A visible login form is not proof of successful sign-in. Protected pages and account-only actions remain unverified until an authorized test account completes the website's login flow.", styles["callout"]))
+        for item in shots:
+            if item["name"] in {"login-page-desktop.png", "authenticated-destination-desktop.png"}:
+                used.add(item["name"])
+                caption = "Sign-in page before credentials were entered" if item["name"] == "login-page-desktop.png" else "Signed-in destination after authentication verification"
+                story.extend(_image_flow(caption, item["bytes"], styles, width=170 * mm, max_height=190 * mm))
+
+    story.append(Paragraph("Website map and coverage", styles["h1"]))
+    route_rows = [[Paragraph("<b>Page</b>", styles["small"]), Paragraph("<b>Address</b>", styles["small"]), Paragraph("<b>Status</b>", styles["small"]), Paragraph("<b>Interactions</b>", styles["small"])]]
+    for i, page in enumerate(pages, start=1):
+        inter = page.get("interactions") or {}
+        route_rows.append([
+            Paragraph(_s(page.get("title") or f"Page {i}", 100), styles["small"]),
+            Paragraph(_s(page.get("url") or page.get("requestedUrl") or "Not recorded", 250), styles["small"]),
+            Paragraph("Rendered" if page.get("testable") else "Not fully verified", styles["small"]),
+            Paragraph(f"{inter.get('tested', 0)} tested · {inter.get('skipped', 0)} skipped", styles["small"]),
+        ])
+    if len(route_rows) > 1:
+        story.append(_table(route_rows, [42 * mm, 72 * mm, 30 * mm, 32 * mm]))
+    else:
+        story.append(Paragraph("No website pages were recorded in this audit.", styles["callout"]))
+    story.append(Paragraph(
+        f"Unique destinations documented: {len(pages)} · Pages discovered: {coverage.get('pagesDiscovered', len(raw_pages))} · "
+        f"Pages tested: {report.get('pagesTested', 0)} · Viewport profiles tested: {coverage.get('viewportProfilesTested', 0)}.",
+        styles["small"]))
+
     for index, page in enumerate(pages, start=1):
         guide = page.get("guide") or {}
-        url = str(page.get("url") or "")
+        url = str(page.get("url") or page.get("requestedUrl") or "")
         title = str(page.get("title") or url or f"Page {index}")
+        interactions = (page.get("interactions") or {}).get("details") or []
+        source_indices = page.get("_sourceIndices") or [index]
         story += [PageBreak(), Paragraph(f"{index}. {_s(title, 180)}", styles["h1"]), Paragraph(_s(url, 500), styles["subtitle"])]
         if not page.get("testable"):
-            story.append(Paragraph("This page was discovered but not fully verified in Chromium. The instructions below are limited to the visible metadata and screenshots, if any.", styles["callout"]))
+            story.append(Paragraph("This destination was discovered but was not fully verified in Chromium. The instructions below are limited to the visible page evidence.", styles["callout"]))
+        if page.get("requestedUrl") and page.get("requestedUrl") != url:
+            story.append(Paragraph("Requested address: " + _s(page.get("requestedUrl"), 500), styles["small"]))
+        if page.get("redirectAliases"):
+            story.append(Paragraph("Other requested paths that reached this destination: " + " · ".join(_s(x, 200) for x in page.get("redirectAliases", [])[:20]), styles["small"]))
+
+        story.append(Paragraph("Purpose and visible sections", styles["h2"]))
         headings = guide.get("headings") or []
         if headings:
-            story.append(Paragraph("What this page contains", styles["h2"]))
-            for heading in headings[:24]:
-                story.append(Paragraph("• " + _s(heading, 160), styles["bullet"]))
-        nav = guide.get("navigation") or []
-        if nav:
-            story.append(Paragraph("Navigation options", styles["h2"]))
-            for item in nav[:30]:
-                story.append(Paragraph("• <b>" + _s(item.get("label") or "Link", 100) + "</b> — opens " + _s(item.get("href") or "destination not recorded", 320), styles["bullet"]))
+            story.append(Paragraph("The browser identified these visible page headings. They describe the page structure, not proof that every feature in each section works.", styles["body"]))
+            for heading in headings[:30]:
+                story.append(Paragraph("• " + _s(heading, 180), styles["bullet"]))
+        else:
+            story.append(Paragraph("No labelled headings were extracted. Use the screenshots as the visual reference and do not infer the purpose of unlabeled icons.", styles["callout"]))
+
+        navigation = guide.get("navigation") or []
+        story.append(Paragraph("Navigation and destinations", styles["h2"]))
+        if navigation:
+            nav_rows = [[Paragraph("<b>Option</b>", styles["small"]), Paragraph("<b>Recorded destination</b>", styles["small"])]]
+            for item in navigation[:60]:
+                nav_rows.append([Paragraph(_s(item.get("label") or "Unnamed item", 100), styles["small"]),
+                                 Paragraph(_s(item.get("href") or "No direct URL recorded; this may be an in-page control.", 350), styles["small"])])
+            story.append(_table(nav_rows, [54 * mm, 122 * mm]))
+        else:
+            story.append(Paragraph("No labelled navigation links were extracted from this page.", styles["small"]))
+
         forms = guide.get("forms") or []
+        story.append(Paragraph("Forms and input fields", styles["h2"]))
         if forms:
-            story.append(Paragraph("Forms and fields", styles["h2"]))
             for form_no, form in enumerate(forms[:12], start=1):
-                story.append(Paragraph(f"Form {form_no} · method {_s(form.get('method') or 'unknown', 20)}", styles["caption"]))
-                for field in (form.get("fields") or [])[:24]:
-                    label = str(field.get("label") or "Unlabelled field")
-                    field_type = str(field.get("type") or "text")
-                    required = "Required" if field.get("required") else "Optional"
-                    instruction = "Enter the value requested by the label."
-                    if field_type == "password":
-                        instruction = "Enter the password you created for this website. Keep it private."
-                    elif field_type in {"email"}:
-                        instruction = "Enter the email address registered with this website."
-                    elif field_type in {"checkbox", "radio"}:
-                        instruction = "Select this option only if it matches your intended preference."
-                    story.append(Paragraph(f"• <b>{_s(label, 100)}</b> ({_s(field_type, 30)}, {_s(required, 20)}): {_s(instruction, 220)}", styles["bullet"]))
+                story.append(Paragraph(f"Form {form_no} · method {_s(str(form.get('method') or 'unknown').upper(), 20)}", styles["caption"]))
+                field_rows = [[Paragraph("<b>Field</b>", styles["small"]), Paragraph("<b>Type</b>", styles["small"]), Paragraph("<b>Requirement</b>", styles["small"]), Paragraph("<b>How to use it</b>", styles["small"])]]
+                for field in (form.get("fields") or [])[:40]:
+                    label, kind = str(field.get("label") or "Unlabelled field"), str(field.get("type") or "text").lower()
+                    instruction = "Enter the value requested by the field label."
+                    if kind == "password": instruction = "Enter the password for this target website. Keep it private."
+                    elif kind == "email": instruction = "Enter an email address registered with this target website."
+                    elif kind in {"checkbox", "radio"}: instruction = "Select only the option that matches your intended choice."
+                    elif kind == "file": instruction = "Choose the requested file and confirm the destination and sharing permissions before uploading."
+                    field_rows.append([
+                        Paragraph(_s(label, 100), styles["small"]), Paragraph(_s(kind, 24), styles["small"]),
+                        Paragraph("Required" if field.get("required") else "Optional", styles["small"]),
+                        Paragraph(_s(instruction, 240), styles["small"]),
+                    ])
+                if len(field_rows) > 1:
+                    story.append(_table(field_rows, [42 * mm, 22 * mm, 25 * mm, 87 * mm]))
+            story.append(Paragraph("The browser inspected field labels and validation metadata. Forms were not submitted unless the audit explicitly records an authorized, verified submission.", styles["callout"]))
+        else:
+            story.append(Paragraph("No form fields were detected on this page.", styles["small"]))
+
         controls = guide.get("controls") or []
-        interactions = (page.get("interactions") or {}).get("details") or []
-        by_label = {str(x.get("label") or "").strip().lower(): x for x in interactions}
+        story.append(Paragraph("Buttons, menus and page controls", styles["h2"]))
         if controls:
-            story.append(Paragraph("Buttons, menus and options", styles["h2"]))
-            for control in controls[:60]:
+            by_label = defaultdict(list)
+            for action in interactions:
+                by_label[str(action.get("label") or "").strip().lower()].append(action)
+            control_rows = [[Paragraph("<b>Control</b>", styles["small"]), Paragraph("<b>Type</b>", styles["small"]), Paragraph("<b>Observed outcome</b>", styles["small"])]]
+            for control in controls[:100]:
                 label = str(control.get("label") or "Unnamed control")
-                observed = by_label.get(label.strip().lower())
+                match = (by_label.get(label.strip().lower()) or [])
+                observed = match.pop(0) if match else None
                 if observed:
                     status = str(observed.get("status") or "unknown").replace("_", " ").upper()
-                    reason = str(observed.get("reason") or "")
-                    observed = str(observed.get("observedResult") or "")
-                    result_text = f"Observed result: {status}. {observed}. {reason}".strip()
+                    outcome = status + ": " + str(observed.get("observedResult") or observed.get("reason") or "No visible result recorded.")
                 else:
-                    result_text = "Observed result: Not individually exercised in this run."
-                story.append(Paragraph(f"• <b>{_s(label, 120)}</b> ({_s(control.get('role') or 'control', 30)}): {_s(result_text, 300)}", styles["bullet"]))
+                    outcome = "NOT TESTED: visible control, but no individual interaction result was recorded."
+                control_rows.append([
+                    Paragraph(_s(label, 120), styles["small"]),
+                    Paragraph(_s(control.get("role") or "control", 35), styles["small"]),
+                    Paragraph(_s(outcome, 360), styles["small"]),
+                ])
+            story.append(_table(control_rows, [48 * mm, 28 * mm, 100 * mm]))
+        else:
+            story.append(Paragraph("No labelled controls were extracted from this page.", styles["small"]))
+
         if interactions:
-            story.append(Paragraph("Step-by-step interaction walkthrough", styles["h2"]))
-            story.append(Paragraph(
-                "The following steps are ordered from the actual desktop browser session. Each entry records the control AUTONOMIQ located, the action attempted, the visible result observed after the page settled, and whether the result was verified. A skipped or unchanged control is not presented as a working feature.",
-                styles["body"]
-            ))
-            for step_no, action in enumerate(interactions[:160], start=1):
-                label = str(action.get("label") or "Unnamed option")
-                status = str(action.get("status") or "unknown").replace("_", " ").upper()
-                observed = str(action.get("observedResult") or "No visible result was recorded.")
-                reason = str(action.get("reason") or "")
-                viewport = str(action.get("viewport") or "viewport not recorded")
-                click_ms = action.get("clickMs")
-                settle_ms = action.get("settleMs")
-                timing = []
-                if isinstance(click_ms, (int, float)):
-                    timing.append(f"click {int(click_ms)} ms")
-                if isinstance(settle_ms, (int, float)):
-                    timing.append(f"page settle {int(settle_ms)} ms")
-                timing_text = " · ".join(timing)
-                story.append(Paragraph(
-                    f"<b>Step {step_no}. {_s(label, 140)}</b> — {_s(status, 40)}",
-                    styles["caption"]
-                ))
-                story.append(Paragraph(
-                    f"<b>What happened:</b> {_s(observed, 420)}",
-                    styles["body"]
-                ))
-                story.append(Paragraph(
-                    f"<b>Verification:</b> {_s(reason, 300)} · <b>Viewport:</b> {_s(viewport, 80)}"
-                    + (f" · <b>Timing:</b> {_s(timing_text, 80)}" if timing_text else ""),
-                    styles["small"]
-                ))
-        if not headings and not nav and not forms and not controls:
-            story.append(Paragraph("No labelled page sections, navigation items, forms or controls were extracted from this page. Use the screenshot as the primary visual reference; do not infer functionality from an unlabeled icon.", styles["callout"]))
-        page_num = index
-        candidates = [x for x in shot_items if x["name"].startswith(f"section-{page_num:02d}-") or x["name"].startswith(f"page-{page_num:02d}-")]
-        if page_num == 1:
-            candidates += [x for x in shot_items if x["name"] in {"desktop-home.png", "tablet-home.png", "mobile-home.png"}]
-        if candidates:
-            story.append(Paragraph("Page screenshots", styles["h2"]))
-            for item in candidates:
-                story.extend(_image_flow(item["name"], item["bytes"], styles, width=170*mm, max_height=190*mm))
-                story.append(Spacer(1, 3*mm))
-        page_interactions = [x for x in shot_items if x["kind"] == "interaction" and re.match(rf"interaction-{page_num:02d}-", x["name"])]
-        if page_interactions:
-            story.append(Paragraph("Screenshots of tested options", styles["h2"]))
-            for item in page_interactions:
-                story.extend(_image_flow(item["name"], item["bytes"], styles, width=170*mm, max_height=175*mm))
-                story.append(Spacer(1, 3*mm))
+            story.append(Paragraph("Observed interaction walkthrough", styles["h2"]))
+            action_rows = [[Paragraph("<b>Action</b>", styles["small"]), Paragraph("<b>Status</b>", styles["small"]), Paragraph("<b>What the browser observed</b>", styles["small"])]]
+            for step, action in enumerate(interactions[:100], start=1):
+                action_rows.append([
+                    Paragraph(_s(f"{step}. {action.get('label') or 'Unnamed action'}", 150), styles["small"]),
+                    Paragraph(_s(str(action.get("status") or "unknown").replace("_", " ").upper(), 35), styles["small"]),
+                    Paragraph(_s(action.get("observedResult") or action.get("reason") or "No visible result was recorded.", 400), styles["small"]),
+                ])
+            story.append(_table(action_rows, [55 * mm, 27 * mm, 94 * mm]))
+        else:
+            story.append(Paragraph("No individual interaction outcomes were recorded. Use the page map and screenshots as reference only; do not assume that visible controls are functional.", styles["callout"]))
+
+        # Every route-specific screenshot is attached to its page, including legacy duplicate-route indexes.
+        page_shots = []
+        for source_index in source_indices:
+            prefixes = (f"page-{source_index:02d}-", f"section-{source_index:02d}-", f"interaction-{source_index:02d}-")
+            for item in shots:
+                if item["name"].startswith(prefixes) and item["name"] not in used:
+                    page_shots.append(item)
+        if index == 1:
+            for item in shots:
+                if item["name"] in {"desktop-home.png", "tablet-home.png", "mobile-home.png"} and item["name"] not in used:
+                    page_shots.append(item)
+        if page_shots:
+            story.append(Paragraph("Screenshots and visual reference", styles["h2"]))
+            for item in page_shots:
+                used.add(item["name"])
+                story.extend(_image_flow(item["name"], item["bytes"], styles, width=170 * mm, max_height=190 * mm))
+                story.append(Spacer(1, 2 * mm))
+
     story += [
         PageBreak(),
-        Paragraph("What the audit did not do", styles["h1"]),
-        Paragraph("The audit avoids submitting forms, sending messages, placing orders, making payments, generating images or other AI outputs that may consume credits, uploading private files, deleting data, publishing content, changing account security settings, or performing other consequential actions without explicit authorization. These actions are marked as skipped or awaiting confirmation. A screenshot records what the browser displayed at that moment; it is not a recording of every interaction.", styles["body"]),
-        Paragraph("If this website contains an image or content-generation tool, this guide documents the visible prompt fields and Generate controls. The browser does not spend credits or create sample content automatically. The task-specific execution and approval flow for generating sample content is not enabled in this version; the guide documents the visible controls but does not claim that a generated output was created.", styles["callout"]),
-        Paragraph("If a page is missing", styles["h1"]),
-        Paragraph("Check the audit coverage table. A page that was discovered but not inspected is not included as a verified instruction. Sign-in-only routes may require a valid test account. CAPTCHA, MFA, SSO, bot protection, inaccessible routes, rate limits and time limits can prevent the browser from completing a flow.", styles["body"]),
+        Paragraph("Common issues and recovery guidance", styles["h1"]),
+        Paragraph("Page does not open", styles["h2"]),
+        Paragraph("Check the address and network connection, and confirm whether the website requires sign-in. Complete MFA, SSO or CAPTCHA through the website's own flow. A route marked not verified must not be treated as accessible.", styles["body"]),
+        Paragraph("A button appears not to work", styles["h2"]),
+        Paragraph("NO CHANGE means the browser saw no visible state change; FAILED means the action could not be completed; NOT TESTED means no action was attempted. Confirm the intended behaviour with the website owner before repeating a consequential action.", styles["body"]),
+        Paragraph("A form cannot be submitted", styles["h2"]),
+        Paragraph("Review required fields, formats and inline validation messages. The audit intentionally avoids submitting forms that could create records, send messages, upload files or change account data without authorization.", styles["body"]),
+        Paragraph("A page is difficult to use on a phone", styles["h2"]),
+        Paragraph("Use the Performance and Responsive Report to locate the affected viewport and any recorded horizontal overflow. Compare the same route at the listed desktop, tablet and mobile dimensions.", styles["body"]),
+        Paragraph("Audit findings and recommended corrections", styles["h1"]),
     ]
+    findings = report.get("findings") or []
+    if findings:
+        order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+        for finding in sorted(findings, key=lambda item: order.get(str(item.get("severity", "info")).lower(), 5)):
+            severity = str(finding.get("severity") or "info").upper()
+            story.append(KeepTogether([
+                Paragraph(f"<b>{_s(severity, 20)} · {_s(finding.get('title') or 'Finding', 180)}</b>", styles["h3"]),
+                Paragraph(_s(finding.get("description") or "", 900), styles["body"]),
+                Paragraph("<b>Evidence:</b> " + _s(finding.get("evidence") or "No specific evidence recorded.", 700), styles["small"]),
+                Paragraph("<b>Recommended correction:</b> " + _s(finding.get("recommendation") or "Investigate and retest.", 900), styles["body"]),
+                HRFlowable(width="100%", color=BORDER, thickness=.5),
+            ]))
+    else:
+        story.append(Paragraph("No findings were recorded by the checks that ran. This does not prove that untested pages or actions are defect-free.", styles["callout"]))
+
+    story += [
+        Paragraph("What the audit does not do", styles["h1"]),
+        Paragraph("The browser does not submit forms, send messages, place orders, make payments, publish content, delete records, change account security settings or perform other consequential actions without explicit authorization. These actions are marked as skipped or awaiting confirmation. A screenshot records the displayed state at capture time; it is not a recording of every interaction.", styles["body"]),
+        Paragraph("Coverage and limitations", styles["h1"]),
+        Paragraph(
+            f"Unique destinations documented: {len(pages)} · Pages discovered: {coverage.get('pagesDiscovered', len(raw_pages))} · "
+            f"Pages attempted: {report.get('pagesAttempted', 'not recorded')} · Pages tested: {report.get('pagesTested', 0)} · "
+            f"Forms checked: {coverage.get('formsChecked', 'not recorded')} · Controls tested: {coverage.get('controlsTested', 0)} · "
+            f"Viewport profiles tested: {coverage.get('viewportProfilesTested', 0)}.",
+            styles["body"]),
+        Paragraph("A crawl can be limited by authentication, site permissions, inaccessible routes, rate limits, bot protection, browser time limits or pages that load only after user-specific actions. These limitations are recorded rather than presented as successful tests.", styles["callout"]),
+    ]
+
+    # Preserve every screenshot that was not associated with a route chapter.
+    remaining = [item for item in shots if item["name"] not in used]
+    if remaining:
+        story += [PageBreak(), Paragraph("Appendix · Additional browser evidence", styles["h1"])]
+        story.append(Paragraph(f"{len(remaining)} additional screenshot(s) were captured. They are included here so that no available browser evidence is silently omitted.", styles["body"]))
+        for item in remaining:
+            used.add(item["name"])
+            story.extend(_image_flow(item["name"], item["bytes"], styles, width=170 * mm, max_height=190 * mm))
+
     doc.build(story, onFirstPage=_header_footer, onLaterPages=_header_footer)
     return out.getvalue()
+
