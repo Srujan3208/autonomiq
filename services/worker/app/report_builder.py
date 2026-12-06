@@ -271,7 +271,7 @@ def build_audit_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -
     for page in pages:
         inter = page.get("interactions") or {}
         rows.append([
-            Paragraph(_s((page.get("title") or page.get("url") or "Page") + (("\\nRequested: " + str(page.get("requestedUrl"))) if page.get("requestedUrl") and page.get("requestedUrl") != page.get("url") else "") + (("\\nRedirect aliases: " + ", ".join(page.get("redirectAliases") or [])) if page.get("redirectAliases") else ""), 260), styles["small"]),
+            Paragraph(_s((page.get("title") or page.get("url") or "Page") + ((" · Requested: " + str(page.get("requestedUrl"))) if page.get("requestedUrl") and page.get("requestedUrl") != page.get("url") else "") + ((" · Redirect aliases: " + ", ".join(page.get("redirectAliases") or [])) if page.get("redirectAliases") else ""), 260), styles["small"]),
             str(page.get("httpStatus") or "—"),
             str(inter.get("found", 0)), str(inter.get("tested", 0)),
             "Tested" if page.get("testable") else "Not verified",
