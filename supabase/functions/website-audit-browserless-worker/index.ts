@@ -111,60 +111,72 @@ const browserCode = `export default async ({page,context}) => {
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
-  const userFields=await page.$$('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]');
+  const userSelectors=[
+   'input[type="email"]',
+   'input[autocomplete="username"]',
+   'input[autocomplete="email"]',
+   'input[placeholder*="email" i]',
+   'input[aria-label*="email" i]',
+   'input[name*="user" i]',
+   'input[name*="email" i]',
+   'input[id*="user" i]',
+   'input[id*="email" i]'
+  ];
   let user=null;
-  for(const field of userFields){
-   if(await field.isVisible().catch(()=>false)){
-    const meta=await field.evaluate(el=>({type:(el.getAttribute("type")||"").toLowerCase(),autocomplete:(el.getAttribute("autocomplete")||"").toLowerCase()})).catch(()=>({}));
-    if(meta.type==="email"||meta.autocomplete==="username"){user=field;break;}
-    if(!user)user=field;
-   }
+  for(const selector of userSelectors){
+   const field=await page.$(selector);
+   if(field&&await field.isVisible().catch(()=>false)){user=field;break;}
+  }
+  // Some sites use a generic text input for the username. Use it only when
+  // the login form has exactly one visible text field, avoiding search boxes.
+  if(!user){
+   const fallback=await page.$('form input[type="text"]');
+   const fallbackCount=await page.evaluate(()=>Array.from(document.querySelectorAll('form input[type="text"]')).filter(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length).length);
+   if(fallback&&fallbackCount===1&&await fallback.isVisible().catch(()=>false))user=fallback;
   }
   if(user){
-   // Clear and refill through real keyboard events so React-controlled inputs receive input/change events.
-   // Puppeteer's ElementHandle supports click/press/type (not Playwright's fill()).
-   // Keyboard input emits the real DOM events React-controlled forms expect.
-   // Set values through the native input setter and dispatch real events. This works
-   // with Puppeteer and React-controlled fields without unsupported keyboard shortcuts.
-   await user.click();
-   await user.evaluate((el,value)=>{
-    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
-    if(!setter)throw new Error("Could not access the username input setter");
-    setter.call(el,value);
-    el.dispatchEvent(new Event("input",{bubbles:true}));
-    el.dispatchEvent(new Event("change",{bubbles:true}));
-   },String(context.auth.username));
-   await password.click();
-   await password.evaluate((el,value)=>{
-    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;
-    if(!setter)throw new Error("Could not access the password input setter");
-    setter.call(el,value);
-    el.dispatchEvent(new Event("input",{bubbles:true}));
-    el.dispatchEvent(new Event("change",{bubbles:true}));
-   },String(context.auth.password));
-   const valuesReady=await page.evaluate(()=>({
-    username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>e.offsetWidth||e.offsetHeight||e.getClientRects().length?String(e.value||"").trim().length>0:false),
-    password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").length>0)
-   }));
+   // Type through real keyboard events so controlled frameworks receive the same
+   // input sequence as a person. Avoid direct .value assignment and stale framework
+   // value trackers, which can make a field look filled but submit an empty value.
+   const typeInto=async(field,value)=>{
+    await field.click();
+    await page.keyboard.down("Control");
+    await page.keyboard.press("A");
+    await page.keyboard.up("Control");
+    await page.keyboard.type(String(value),{delay:12});
+   };
+   await typeInto(user,context.auth.username);
+   await typeInto(password,context.auth.password);
+   const valuesReady=await page.evaluate((expectedUser,expectedPassword)=>({
+    username:Array.from(document.querySelectorAll('input[type="email"],input[autocomplete="username"],input[autocomplete="email"],input[placeholder*="email" i],input[aria-label*="email" i],input[name*="user" i],input[name*="email" i],input[id*="user" i],input[id*="email" i]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"").trim()===expectedUser),
+    password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"")===expectedPassword)
+   }),String(context.auth.username).trim(),String(context.auth.password));
    if(!valuesReady.username||!valuesReady.password){
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
-   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:25000}).catch(()=>null):Promise.resolve(null);
-   const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
-   if(submit)await submit.click();else await password.press("Enter");
-   const authResponse=await authResponsePromise;
-   // AUTONOMIQ performs a server-side login guard, persists the Supabase session, then provisions the workspace.
-   // Wait for the actual route transition or a rendered form error instead of assuming 3.5 seconds is enough.
-   await page.waitForFunction(()=>{
+   // Start API and route waits before clicking. Sequential waits could consume
+   // 50 seconds on a single login even when the route already changed.
+   const authResponsePromise=isAutonomiqLogin?page.waitForResponse(r=>r.url().includes("/functions/v1/auth-login-guard"),{timeout:18000}).catch(()=>null):Promise.resolve(null);
+   const routeTransitionPromise=page.waitForFunction(()=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const loginForm=Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
     const busy=Array.from(document.querySelectorAll("button")).some(b=>visible(b)&&/signing in|please wait/i.test(b.innerText||""));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).some(e=>visible(e)&&String(e.innerText||"").trim().length>0);
     return location.pathname!=="/login"||(!busy&&alert)||(!busy&&!loginForm);
-   },{timeout:25000}).catch(()=>null);
-   await sleep(500);
+   },{timeout:22000}).catch(()=>null);
+   const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
+   const submitState=submit?await submit.evaluate(el=>({
+    visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length),
+    disabled:!!el.disabled||el.getAttribute("aria-disabled")==="true"
+   })).catch(()=>({visible:false,disabled:true})):null;
+   // Puppeteer ElementHandle does not implement Playwright's isEnabled(); inspect
+   // the real DOM disabled state instead of calling a Playwright-only method.
+   if(submit&&submitState?.visible&&!submitState.disabled)await submit.click();
+   else await password.press("Enter");
+   const [authResponse]=await Promise.all([authResponsePromise,routeTransitionPromise]);
+   await sleep(350);
    const state=await page.evaluate(()=>{
     const visible=e=>!!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));
     const alert=Array.from(document.querySelectorAll('[role="alert"],.auth-error')).find(e=>visible(e)&&String(e.innerText||"").trim());
@@ -209,48 +221,87 @@ const browserCode = `export default async ({page,context}) => {
  };
  const linksToVisit=[];
  const safeInteract=async(data)=>{
-  const details=[],handles=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  let tested=0,skipped=0,failures=0,needsConfirmation=0;
-  for(const el of handles.slice(0,40)){
-   const meta=await el.evaluate(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100),type:e.getAttribute("type")||"",role:e.getAttribute("role")||"",ariaExpanded:e.getAttribute("aria-expanded"),ariaPressed:e.getAttribute("aria-pressed"),ariaSelected:e.getAttribute("aria-selected"),ariaControls:e.getAttribute("aria-controls"),disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})).catch(()=>null);
-   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
-   const inPrimaryNav=await el.evaluate(e=>!!e.closest("nav,aside,[role=navigation],.side-nav,.sidebar")&&e.getAttribute("role")!=="tab").catch(()=>false);
-   if(inPrimaryNav)continue;
-   const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
-   const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
-   if(dangerous){needsConfirmation++;continue;}
-   if(!safe){skipped++;continue;}
-   try{
-    const originalTabLabel=meta.role==="tab"?await el.evaluate(e=>{const active=e.closest('[role="tablist"]')?.querySelector('[role="tab"][aria-selected="true"]');return active?(active.innerText||active.getAttribute("aria-label")||active.getAttribute("title")||"").trim().slice(0,100):null;}).catch(()=>null):null;
-    await el.click();await sleep(180);
-    const after=await el.evaluate(e=>({ariaExpanded:e.getAttribute("aria-expanded"),ariaPressed:e.getAttribute("aria-pressed"),ariaSelected:e.getAttribute("aria-selected")})).catch(()=>null);
-    let status="clicked-no-state-change";
-    if(after&&(after.ariaExpanded!==meta.ariaExpanded||after.ariaPressed!==meta.ariaPressed||after.ariaSelected!==meta.ariaSelected))status="state-change-observed";
-    if(meta.role==="tab"&&originalTabLabel&&originalTabLabel!==meta.label){
-     const tabs=await page.$$('[role="tab"]');
-     for(const tab of tabs){const label=await tab.evaluate(e=>(e.innerText||e.getAttribute("aria-label")||e.getAttribute("title")||"").trim().slice(0,100)).catch(()=>"");if(label===originalTabLabel){await tab.click().catch(()=>{});break;}}
-    }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
-     await el.click().catch(()=>{});
+  // Run the interaction audit inside the page to avoid hundreds of remote
+  // Puppeteer round-trips. Every candidate is inspected before any click.
+  return await page.evaluate(async()=>{
+   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+   const details=[];
+   const candidates=Array.from(document.querySelectorAll('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]'));
+   let tested=0,skipped=0,failures=0,needsConfirmation=0;
+   const maxSafeControls=16;
+   for(const el of candidates.slice(0,80)){
+    const meta={
+     label:(el.innerText||el.getAttribute("aria-label")||el.getAttribute("title")||"").trim().slice(0,100),
+     type:(el.getAttribute("type")||"").toLowerCase(),
+     role:el.getAttribute("role")||"",
+     ariaExpanded:el.getAttribute("aria-expanded"),
+     ariaPressed:el.getAttribute("aria-pressed"),
+     ariaSelected:el.getAttribute("aria-selected"),
+     ariaControls:el.getAttribute("aria-controls"),
+     disabled:!!el.disabled,
+     visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length)
+    };
+    if(!meta.visible||meta.disabled||meta.type==="submit"){skipped++;continue;}
+    const inPrimaryNav=!!el.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')&&meta.role!=="tab";
+    if(inPrimaryNav){skipped++;continue;}
+    const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(meta.label);
+    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|run|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve|workflow|agent|template|builder|marketplace|integration|credential|settings|memory/i.test(meta.label);
+    if(dangerous){needsConfirmation++;continue;}
+    if(!safe){skipped++;continue;}
+    if(tested>=maxSafeControls){skipped++;continue;}
+    try{
+     const tablist=meta.role==="tab"?el.closest('[role="tablist"]'):null;
+     const originalTab=tablist?.querySelector('[role="tab"][aria-selected="true"]');
+     const originalTabLabel=originalTab?(originalTab.innerText||originalTab.getAttribute("aria-label")||originalTab.getAttribute("title")||"").trim().slice(0,100):null;
+     el.click();
+     await sleep(110);
+     const after={ariaExpanded:el.getAttribute("aria-expanded"),ariaPressed:el.getAttribute("aria-pressed"),ariaSelected:el.getAttribute("aria-selected")};
+     let status="clicked-no-state-change";
+     if(after.ariaExpanded!==meta.ariaExpanded||after.ariaPressed!==meta.ariaPressed||after.ariaSelected!==meta.ariaSelected)status="state-change-observed";
+     if(meta.role==="tab"&&originalTabLabel&&originalTabLabel!==meta.label){
+      const restore=Array.from(tablist?.querySelectorAll('[role="tab"]')||[]).find(tab=>(tab.innerText||tab.getAttribute("aria-label")||tab.getAttribute("title")||"").trim().slice(0,100)===originalTabLabel);
+      restore?.click();
+     }else if(meta.ariaExpanded!==null||meta.ariaPressed!==null){
+      el.click();
+     }
+     tested++;
+     details.push({label:meta.label||"Safe control",status:status+"-restored",durationMs:110});
+    }catch(error){
+     failures++;
+     details.push({label:meta.label||"Safe control",status:"failed",reason:String(error?.message||error).slice(0,180)});
     }
-    tested++;details.push({label:meta.label||"Safe control",status:status+"-restored",durationMs:180});
    }
-   catch(e){failures++;details.push({label:meta.label||"Safe control",status:"failed",reason:String(e.message||e).slice(0,180)});}
-  }
-  skipped+=Math.max(0,handles.length-40);
-  let dropdownOptionsTested=0;
-  const selects=await page.$$('select');
-  for(let selectIndex=0;selectIndex<Math.min(8,selects.length);selectIndex++){
-   const select=selects[selectIndex];
-   const meta=await select.evaluate(el=>({label:(el.getAttribute("aria-label")||el.getAttribute("name")||el.getAttribute("id")||el.parentElement?.innerText||"").trim().slice(0,100),insideForm:!!el.closest("form"),disabled:!!el.disabled,value:el.value,options:Array.from(el.options).map(option=>({value:option.value,label:(option.textContent||"").trim()}))})).catch(()=>null);
-   if(!meta||meta.insideForm||meta.disabled||!/(filter|sort|view|category|status|type|page|limit)/i.test(meta.label))continue;
-   const option=meta.options.find(item=>item.value&&item.value!==meta.value);
-   if(!option)continue;
-   try{
-    await select.select(option.value);await sleep(120);await select.select(meta.value);
-    dropdownOptionsTested++;details.push({label:meta.label,status:"option-selected-and-restored",durationMs:120});
-   }catch(e){failures++;details.push({label:meta.label,status:"failed",reason:String(e.message||e).slice(0,180)});}
-  }
-  return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
+   skipped+=Math.max(0,candidates.length-80);
+   let dropdownOptionsTested=0;
+   const selects=Array.from(document.querySelectorAll("select"));
+   for(const select of selects.slice(0,4)){
+    const meta={
+     label:(select.getAttribute("aria-label")||select.getAttribute("name")||select.getAttribute("id")||select.parentElement?.innerText||"").trim().slice(0,100),
+     insideForm:!!select.closest("form"),
+     disabled:!!select.disabled,
+     value:select.value,
+     options:Array.from(select.options).map(option=>({value:option.value,label:(option.textContent||"").trim()}))
+    };
+    if(meta.insideForm||meta.disabled||!/(filter|sort|view|category|status|type|page|limit)/i.test(meta.label))continue;
+    const option=meta.options.find(item=>item.value&&item.value!==meta.value);
+    if(!option)continue;
+    try{
+     select.value=option.value;
+     select.dispatchEvent(new Event("input",{bubbles:true}));
+     select.dispatchEvent(new Event("change",{bubbles:true}));
+     await sleep(80);
+     select.value=meta.value;
+     select.dispatchEvent(new Event("input",{bubbles:true}));
+     select.dispatchEvent(new Event("change",{bubbles:true}));
+     dropdownOptionsTested++;
+     details.push({label:meta.label,status:"option-selected-and-restored",durationMs:80});
+    }catch(error){
+     failures++;
+     details.push({label:meta.label,status:"failed",reason:String(error?.message||error).slice(0,180)});
+    }
+   }
+   return {tested,skipped,failures,needsConfirmation,dropdownOptionsTested,details};
+  });
  };
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
@@ -260,14 +311,14 @@ const browserCode = `export default async ({page,context}) => {
  const maxPages=Math.max(1,Math.min(16,Number(context.maxPages||16)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
   const viewportChecks=[];
-  const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:8,Math.max(2,Number(context.maxProfiles||56))));
+  const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:4,Math.max(2,Number(context.maxProfiles||56))));
   const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
   for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
   const evidenceIndex=pages.length+1;
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});await sleep(100);
-  screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:72,encoding:"base64",fullPage:false});
-  await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(100);
-  screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
+  screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:84,encoding:"base64",fullPage:false});
+  await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(120);
+  screenshots["section-"+evidenceIndex+"-mobile"]=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false});
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
@@ -310,9 +361,9 @@ const browserCode = `export default async ({page,context}) => {
  const home=pages[0];
  await page.setViewport({width:1440,height:900,deviceScaleFactor:2});
  await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:15000}).catch(()=>null);
- const desktop=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
- await page.setViewport({width:390,height:844,deviceScaleFactor:1});await sleep(150);
- const mobile=await page.screenshot({type:"jpeg",quality:58,encoding:"base64",fullPage:false});
+ const desktop=await page.screenshot({type:"jpeg",quality:86,encoding:"base64",fullPage:false});
+ await page.setViewport({width:390,height:844,deviceScaleFactor:2});await sleep(180);
+ const mobile=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false});
  screenshots.desktop=desktop;screenshots.mobile=mobile;
  const findings=[];
  for(const p of pages){
@@ -369,7 +420,7 @@ Deno.serve(async(req)=>{
   if(!row)break;
   const stamp=()=>new Date().toISOString();
   const events=Array.isArray(row.events)?row.events:[];
-  const addEvent=(label,detail,status="running")=>events.push({at:stamp(),label,detail,status});
+  const addEvent=(label:string,detail:string,status:string="running")=>events.push({at:stamp(),label,detail,status});
   try{
    const {data:integration,error:integrationError}=await admin.from("integrations").select("id").eq("workspace_id",row.workspace_id).eq("provider","browserless").eq("status","connected").order("created_at",{ascending:false}).limit(1).maybeSingle();
    if(integrationError||!integration)throw Object.assign(new Error("Connect Browserless Cloud Browser in Integrations to run Website Lab without GitHub Actions."),{code:"BROWSERLESS_NOT_CONNECTED"});
@@ -385,7 +436,17 @@ Deno.serve(async(req)=>{
     auth=JSON.parse(authSecret);
    }
    addEvent("Launching Browser","Starting managed Chromium through Browserless Cloud.");
-   await admin.from("website_audit_jobs").update({stage:"launching_browser",progress:8,events,updated_at:stamp()}).eq("id",row.id);
+   if(auth)addEvent("Resuming authenticated session","Using the encrypted one-time sign-in handoff; authentication will be confirmed from the post-login browser state.");
+   await admin.from("website_audit_jobs").update({
+    stage:"launching_browser",
+    progress:auth?14:8,
+    error:null,
+    events,
+    live_action:auth?"Secure sign-in received; Chromium is authenticating":"Launching managed Chromium",
+    live_page_url:auth?.loginUrl||row.target_url,
+    live_updated_at:stamp(),
+    updated_at:stamp()
+   }).eq("id",row.id);
    const options=row.options&&typeof row.options==="object"?row.options:{};
    const profiles=Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
    const target = new URL(row.target_url);
@@ -405,7 +466,10 @@ Deno.serve(async(req)=>{
    ]));
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
    browserlessEndpoint.searchParams.set("token", token);
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(110000)});
+   // Explicitly request a bounded 120s Browserless execution window. The previous
+   // 110s AbortSignal could kill a valid authenticated run before evidence returned.
+   browserlessEndpoint.searchParams.set("timeout","120000");
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
@@ -472,9 +536,37 @@ Deno.serve(async(req)=>{
    processed.push({id:row.id,status:"completed",pages:pages.length,findings:findings.length});
   }catch(error){
    const code=String((error as any)?.code||"BROWSERLESS_AUDIT_FAILED"),message=String(error instanceof Error?error.message:"Browser audit failed").slice(0,500);
-   addEvent("Browser audit failed",message,"waiting");
    const attempts=Number(row.attempt_count)||1,failed=attempts>=Number(row.max_attempts||3);
-   await admin.from("website_audit_jobs").update({status:failed?"failed":"queued",stage:failed?"failed":"queued",progress:0,lease_expires_at:null,next_attempt_at:new Date(Date.now()+(failed?0:120000)).toISOString(),error:{code,message},events,finished_at:failed?stamp():null,updated_at:stamp()}).eq("id",row.id);
+   const timedOut=code==="23"||/timeout|timed out|signal timed out/i.test(message);
+   addEvent(failed?"Browser audit failed":"Browser audit retry scheduled",message,"waiting");
+   // Keep encrypted credentials only while a retry is possible. On terminal
+   // failure, destroy the Vault handoff and require the user to enter it again.
+   if(failed&&row.auth_session_id){
+    try{
+     const {error:cleanupError}=await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
+     if(cleanupError)console.error("Could not remove expired Website Lab auth handoff",cleanupError.message);
+    }catch(cleanupError){
+     console.error("Could not remove expired Website Lab auth handoff",String(cleanupError).slice(0,180));
+    }
+   }
+   const update={
+    status:failed?"failed":"queued",
+    stage:failed?"failed":"queued",
+    progress:0,
+    lease_expires_at:null,
+    next_attempt_at:new Date(Date.now()+(failed?0:120000)).toISOString(),
+    error:{code,message},
+    events,
+    live_action:row.auth_session_id
+      ?(failed?"Authenticated browser resume failed; re-enter credentials to retry":timedOut?"Authenticated browser timed out; retry scheduled":"Authenticated browser request failed; retry scheduled")
+      :(failed?"Browser audit failed":timedOut?"Browser audit timed out; retry scheduled":"Browser request failed; retry scheduled"),
+    live_updated_at:stamp(),
+    auth_session_id:failed?null:row.auth_session_id,
+    auth_session_expires_at:failed?null:row.auth_session_expires_at,
+    finished_at:failed?stamp():null,
+    updated_at:stamp()
+   };
+   await admin.from("website_audit_jobs").update(update).eq("id",row.id);
    processed.push({id:row.id,status:failed?"failed":"queued",code});
   }
  }
