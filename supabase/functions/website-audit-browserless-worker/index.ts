@@ -310,6 +310,7 @@ const browserCode = `export default async ({page,context}) => {
  const batchSize=Math.max(2,Math.min(10,Number(context.batchSize)||4));
  let batchProcessed=0;
  const inspect=async()=>{
+  try{
   const data=await page.evaluate(()=>({
    title:document.title||"",url:location.href,
    description:document.querySelector('meta[name="description"]')?.getAttribute("content")||"",
@@ -323,6 +324,12 @@ const browserCode = `export default async ({page,context}) => {
    metrics:(()=>{const n=performance.getEntriesByType("navigation")[0],paints=performance.getEntriesByType("paint"),fcp=paints.find(entry=>entry.name==="first-contentful-paint");return {ttfbMs:n&&n.responseStart?Math.round(n.responseStart-n.startTime):null,loadMs:n&&n.loadEventEnd?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n&&n.domContentLoadedEventEnd?Math.round(n.domContentLoadedEventEnd-n.startTime):null,fcpMs:fcp?Math.round(fcp.startTime):null,lcpMs:window.__autonomiqVitals?.lcp??null,cls:window.__autonomiqVitals?.cls??null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
   return data;
+  }catch(error){
+   const inspectionError=String(error?.message||error).slice(0,300);
+   const url=page.url();
+   errors.push("Page inspection failed at "+url+": "+inspectionError);
+   return {title:await page.title().catch(()=>"Unknown page"),url,description:"",h1:[],headings:[],links:[],controls:[],forms:[],navItems:[],images:[],metrics:{ttfbMs:null,loadMs:null,domContentLoadedMs:null,fcpMs:null,lcpMs:null,cls:null,transferBytes:0,horizontalOverflow:null,scrollWidth:null,viewportWidth:null},inspectionError};
+  }
  };
  const safeInteract=async(data,pageNumber=1)=>{
   const details=[];
@@ -426,7 +433,7 @@ const browserCode = `export default async ({page,context}) => {
     progressProbe.firstScreenshot=await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(88,20+Math.round(65*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]});
    }catch(error){progressProbe.firstScreenshot={ok:false,error:String(error?.message||error).slice(0,300)};}
   }
-  return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:[{device:"Desktop",maker:"Generic",group:"Per-page responsive sweep",width:1440,height:900,metrics:desktopMetrics}],interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
+  return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,inspectionError:data.inspectionError||null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:[{device:"Desktop",maker:"Generic",group:"Per-page responsive sweep",width:1440,height:900,metrics:desktopMetrics}],interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  let afterFirstInteractions=first;
  if(!homeDone){
@@ -546,6 +553,7 @@ const browserCode = `export default async ({page,context}) => {
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
  const findings=[];
+ for(const p of pages.filter(p=>p.inspectionError))findings.push({severity:"high",category:"Browser diagnostics",title:"Page content inspection could not be completed",description:"Chromium opened the page but its DOM inspection step failed. This page is not counted as functionally verified.",evidence:String(p.inspectionError).slice(0,300),recommendation:"Review the browser runtime error and rerun this page after the browser inspection issue is resolved."});
  const home=pages[0];
  // Desktop screenshots have been captured for every discovered page above.
  // Run the 56-device layout matrix only after the complete desktop sweep.
@@ -652,7 +660,7 @@ const browserCode = `export default async ({page,context}) => {
  const navigationSectionsTested=pages.filter(p=>p.section&&!["Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
  const expectedSections=Math.min(appSections.length,maxPages-1);
  const pagesDiscovered=Math.max(1,appSections.length+completedUrls.size+linksToVisit.length);
- const pagesTested=pages.filter(p=>!["Navigation failed","Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
+ const pagesTested=pages.filter(p=>!p.inspectionError&&!["Navigation failed","Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
  const pageCrawlComplete=pagesTested>=Math.min(maxPages,pagesDiscovered)&&linksToVisit.length===0;
  const sectionCrawlComplete=navigationSectionsTested>=expectedSections;
  const crawlComplete=pageCrawlComplete&&sectionCrawlComplete&&!auditBudgetExpired();
@@ -679,7 +687,7 @@ const browserCode = `export default async ({page,context}) => {
  };
  const screenshotSrc=(image)=>/^https:\\/\\//i.test(image)?image:"data:image/jpeg;base64,"+image;
  const screenshotFigures=Object.entries(screenshots).map(([name,image])=>'<figure class="evidence"><img src="'+screenshotSrc(image)+'" alt="'+htmlEscape(describeScreenshot(name))+'"><figcaption><b>'+htmlEscape(describeScreenshot(name))+'</b><span>'+htmlEscape(name)+'</span></figcaption></figure>').join("");
- const pageRows=pages.map((p,index)=>'<tr><td><b>'+htmlEscape(p.section||p.title||"Page "+(index+1))+'</b><small>'+htmlEscape(p.url)+'</small></td><td>'+htmlEscape(p.httpStatus??"—")+'</td><td>'+htmlEscape(p.guide?.controls?.length||0)+'</td><td>'+htmlEscape(p.interactions?.tested||0)+'</td><td>'+htmlEscape(p.interactions?.failures||0)+'</td><td>'+htmlEscape(p.title==="Section navigation failed"||p.title==="Section content did not change"?"Not verified":"Inspected")+'</td></tr>').join("");
+ const pageRows=pages.map((p,index)=>'<tr><td><b>'+htmlEscape(p.section||p.title||"Page "+(index+1))+'</b><small>'+htmlEscape(p.url)+'</small>'+(p.inspectionError?'<small>Inspection error: '+htmlEscape(p.inspectionError)+'</small>':"")+'</td><td>'+htmlEscape(p.httpStatus??"—")+'</td><td>'+htmlEscape(p.guide?.controls?.length||0)+'</td><td>'+htmlEscape(p.interactions?.tested||0)+'</td><td>'+htmlEscape(p.interactions?.failures||0)+'</td><td>'+htmlEscape(p.inspectionError||p.title==="Section navigation failed"||p.title==="Section content did not change"?"Not verified":"Inspected")+'</td></tr>').join("");
  const interactionRows=pages.flatMap(p=>(p.interactions?.details||[]).map(action=>'<tr><td>'+htmlEscape(p.section||p.title)+'</td><td>'+htmlEscape(action.label)+'</td><td><span class="pill '+htmlEscape(action.status)+'">'+htmlEscape(String(action.status||"unknown").replace(/_/g," "))+'</span></td><td>'+htmlEscape(action.observedResult||action.reason||"No observed result recorded")+'</td></tr>')).join("");
  const findingCards=findings.map(f=>'<article class="finding"><div class="finding-top"><span class="pill '+htmlEscape(f.severity)+'">'+htmlEscape(String(f.severity||"info").toUpperCase())+'</span><b>'+htmlEscape(f.title)+'</b></div><p>'+htmlEscape(f.description)+'</p><p><b>Evidence</b> · '+htmlEscape(f.evidence||"No specific evidence recorded.")+'</p><p><b>Recommended correction</b> · '+htmlEscape(f.recommendation||"Investigate and retest.")+'</p></article>').join("");
  const severityRank={critical:0,high:1,medium:2,low:3,info:4};
@@ -779,7 +787,7 @@ const browserCode = `export default async ({page,context}) => {
   const interactionList=actions.map(action=>'<li><b>'+htmlEscape(action.label)+'</b> — '+htmlEscape(String(action.status||"unknown").replace(/_/g," "))+'<br><b>Observed:</b> '+htmlEscape(action.observedResult||action.reason||"No verified outcome.")+'</li>').join("");
   const untested=controls.filter(control=>!actions.some(action=>normalizeLabel(action.label)===normalizeLabel(control.label))).length;
   const routeInstruction=p.section?'From the website sidebar, select <b>'+htmlEscape(p.section)+'</b>.':'Open the page URL shown below.';
-  const failure=p.title==="Section navigation failed"||p.title==="Section content did not change"||p.title==="Authentication session expired";
+  const failure=!!p.inspectionError||p.title==="Section navigation failed"||p.title==="Section content did not change"||p.title==="Authentication session expired";
   return '<section class="chapter"><div class="eyebrow">Website page '+pageNo+' of '+pages.length+'</div><h2>'+htmlEscape(sectionName)+'</h2><p class="url">'+htmlEscape(p.url)+'</p>'+
    '<div class="callout"><b>How to open this page</b><br>'+routeInstruction+'</div>'+
    (failure?'<div class="warning"><b>Not verified:</b> '+htmlEscape((actions[0]||{}).reason||"The browser could not confirm this page or section.")+'</div>':"")+
@@ -893,6 +901,7 @@ Deno.serve(async(req)=>{
    ]));
    const browserlessEndpoint = new URL("https://production-sfo.browserless.io/chromium/function");
    browserlessEndpoint.searchParams.set("token", token);
+   browserlessEndpoint.searchParams.set("trackingId","autonomiq-website-audit-"+row.id);
    // Keep each HTTP execution below Supabase Edge Functions' 150s request-idle ceiling.
    // The full audit can span several checkpointed Browserless batches (about 6–7 minutes
    // end-to-end) without one long request being cut off by the Supabase gateway.
@@ -968,7 +977,7 @@ Deno.serve(async(req)=>{
      if(parsed&&typeof parsed.executiveSummary==="string"){aiAnalysis={status:"passed",...parsed,provider:modelResult.provider,model:modelResult.model};aiProvider=modelResult.provider;aiModel=modelResult.model;}
     }
    }catch{}
-   const verifiedPages=Number(result.coverage?.pagesTested)||pages.filter((p:any)=>!["Navigation failed","Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
+   const verifiedPages=Number(result.coverage?.pagesTested)||pages.filter((p:any)=>!p.inspectionError&&!["Navigation failed","Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
    const verifiedScore=Math.max(0,Math.min(100,Number(result.score)||0));
    const cappedScore=verifiedPages===0?0:!result.coverage?.crawlComplete?Math.min(verifiedScore,60):verifiedScore;
    const finalScore=result.authAttempted&&!result.authSucceeded?Math.min(cappedScore,40):cappedScore;
