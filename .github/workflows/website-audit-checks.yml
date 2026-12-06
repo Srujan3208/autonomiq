@@ -47,6 +47,7 @@ jobs:
         run: |
           deno check supabase/functions/website-audit-browserless-worker/index.ts
           deno check supabase/functions/website-audit-browserless-progress/index.ts
+          deno check supabase/functions/website-audit-auth-session/index.ts
       - name: Syntax-check embedded Browserless browser script
         shell: bash
         run: |
