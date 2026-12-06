@@ -167,7 +167,13 @@ const browserCode = `export default async ({page,context}) => {
     return location.pathname!=="/login"||(!busy&&alert)||(!busy&&!loginForm);
    },{timeout:22000}).catch(()=>null);
    const submit=await page.$('form button[type="submit"],form input[type="submit"],button[type="submit"],input[type="submit"],button[name*="login" i],button[id*="login" i]');
-   if(submit&&await submit.isVisible().catch(()=>false)&&await submit.isEnabled().catch(()=>false))await submit.click();
+   const submitState=submit?await submit.evaluate(el=>({
+    visible:!!(el.offsetWidth||el.offsetHeight||el.getClientRects().length),
+    disabled:!!el.disabled||el.getAttribute("aria-disabled")==="true"
+   })).catch(()=>({visible:false,disabled:true})):null;
+   // Puppeteer ElementHandle does not implement Playwright's isEnabled(); inspect
+   // the real DOM disabled state instead of calling a Playwright-only method.
+   if(submit&&submitState?.visible&&!submitState.disabled)await submit.click();
    else await password.press("Enter");
    const [authResponse]=await Promise.all([authResponsePromise,routeTransitionPromise]);
    await sleep(350);
