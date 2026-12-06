@@ -596,6 +596,20 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
                     <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
                   </div>
+                  {Object.entries(result.screenshotUrls || {}).length > 0 && (
+                    <section style={{marginTop:22}}>
+                      <h2>Captured browser evidence ({Object.entries(result.screenshotUrls || {}).length} screenshots)</h2>
+                      <p className="audit-muted">Open any image to inspect the actual Chromium capture for that page and viewport.</p>
+                      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:12}}>
+                        {Object.entries(result.screenshotUrls || {}).slice(0,50).map(([name,url]) => (
+                          <a key={name} href={url} target="_blank" rel="noreferrer" style={{display:"block",minWidth:0,padding:8,border:"1px solid var(--audit-border,rgba(148,163,184,.22))",borderRadius:12,background:"rgba(15,23,42,.32)",color:"inherit",textDecoration:"none"}}>
+                            <Image src={url} alt={"Browser evidence "+name} width={480} height={300} unoptimized style={{width:"100%",height:125,objectFit:"cover",borderRadius:7,display:"block"}}/>
+                            <span style={{display:"block",fontSize:11,marginTop:7,overflowWrap:"anywhere"}}>{name.replaceAll("-"," ").replace(/\\.jpg$/i,"")}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                   <div className={"audit-crawl-status " + (result.coverage?.crawlComplete ? "complete" : "partial")}>
                     {result.testability === "not_testable" ? "The crawl finished, but Chromium could not verify a usable page. No passing score or successful interactions are claimed." : result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
                   </div>
