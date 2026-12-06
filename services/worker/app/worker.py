@@ -189,9 +189,18 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         coverage = report.get("coverage") or {}
         auth_result = report.get("authentication") or {}
         score = report.get("score")
+        pages = report.get("pages") or []
+        login_form_detected = any(
+            str(field.get("type") or "").lower() == "password"
+            for page in pages
+            for form in ((page.get("guide") or {}).get("forms") or [])
+            for field in (form.get("fields") or [])
+        )
         if isinstance(score, (int, float)):
             if not coverage.get("crawlComplete", False):
                 score = min(int(score), 60)
+            if login_form_detected and not auth_result.get("attempted"):
+                score = min(int(score), 70)
             if auth_result.get("attempted") and not auth_result.get("verified"):
                 score = min(int(score), 40)
             if int(report.get("pagesTested") or 0) == 0:
@@ -200,6 +209,8 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
         limitations = list(report.get("assessmentLimitations") or [])
         if not coverage.get("crawlComplete", False):
             limitations.append("Crawl coverage is incomplete; undiscovered or unvisited destinations are not verified.")
+        if login_form_detected and not auth_result.get("attempted"):
+            limitations.append("A sign-in form was detected but no test credentials were supplied; protected account pages were not verified.")
         if auth_result.get("attempted") and not auth_result.get("verified"):
             limitations.append("The sign-in state was not verified; protected application functionality is not included in the passing score.")
         report["assessmentLimitations"] = list(dict.fromkeys(limitations))
