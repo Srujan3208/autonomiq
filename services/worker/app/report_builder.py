@@ -304,62 +304,188 @@ def build_audit_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -
 
 def build_performance_pdf(report: dict) -> bytes:
     styles = _styles()
-    out, doc = _document("AUTONOMIQ Performance and Responsive Report")
+    out, doc = _document("AUTONOMIQ Performance and Responsive Assessment")
     pages = report.get("pages") or []
-    story = [
-        Spacer(1, 12*mm),
-        Paragraph("Performance & responsive report", styles["cover"]),
-        Paragraph(_s(report.get("targetUrl"), 500), styles["subtitle"]),
-        Paragraph("Measurements are from the recorded Chromium session; values marked N/A were not available.", styles["small"]),
-        Paragraph("Performance summary", styles["h1"]),
-        Paragraph(f"Pages tested: <b>{report.get('pagesTested', 0)}</b> · Browser duration: <b>{report.get('durationMs', '—')} ms</b> · Average response time (TTFB): <b>{report.get('responseTimeMs', '—')} ms</b>", styles["body"]),
-    ]
-    rows = [[Paragraph("<b>Page</b>", styles["small"]), Paragraph("<b>HTTP</b>", styles["small"]), Paragraph("<b>TTFB</b>", styles["small"]), Paragraph("<b>FCP</b>", styles["small"]), Paragraph("<b>LCP</b>", styles["small"]), Paragraph("<b>Load</b>", styles["small"]), Paragraph("<b>Overflow</b>", styles["small"])]]
-    for page in pages:
-        m = page.get("metrics") or {}
-        rows.append([
-            Paragraph(_s(page.get("title") or page.get("url"), 100), styles["small"]),
-            str(page.get("httpStatus") or "—"),
-            str(m.get("ttfbMs") if m.get("ttfbMs") is not None else "N/A"),
-            str(m.get("fcpMs") if m.get("fcpMs") is not None else "N/A"),
-            str(m.get("lcpMs") if m.get("lcpMs") is not None else "N/A"),
-            str(m.get("loadMs") if m.get("loadMs") is not None else "N/A"),
-            str(m.get("horizontalOverflow") if m.get("horizontalOverflow") is not None else "N/A"),
-        ])
-    story += [Paragraph("Per-page browser metrics", styles["h1"]), _table(rows, [61*mm, 15*mm, 19*mm, 18*mm, 18*mm, 19*mm, 21*mm])]
-    story.append(Paragraph("Responsive device matrix", styles["h1"]))
     matrix = report.get("viewportResults") or []
-    rows = [[Paragraph("<b>Device</b>", styles["small"]), Paragraph("<b>Category</b>", styles["small"]), Paragraph("<b>Viewport</b>", styles["small"]), Paragraph("<b>Load</b>", styles["small"]), Paragraph("<b>FCP</b>", styles["small"]), Paragraph("<b>LCP</b>", styles["small"]), Paragraph("<b>Overflow</b>", styles["small"])]]
-    for item in matrix:
-        m = item.get("metrics") or {}
+    coverage = report.get("coverage") if isinstance(report.get("coverage"), dict) else {}
+
+    def fmt(value, suffix=""):
+        return "N/A" if value is None else _s(f"{value}{suffix}", 40)
+
+    story = [
+        Spacer(1, 14 * mm),
+        Paragraph("Performance & Responsive Assessment", styles["cover"]),
+        Paragraph(_s(report.get("targetUrl") or "Target website not recorded", 500), styles["subtitle"]),
+        Paragraph("AUTONOMIQ Website Lab · Chromium browser measurements", styles["subtitle"]),
+        Paragraph("Run date: " + _s(report.get("generatedAt") or "Not recorded", 120), styles["small"]),
+        Paragraph("Executive summary", styles["h1"]),
+        Paragraph(
+            f"Pages tested: <b>{report.get('pagesTested', 0)}</b> · "
+            f"Browser duration: <b>{fmt(report.get('durationMs'), ' ms')}</b> · "
+            f"Average TTFB: <b>{fmt(report.get('responseTimeMs'), ' ms')}</b> · "
+            f"Viewport profiles tested: <b>{coverage.get('viewportProfilesTested', len(matrix))}</b>.",
+            styles["body"]),
+        Paragraph(
+            "This document reports measurements captured by the audit browser. It separates values that were measured from values that were unavailable. "
+            "A missing metric is shown as N/A and is not treated as a pass.",
+            styles["callout"]),
+    ]
+
+    # Per-page summary with comparable timing and layout signals.
+    rows = [[
+        Paragraph("<b>Page</b>", styles["small"]),
+        Paragraph("<b>HTTP</b>", styles["small"]),
+        Paragraph("<b>TTFB</b>", styles["small"]),
+        Paragraph("<b>FCP</b>", styles["small"]),
+        Paragraph("<b>LCP</b>", styles["small"]),
+        Paragraph("<b>Load</b>", styles["small"]),
+        Paragraph("<b>CLS</b>", styles["small"]),
+        Paragraph("<b>Overflow</b>", styles["small"]),
+    ]]
+    for page in pages:
+        metrics = page.get("metrics") or {}
         rows.append([
-            Paragraph(_s(item.get("device"), 80), styles["small"]),
-            _s(item.get("group") or item.get("maker") or "—", 40),
-            f"{item.get('width')} × {item.get('height')}",
-            str(m.get("loadMs") if m.get("loadMs") is not None else "N/A"),
-            str(m.get("fcpMs") if m.get("fcpMs") is not None else "N/A"),
-            str(m.get("lcpMs") if m.get("lcpMs") is not None else "N/A"),
-            str(m.get("horizontalOverflow") if m.get("horizontalOverflow") is not None else "N/A"),
+            Paragraph(_s(page.get("title") or page.get("url") or "Page", 100), styles["small"]),
+            fmt(page.get("httpStatus")),
+            fmt(metrics.get("ttfbMs"), " ms"),
+            fmt(metrics.get("fcpMs"), " ms"),
+            fmt(metrics.get("lcpMs"), " ms"),
+            fmt(metrics.get("loadMs"), " ms"),
+            fmt(metrics.get("cls")),
+            fmt(metrics.get("horizontalOverflow")),
         ])
+    story += [Paragraph("Per-page performance measurements", styles["h1"])]
     if len(rows) > 1:
-        story.append(_table(rows, [42*mm, 28*mm, 27*mm, 17*mm, 17*mm, 17*mm, 23*mm]))
+        story.append(_table(rows, [45 * mm, 15 * mm, 20 * mm, 20 * mm, 20 * mm, 20 * mm, 16 * mm, 20 * mm]))
     else:
-        story.append(Paragraph("No device viewport results were recorded.", styles["callout"]))
+        story.append(Paragraph("No per-page performance measurements were recorded.", styles["callout"]))
+
+    story.append(Paragraph("Additional browser diagnostics by page", styles["h1"]))
+    detail_rows = [[
+        Paragraph("<b>Page</b>", styles["small"]),
+        Paragraph("<b>DOM nodes</b>", styles["small"]),
+        Paragraph("<b>Resources</b>", styles["small"]),
+        Paragraph("<b>Transfer bytes</b>", styles["small"]),
+        Paragraph("<b>Elapsed</b>", styles["small"]),
+        Paragraph("<b>HTTP</b>", styles["small"]),
+    ]]
+    for page in pages:
+        metrics = page.get("metrics") or {}
+        detail_rows.append([
+            Paragraph(_s(page.get("title") or page.get("url") or "Page", 100), styles["small"]),
+            fmt(metrics.get("domNodes")),
+            fmt(metrics.get("resourceCount")),
+            fmt(metrics.get("transferBytes")),
+            fmt(metrics.get("elapsedMs"), " ms"),
+            fmt(metrics.get("httpStatus") or page.get("httpStatus")),
+        ])
+    if len(detail_rows) > 1:
+        story.append(_table(detail_rows, [56 * mm, 24 * mm, 22 * mm, 30 * mm, 24 * mm, 20 * mm]))
+
+    story.append(Paragraph("Responsive device matrix", styles["h1"]))
+    if matrix:
+        device_rows = [[
+            Paragraph("<b>Device profile</b>", styles["small"]),
+            Paragraph("<b>Viewport</b>", styles["small"]),
+            Paragraph("<b>Load</b>", styles["small"]),
+            Paragraph("<b>FCP</b>", styles["small"]),
+            Paragraph("<b>LCP</b>", styles["small"]),
+            Paragraph("<b>CLS</b>", styles["small"]),
+            Paragraph("<b>Overflow</b>", styles["small"]),
+            Paragraph("<b>Result</b>", styles["small"]),
+        ]]
+        for item in matrix:
+            metrics = item.get("metrics") or {}
+            width, height = item.get("width"), item.get("height")
+            device_rows.append([
+                Paragraph(_s(item.get("device") or item.get("name") or "Device profile", 100), styles["small"]),
+                Paragraph(_s(f"{width or 'N/A'} × {height or 'N/A'}", 40), styles["small"]),
+                fmt(metrics.get("loadMs"), " ms"),
+                fmt(metrics.get("fcpMs"), " ms"),
+                fmt(metrics.get("lcpMs"), " ms"),
+                fmt(metrics.get("cls")),
+                fmt(metrics.get("horizontalOverflow")),
+                Paragraph("Measured" if metrics else "Not measured", styles["small"]),
+            ])
+        story.append(_table(device_rows, [39 * mm, 23 * mm, 20 * mm, 18 * mm, 18 * mm, 15 * mm, 21 * mm, 22 * mm]))
+    else:
+        story.append(Paragraph("No device viewport results were recorded. Responsive coverage is therefore unverified.", styles["callout"]))
+
     story.append(Paragraph("Per-page responsive checks", styles["h1"]))
+    responsive_count = 0
     for page in pages:
         checks = page.get("responsiveChecks") or []
         if not checks:
             continue
-        story.append(Paragraph(_s(page.get("title") or page.get("url"), 140), styles["h2"]))
+        story.append(Paragraph(_s(page.get("title") or page.get("url") or "Page", 140), styles["h2"]))
+        check_rows = [[
+            Paragraph("<b>Device / viewport</b>", styles["small"]),
+            Paragraph("<b>Load</b>", styles["small"]),
+            Paragraph("<b>FCP</b>", styles["small"]),
+            Paragraph("<b>LCP</b>", styles["small"]),
+            Paragraph("<b>CLS</b>", styles["small"]),
+            Paragraph("<b>Overflow / error</b>", styles["small"]),
+        ]]
         for check in checks:
-            m = check.get("metrics") or {}
-            result = f"{check.get('device')} {check.get('width')} × {check.get('height')}: "
-            result += f"load {m.get('loadMs', 'N/A')} ms, FCP {m.get('fcpMs', 'N/A')} ms, LCP {m.get('lcpMs', 'N/A')} ms, overflow {m.get('horizontalOverflow', 'N/A')}"
-            if check.get("error"):
-                result += " — " + str(check["error"])
-            story.append(Paragraph("• " + _s(result, 500), styles["small"]))
-    story.append(Paragraph("Interpretation", styles["h1"]))
-    story.append(Paragraph("LCP (Largest Contentful Paint) reflects when the main visible content is rendered; FCP reflects the first visible content; TTFB reflects server response start. Compare the same page and same viewport when checking regressions. These browser measurements are observations from this run, not a synthetic guarantee of real-user performance.", styles["body"]))
+            responsive_count += 1
+            metrics = check.get("metrics") or {}
+            label = f"{check.get('device') or 'Device'} · {check.get('width') or 'N/A'} × {check.get('height') or 'N/A'}"
+            outcome = check.get("error") or ("Horizontal overflow detected" if metrics.get("horizontalOverflow") is True else "No horizontal overflow recorded" if metrics.get("horizontalOverflow") is False else "Not measured")
+            check_rows.append([
+                Paragraph(_s(label, 90), styles["small"]),
+                fmt(metrics.get("loadMs"), " ms"),
+                fmt(metrics.get("fcpMs"), " ms"),
+                fmt(metrics.get("lcpMs"), " ms"),
+                fmt(metrics.get("cls")),
+                Paragraph(_s(outcome, 220), styles["small"]),
+            ])
+        story.append(_table(check_rows, [43 * mm, 22 * mm, 22 * mm, 22 * mm, 18 * mm, 49 * mm]))
+    if responsive_count == 0:
+        story.append(Paragraph("No per-page responsive checks were recorded.", styles["small"]))
+
+    # Rank the slowest measured pages and explicitly list layout overflow.
+    measured_lcp = [(float((p.get("metrics") or {}).get("lcpMs")), p) for p in pages
+                    if isinstance((p.get("metrics") or {}).get("lcpMs"), (int, float))]
+    measured_ttfb = [(float((p.get("metrics") or {}).get("ttfbMs")), p) for p in pages
+                     if isinstance((p.get("metrics") or {}).get("ttfbMs"), (int, float))]
+    overflow_pages = [p for p in pages if (p.get("metrics") or {}).get("horizontalOverflow") is True]
+    story.append(Paragraph("Performance observations and engineering priorities", styles["h1"]))
+    if measured_lcp:
+        value, page = max(measured_lcp, key=lambda item: item[0])
+        story.append(Paragraph(
+            f"Highest measured LCP: <b>{value:.0f} ms</b> on <b>{_s(page.get('title') or page.get('url'), 160)}</b>. "
+            "Inspect the largest above-the-fold image or element, image dimensions and formats, font loading, render-blocking CSS and client-side JavaScript on this route.",
+            styles["body"]))
+    else:
+        story.append(Paragraph("LCP was not available for the recorded pages. No LCP-based ranking can be made.", styles["small"]))
+    if measured_ttfb:
+        value, page = max(measured_ttfb, key=lambda item: item[0])
+        story.append(Paragraph(
+            f"Highest measured TTFB: <b>{value:.0f} ms</b> on <b>{_s(page.get('title') or page.get('url'), 160)}</b>. "
+            "Review server-side processing, database calls, cache headers, CDN routing and upstream API latency for this route.",
+            styles["body"]))
+    else:
+        story.append(Paragraph("TTFB was not available for the recorded pages. No server-response ranking can be made.", styles["small"]))
+    if overflow_pages:
+        story.append(Paragraph(
+            "Horizontal overflow was recorded on: " + " · ".join(_s(p.get("title") or p.get("url") or "Page", 100) for p in overflow_pages[:30]) +
+            ". Inspect fixed-width containers, tables, navigation bars, media elements and grid minimum widths at the affected viewport.",
+            styles["callout"]))
+    else:
+        story.append(Paragraph("No page-level horizontal overflow was recorded in the available measurements. This does not guarantee that every device or browser is free of layout issues.", styles["small"]))
+
+    story += [
+        Paragraph("Metric definitions", styles["h1"]),
+        Paragraph("<b>TTFB:</b> time to first byte, a measure of the wait for the first response bytes. <b>FCP:</b> first contentful paint, when the browser first renders visible content. <b>LCP:</b> largest contentful paint, when the largest visible content element is rendered. <b>CLS:</b> cumulative layout shift, a measure of unexpected visual movement. <b>Load:</b> the browser's recorded load-event timing. <b>Horizontal overflow:</b> whether the document was wider than the tested viewport.", styles["body"]),
+        Paragraph("Interpretation and limitations", styles["h1"]),
+        Paragraph("These are browser-lab observations from the recorded run, not field measurements from real users. Results can vary with network conditions, server load, cache state, geographic region, browser version, authentication state and third-party services. Device profiles are viewport emulations; they are not physical-device certification. Compare the same route, viewport and test conditions when checking regressions.", styles["body"]),
+        Paragraph(
+            f"Execution budget: {coverage.get('executionBudgetSeconds', 'Not recorded')} seconds · "
+            f"Budget reached: {coverage.get('executionBudgetReached', 'Not recorded')} · "
+            f"Responsive checks recorded: {responsive_count} · Device profiles recorded: {len(matrix)}.",
+            styles["small"]),
+    ]
+
     doc.build(story, onFirstPage=_header_footer, onLaterPages=_header_footer)
     return out.getvalue()
 
