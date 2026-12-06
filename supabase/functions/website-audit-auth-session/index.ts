@@ -24,7 +24,7 @@ Deno.serve(async (request: Request) => {
   const action = typeof body.action === "string" ? body.action : "";
   const jobId = typeof body.jobId === "string" ? body.jobId : "";
   if (!UUID.test(jobId)) return json({ error: "A valid website audit id is required." }, 400);
-  const { data: job, error: jobError } = await admin.from("website_audit_jobs").select("id,user_id,target_url,status").eq("id", jobId).eq("user_id", user.id).maybeSingle();
+  const { data: job, error: jobError } = await admin.from("website_audit_jobs").select("id,user_id,target_url,status,options,progress").eq("id", jobId).eq("user_id", user.id).maybeSingle();
   if (jobError) return json({ error: "Could not verify website audit ownership." }, 500);
   if (!job) return json({ error: "Website audit not found." }, 404);
   if (action === "delete") {
@@ -52,6 +52,13 @@ Deno.serve(async (request: Request) => {
   const sameSite = loginHost === targetHost || loginHost.endsWith("." + targetHost) || targetHost.endsWith("." + loginHost);
   if (!sameSite) return json({ error: "For safety, the login page must belong to the same website as the audit target." }, 400);
   parsed.hash = "";
+  const jobOptions = job.options && typeof job.options === "object" && !Array.isArray(job.options)
+    ? { ...(job.options as Record<string, unknown>) }
+    : {};
+  const preserveCheckpoint = jobOptions._resumeExistingAuditAfterAuth === true
+    && typeof jobOptions._auditCursor === "object"
+    && Array.isArray(jobOptions._partialPages);
+  delete jobOptions._resumeExistingAuditAfterAuth;
   const { data, error } = await admin.rpc("create_website_audit_auth_session_internal", {
     p_job_id: jobId, p_user_id: user.id, p_login_url: parsed.toString(), p_username: username, p_password: password,
   });
@@ -62,5 +69,55 @@ Deno.serve(async (request: Request) => {
     return json({ error: "The secure sign-in handoff could not be saved. Please retry." }, 500);
   }
   if (!data?.ok) return json({ error: "The secure sign-in handoff could not be saved." }, 500);
-  return json({ ok: true, message: "Credentials encrypted in Supabase Vault. The isolated Chromium runner will resume this audit.", expiresAt: data.expiresAt }, 202);
+  if (preserveCheckpoint) {
+    const resumedAt = Date.now();
+    const previousCursor = jobOptions._auditCursor as Record<string, unknown>;
+    const nextOptions = {
+      ...jobOptions,
+      _auditStartedAt: resumedAt,
+      _auditCursor: { ...previousCursor, auditStartedAt: resumedAt },
+      _progressTokenHash: null,
+    };
+    const { data: queuedJob, error: resumeError } = await admin
+      .from("website_audit_jobs")
+      .select("events")
+      .eq("id", jobId)
+      .eq("user_id", user.id)
+      .eq("status", "queued")
+      .maybeSingle();
+    if (resumeError || !queuedJob) return json({ error: "Credentials were saved, but the responsive checkpoint could not be restored. Refresh the audit before retrying." }, 500);
+    const events = Array.isArray(queuedJob.events) ? queuedJob.events : [];
+    events.push({
+      at: new Date(resumedAt).toISOString(),
+      label: "Resuming saved desktop evidence",
+      detail: "The existing desktop crawl and screenshots are preserved. Chromium will now capture the 56-profile homepage matrix, then tablet screenshots, then mobile screenshots.",
+      status: "done",
+    });
+    const { error: restoreError } = await admin
+      .from("website_audit_jobs")
+      .update({
+        options: nextOptions,
+        stage: "checking_responsive",
+        progress: Math.max(75, Number(job.progress) || 0),
+        next_attempt_at: new Date(resumedAt + 10000).toISOString(),
+        result: null,
+        report_path: null,
+        finished_at: null,
+        events,
+        live_action: "Secure sign-in received · resuming saved desktop evidence",
+        live_updated_at: new Date(resumedAt).toISOString(),
+        updated_at: new Date(resumedAt).toISOString(),
+      })
+      .eq("id", jobId)
+      .eq("user_id", user.id)
+      .eq("status", "queued");
+    if (restoreError) return json({ error: "Credentials were saved, but the responsive checkpoint could not be restored. Refresh the audit before retrying." }, 500);
+  }
+  return json({
+    ok: true,
+    message: preserveCheckpoint
+      ? "Credentials encrypted in Supabase Vault. Chromium will resume the saved desktop evidence and continue tablet and mobile sweeps."
+      : "Credentials encrypted in Supabase Vault. The isolated Chromium runner will resume this audit.",
+    expiresAt: data.expiresAt,
+  }, 202);
 });
