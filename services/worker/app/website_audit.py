@@ -28,11 +28,11 @@ MAX_RUNTIME_SECONDS = max(60, min(900, int(os.getenv('AUTONOMIQ_AUDIT_MAX_RUNTIM
 # Desktop first, then tablet, then mobile for a consistent audit sequence.
 RESPONSIVE_BREAKPOINTS = [
     {"device": "Desktop", "width": 1440, "height": 900},
-    {"device": "Tablet", "width": 820, "height": 1180},
-    {"device": "Mobile", "width": 390, "height": 844},
 ]
 INTERACTION_BREAKPOINTS = [
     {"device": "Desktop", "width": 1440, "height": 900},
+]
+SECONDARY_RESPONSIVE_BREAKPOINTS = [
     {"device": "Tablet", "width": 820, "height": 1180},
     {"device": "Mobile", "width": 390, "height": 844},
 ]
@@ -1029,6 +1029,9 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     viewport_height = max(568, min(1800, int(viewport_option.get("height", 852))))
     device_name = str(options.get("device") or "iPhone 16 Pro")[:60]
     viewport_profiles = _normalize_viewport_profiles(options.get("viewportProfiles"))
+    # The device matrix follows the same desktop → tablet → phone order as page screenshots.
+    viewport_group_order = {"laptops & desktops": 0, "tablets": 1, "phones": 2}
+    viewport_profiles.sort(key=lambda item: (viewport_group_order.get(str(item.get("group", "")).lower(), 3), str(item.get("device", ""))))
     if not viewport_profiles:
         viewport_profiles = [
             {"device": "Mobile 390px", "maker": "Generic", "group": "Phones", "width": 390, "height": 844},
@@ -1255,7 +1258,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 }
                 result["responsiveChecks"] = [
                     {**breakpoint, "error": f"Not tested: browser could not verify page navigation ({str(reason)[:150]})."}
-                    for breakpoint in RESPONSIVE_BREAKPOINTS
+                    for breakpoint in RESPONSIVE_BREAKPOINTS + SECONDARY_RESPONSIVE_BREAKPOINTS
                 ]
                 pages.append(result)
                 if on_progress:
@@ -1349,6 +1352,44 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 p = urlparse(normalized)
                 if (p.scheme, p.hostname, p.port) == origin and normalized not in seen and normalized not in queue:
                     queue.append(normalized)
+
+        # Desktop has now been inspected across the complete discovered page set.
+        # Run the secondary responsive passes in two separate sweeps so every tablet
+        # capture is completed before the first mobile capture.
+        for breakpoint in SECONDARY_RESPONSIVE_BREAKPOINTS:
+            if on_progress:
+                on_progress(76 if breakpoint["device"] == "Tablet" else 78, "checking_responsive",
+                            f"Desktop pass complete. Starting {breakpoint['device'].lower()} checks across all discovered pages.")
+            for page_index, page_result in enumerate(pages):
+                page_number = page_index + 1
+                current_url = str(page_result.get("url") or "")
+                if not current_url or not page_result.get("testable"):
+                    page_result.setdefault("responsiveChecks", []).append({
+                        **breakpoint, "error": "Not tested: the page did not pass desktop browser readiness checks."
+                    })
+                    continue
+                try:
+                    page.set_viewport_size({"width": breakpoint["width"], "height": breakpoint["height"]})
+                    page.goto(current_url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                    page.wait_for_timeout(350)
+                    metrics = _page_metrics(page)
+                    page_result.setdefault("responsiveChecks", []).append({**breakpoint, "metrics": metrics})
+                    screenshot_name = f"page-{page_number:02d}-{breakpoint['device'].lower()}.png"
+                    screenshots[screenshot_name] = _safe_screenshot(page, full_page=True, type="png", timeout=10000)
+                    if metrics.get("horizontalOverflow"):
+                        _finding(findings, "Responsive layout overflows on a discovered page",
+                                 "high" if breakpoint["device"] == "Mobile" else "medium", "Responsive",
+                                 f"{current_url} overflows at {breakpoint['device']} ({breakpoint['width']}px).",
+                                 current_url, "Fix fixed-width elements, wide tables, overflowing grids and unwrapped text.")
+                    if on_progress:
+                        on_progress(76 if breakpoint["device"] == "Tablet" else 78, "checking_responsive",
+                                    f"{breakpoint['device']} · page {page_number}/{len(pages)} · {page_result.get('title') or current_url} · load {metrics.get('loadMs')} ms",
+                                    _live_screenshot(page), current_url)
+                except Exception as exc:
+                    page_result.setdefault("responsiveChecks", []).append({**breakpoint, "error": str(exc)[:180]})
+                    if on_progress:
+                        on_progress(76 if breakpoint["device"] == "Tablet" else 78, "checking_responsive",
+                                    f"{breakpoint['device']} check failed for {current_url}: {str(exc)[:140]}")
 
         # Test the homepage at every selected physical device CSS viewport.
         viewport_results = []
