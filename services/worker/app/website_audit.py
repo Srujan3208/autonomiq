@@ -1030,6 +1030,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     queue = [target]
     origin = (urlparse(target).scheme, urlparse(target).hostname, urlparse(target).port)
     blocked_requests: list[str] = []
+    auth_verified = False
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, args=[
@@ -1130,8 +1131,40 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
             if otp_visible:
                 browser.close()
                 return _authentication_required_report(target, page.url, "The website requires a one-time code or additional verification. This runner does not bypass MFA; complete the site's verification and retry."), b"", screenshots
+            # A hidden password field alone is not proof of authentication. Require
+            # a changed destination or a browser-observed session marker.
+            current_login_url = page.url
+            route_changed = current_login_url.rstrip("/") != login_url.rstrip("/")
+            session_marker = False
+            try:
+                session_marker = bool(page.evaluate("""() => {
+                  const keys = [...Object.keys(localStorage || {}), ...Object.keys(sessionStorage || {})];
+                  return keys.some(key => /(auth|session|token|supabase)/i.test(key));
+                }"""))
+            except Exception:
+                session_marker = False
+            auth_cookie = False
+            try:
+                auth_cookie = any(re.search(r"(auth|session|token|supabase)", str(cookie.get("name") or ""), re.I)
+                                  for cookie in page.context.cookies([target]))
+            except Exception:
+                auth_cookie = False
+            signed_in_control = False
+            try:
+                signed_in_control = page.locator(
+                    'a[href*="logout" i], a[href*="signout" i], button:has-text("Sign out"), button:has-text("Log out"), [aria-label*="sign out" i]'
+                ).count() > 0
+            except Exception:
+                signed_in_control = False
+            auth_verified = bool(route_changed or session_marker or auth_cookie or signed_in_control)
+            if not auth_verified:
+                browser.close()
+                return _authentication_required_report(
+                    target, page.url,
+                    "The login form disappeared, but Chromium could not verify a signed-in destination or session marker. The login is not marked successful. Check the website's redirect, complete any verification step, or provide the correct post-login start URL."
+                ), b"", screenshots
             if on_progress:
-                on_progress(18, "authenticated_session", "The website accepted the sign-in step. Continuing the protected-page audit in the same isolated browser context.", _live_screenshot(page), _safe_display_url(page.url))
+                on_progress(18, "authenticated_session", "Authenticated state verified from the destination route or session evidence. Continuing the protected-page audit in the same isolated browser context.", _live_screenshot(page), _safe_display_url(page.url))
         sitemap_pages = _discover_sitemap_urls(page, target, origin)
         queue.extend(url for url in sitemap_pages if url not in queue)
         page.on("console", lambda msg: console_errors.append(f"{msg.type}: {msg.text}") if msg.type == "error" else None)
@@ -1416,6 +1449,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
     )
     report = {
         "engine": "playwright-chromium-v2",
+        "authentication": {"attempted": bool(auth_credentials), "verified": bool(auth_verified)},
         "targetUrl": target, "generatedAt": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "score": score, "testability": testability, "pagesAttempted": len(pages), "pagesTested": pages_tested,
         "pages": [{k:v for k,v in p.items() if k not in {"links", "headers"}} for p in pages],
