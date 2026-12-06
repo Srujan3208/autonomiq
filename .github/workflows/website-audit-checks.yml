@@ -57,8 +57,10 @@ jobs:
           const start = source.indexOf(startMarker);
           const end = source.indexOf("`;\nDeno.serve", start);
           if (start < 0 || end < 0) throw new Error("Could not extract browserCode from the worker");
-          const script = source.slice(start + startMarker.length, end);
-          if (script.includes("${")) throw new Error("browserCode contains template interpolation; update the extractor before checking it");
+          const rawScript = source.slice(start + startMarker.length, end);
+          if (rawScript.includes("${")) throw new Error("browserCode contains template interpolation; update the extractor before checking it");
+          // Decode TypeScript template-literal escapes before syntax checking the script Browserless actually receives.
+          const script = new Function("return `"+rawScript+"`;")();
           fs.writeFileSync("/tmp/website-audit-browserless.mjs", script);
           NODE
           node --check /tmp/website-audit-browserless.mjs
