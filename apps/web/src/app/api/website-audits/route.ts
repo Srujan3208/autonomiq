@@ -121,8 +121,13 @@ export async function GET(request: Request) {
     const result = data.result && typeof data.result === "object"
       ? { ...data.result, screenshotUrls }
       : data.result;
+    const safeOptions = data.options && typeof data.options === "object"
+      ? { ...data.options } as Record<string, unknown>
+      : data.options;
+    if (safeOptions && typeof safeOptions === "object") delete safeOptions._progressTokenHash;
     const job = {
       ...data,
+      options: safeOptions,
       result,
       liveScreenshotUrl,
       liveAction: data.live_action,
@@ -231,7 +236,7 @@ export async function POST(request: Request) {
     }];
   });
   const requestedMaxPages = Number(body?.options?.maxPages);
-  const maxPages = Number.isInteger(requestedMaxPages) && requestedMaxPages >= 1 && requestedMaxPages <= 16 ? requestedMaxPages : 16;
+  const maxPages = Number.isInteger(requestedMaxPages) && requestedMaxPages >= 1 && requestedMaxPages <= 100 ? requestedMaxPages : 100;
   const options = {
     maxPages,
     mobile: body?.options?.mobile !== false,
@@ -259,7 +264,7 @@ export async function POST(request: Request) {
   // HTTP-only fallback as a completed browser audit.
   return Response.json({
     accepted: true,
-    message: "Queued for full Chromium browser testing across all discoverable same-origin pages.",
+    message: "Queued for full Chromium browser testing across up to 100 discoverable same-origin pages, with desktop-first then tablet and mobile evidence.",
     job: data
   }, { status: 202, headers: { "Cache-Control": "no-store" } });
 }
