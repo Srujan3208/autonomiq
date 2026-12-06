@@ -807,7 +807,7 @@ Deno.serve(async(req)=>{
    if(auth)addEvent("Resuming authenticated session","Using the encrypted one-time sign-in handoff; authentication will be confirmed from the post-login browser state.");
    await admin.from("website_audit_jobs").update({
     stage:"launching_browser",
-    progress:auth?14:8,
+    progress:Math.max(Number(row.progress)||0,auth?14:8),
     error:null,
     events,
     live_action:auth?"Secure sign-in received; Chromium is authenticating":"Launching managed Chromium",
@@ -819,7 +819,8 @@ Deno.serve(async(req)=>{
    const progressToken=crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
    const progressDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(progressToken)));
    const progressTokenHash=Array.from(progressDigest).map(value=>value.toString(16).padStart(2,"0")).join("");
-   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash,_progressScreenshotPaths:{}}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+   const priorScreenshotPaths=options._progressScreenshotPaths&&typeof options._progressScreenshotPaths==="object"?options._progressScreenshotPaths:{};
+   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash,_progressScreenshotPaths:priorScreenshotPaths}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
    if(progressTokenError)throw new Error("Could not initialize the secure live browser progress channel.");
    const profiles=(Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},{device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},{device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}]).sort((a:any,b:any)=>{
     const order:any={"Laptops & desktops":0,"Tablets":1,"Phones":2};
@@ -847,7 +848,7 @@ Deno.serve(async(req)=>{
    // Explicitly request a bounded 120s Browserless execution window. The previous
    // 110s AbortSignal could kill a valid authenticated run before evidence returned.
    browserlessEndpoint.searchParams.set("timeout","120000");
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56,jobId:row.id,progressToken,progressUrl:url+"/functions/v1/website-audit-browserless-progress"}}),signal:AbortSignal.timeout(125000)});
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56,jobId:row.id,progressToken,progressUrl:url+"/functions/v1/website-audit-browserless-progress",cursor:options._auditCursor||null,previousPages:Array.isArray(options._partialPages)?options._partialPages:[],previousErrors:Array.isArray(options._partialErrors)?options._partialErrors:[],previousFailedRequests:Array.isArray(options._partialFailedRequests)?options._partialFailedRequests:[],previousAbortedRequests:Array.isArray(options._partialAbortedRequests)?options._partialAbortedRequests:[],batchSize:4}}),signal:AbortSignal.timeout(125000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
@@ -879,6 +880,17 @@ Deno.serve(async(req)=>{
    const expectedScreenshotNames=Array.isArray(result.screenshotNames)?result.screenshotNames:[];
    const missingScreenshotNames=expectedScreenshotNames.filter((name:string)=>typeof screenshotPaths[name+".jpg"]!=="string");
    if(missingScreenshotNames.length)throw new Error("Chromium captured "+missingScreenshotNames.length+" screenshots that could not be persisted to private storage. Diagnostics: "+JSON.stringify(result.progressProbe||{}).slice(0,700)+". The report was not finalized with missing evidence.");
+   if(result.partial===true){
+    const partialPages=Array.isArray(result.pages)?result.pages:[];
+    const nextOptions={...latestOptions,_auditCursor:result.cursor||null,_partialPages:partialPages,_partialErrors:Array.isArray(result.errors)?result.errors:[],_partialFailedRequests:Array.isArray(result.failedRequests)?result.failedRequests:[],_partialAbortedRequests:Array.isArray(result.abortedRequests)?result.abortedRequests:[],_progressTokenHash:null};
+    const nextProgress=Math.min(88,20+Math.round(65*partialPages.length/Math.max(1,Number(options.maxPages)||100)));
+    const checkpointAt=stamp();
+    addEvent("Exploration checkpoint saved","Saved "+partialPages.length+" verified page/section records and "+Object.keys(screenshotPaths).length+" private screenshots. The next isolated Chromium batch will resume from the saved section and URL cursor.","done");
+    const {error:checkpointError}=await admin.from("website_audit_jobs").update({status:"queued",stage:"discovering_pages",progress:Math.max(Number(row.progress)||0,nextProgress),attempt_count:0,lease_expires_at:null,next_attempt_at:new Date(Date.now()+5000).toISOString(),options:nextOptions,error:null,events,live_action:"Authenticated website exploration checkpoint saved; next batch queued",live_page_url:String(result.authDestinationUrl||row.target_url),live_updated_at:checkpointAt,updated_at:checkpointAt}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+    if(checkpointError)throw new Error("Could not save the resumable website exploration checkpoint.");
+    processed.push({id:row.id,status:"queued",partial:true,pages:partialPages.length,screenshots:Object.keys(screenshotPaths).length});
+    continue;
+   }
    const storage=admin.storage.from("autonomiq-artifacts"),base=row.workspace_id+"/audits/"+row.user_id+"/"+row.id;
    if(typeof result.pdfBase64!=="string"||result.pdfBase64.length>40_000_000)throw new Error("Browser audit PDF is missing or exceeds the 40 MB evidence-report limit.");
    const pdfBytes=Uint8Array.from(atob(result.pdfBase64),c=>c.charCodeAt(0)),reportPath=base+"/report.pdf";
@@ -914,7 +926,7 @@ Deno.serve(async(req)=>{
    const report={engine:"browserless-chromium-v2",score:finalScore,pagesTested:verifiedPages,pagesAttempted:pages.length,testability:verifiedPages===0?"not_testable":result.coverage?.crawlComplete&&verifiedPages===pages.length?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Successfully inspected "+verifiedPages+" of "+pages.length+" attempted pages/sections; "+(result.coverage?.pagesDiscovered||pages.length)+" destinations were discovered. "+findings.length+" evidence-backed findings were recorded. "+(result.coverage?.crawlComplete?"All discovered destinations within the configured scope were inspected.":"Coverage is incomplete; unvisited destinations remain unverified.")+" Forms were inspected but not submitted. Consequential actions were held for explicit approval.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:{...(result.coverage||{}),pagesAttempted:pages.length,pagesTested:verifiedPages},viewportResults:(pages[0]?.responsiveChecks||[]).filter((item:any)=>item.group&&item.group!=="Per-page responsive sweep"),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded,loginUrl:result.authLoginUrl||null,destinationUrl:result.authDestinationUrl||null},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:verifiedPages,fallbackPages:aiAnalysis?0:Math.max(0,pages.length-verifiedPages),provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
    addEvent("Generating report","Saved "+Object.keys(screenshotPaths).length+" browser screenshots and PDF evidence to private Supabase Storage.","done");
    const completed=stamp();
-   await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["section-01-desktop.jpg"]||screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,options:{...options,_progressTokenHash:null},error:null,updated_at:completed}).eq("id",row.id);
+   await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["section-01-desktop.jpg"]||screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,options:{...options,_progressTokenHash:null,_auditCursor:null,_partialPages:null,_partialErrors:null,_partialFailedRequests:null,_partialAbortedRequests:null},error:null,updated_at:completed}).eq("id",row.id);
    if(row.auth_session_id)await admin.rpc("delete_website_audit_auth_session",{p_job_id:row.id});
    processed.push({id:row.id,status:"completed",pages:pages.length,findings:findings.length});
   }catch(error){
