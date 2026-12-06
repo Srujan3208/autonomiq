@@ -739,7 +739,8 @@ Deno.serve(async(req)=>{
    const progressToken=crypto.randomUUID().replace(/-/g,"")+crypto.randomUUID().replace(/-/g,"");
    const progressDigest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(progressToken)));
    const progressTokenHash=Array.from(progressDigest).map(value=>value.toString(16).padStart(2,"0")).join("");
-   await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+   if(progressTokenError)throw new Error("Could not initialize the secure live browser progress channel.");
    const profiles=(Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},{device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},{device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}]).sort((a:any,b:any)=>{
     const order:any={"Laptops & desktops":0,"Tablets":1,"Phones":2};
     return (order[a.group]??3)-(order[b.group]??3);
@@ -825,6 +826,8 @@ Deno.serve(async(req)=>{
    }catch{}
    const verifiedPages=Number(result.coverage?.pagesTested)||pages.filter((p:any)=>!["Navigation failed","Section navigation failed","Section content did not change"].includes(String(p.title||""))).length;
    const report={engine:"browserless-chromium-v2",score:result.score??null,pagesTested:verifiedPages,pagesAttempted:pages.length,testability:verifiedPages===0?"not_testable":result.coverage?.crawlComplete&&verifiedPages===pages.length?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Successfully inspected "+verifiedPages+" of "+pages.length+" attempted pages/sections; "+(result.coverage?.pagesDiscovered||pages.length)+" destinations were discovered. "+findings.length+" evidence-backed findings were recorded. "+(result.coverage?.crawlComplete?"All discovered destinations within the configured scope were inspected.":"Coverage is incomplete; unvisited destinations remain unverified.")+" Forms were inspected but not submitted. Consequential actions were held for explicit approval.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:{...(result.coverage||{}),pagesAttempted:pages.length,pagesTested:verifiedPages},viewportResults:(pages[0]?.responsiveChecks||[]).filter((item:any)=>item.group),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded,loginUrl:result.authLoginUrl||null,destinationUrl:result.authDestinationUrl||null},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:verifiedPages,fallbackPages:aiAnalysis?0:Math.max(0,pages.length-verifiedPages),provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.elapsedMs||null}};
+   const {data:latestProgressJob}=await admin.from("website_audit_jobs").select("events").eq("id",row.id).maybeSingle();
+   if(Array.isArray(latestProgressJob?.events)){events.splice(0,events.length,...latestProgressJob.events);}
    addEvent("Generating report","Saved screenshots and PDF evidence to private Supabase Storage.","done");
    const completed=stamp();
    await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["section-01-desktop.jpg"]||screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,options:{...options,_progressTokenHash:null},error:null,updated_at:completed}).eq("id",row.id);
@@ -834,6 +837,8 @@ Deno.serve(async(req)=>{
    const code=String((error as any)?.code||"BROWSERLESS_AUDIT_FAILED"),message=String(error instanceof Error?error.message:"Browser audit failed").slice(0,500);
    const attempts=Number(row.attempt_count)||1,failed=attempts>=Number(row.max_attempts||3);
    const timedOut=code==="23"||/timeout|timed out|signal timed out/i.test(message);
+   const {data:latestFailedProgress}=await admin.from("website_audit_jobs").select("events").eq("id",row.id).maybeSingle();
+   if(Array.isArray(latestFailedProgress?.events)){events.splice(0,events.length,...latestFailedProgress.events);}
    addEvent(failed?"Browser audit failed":"Browser audit retry scheduled",message,"waiting");
    // Keep encrypted credentials only while a retry is possible. On terminal
    // failure, destroy the Vault handoff and require the user to enter it again.
