@@ -185,8 +185,25 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
             'model': ai_agent_state.get('model'),
             'errorCode': ai_agent_state.get('errorCode'),
         }
-        # Rebuild after the AI explanation is attached so the downloadable PDF
-        # contains the same verified evidence and agent analysis as the live UI.
+        # Never let a high AI score hide incomplete crawl coverage or an unverified login.
+        coverage = report.get("coverage") or {}
+        auth_result = report.get("authentication") or {}
+        score = report.get("score")
+        if isinstance(score, (int, float)):
+            if not coverage.get("crawlComplete", False):
+                score = min(int(score), 60)
+            if auth_result.get("attempted") and not auth_result.get("verified"):
+                score = min(int(score), 40)
+            if int(report.get("pagesTested") or 0) == 0:
+                score = 0
+            report["score"] = int(score)
+        limitations = list(report.get("assessmentLimitations") or [])
+        if not coverage.get("crawlComplete", False):
+            limitations.append("Crawl coverage is incomplete; undiscovered or unvisited destinations are not verified.")
+        if auth_result.get("attempted") and not auth_result.get("verified"):
+            limitations.append("The sign-in state was not verified; protected application functionality is not included in the passing score.")
+        report["assessmentLimitations"] = list(dict.fromkeys(limitations))
+        # Rebuild after the AI explanation and evidence-quality safeguards are attached.
         pdf = build_audit_pdf(report, screenshots)
         report_path = f"{base}/website-audit-report.pdf"
         storage.upload(report_path, pdf, {"content-type": "application/pdf", "upsert": "true"})
