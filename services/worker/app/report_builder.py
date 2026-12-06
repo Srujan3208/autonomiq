@@ -222,6 +222,32 @@ def build_audit_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -
         [str(coverage.get("pagesDiscovered", len(pages))), str(report.get("pagesTested", 0)), str(coverage.get("controlsTested", 0)), str(counts.get("findings", len(report.get("findings") or [])))],
     ]
     story += [_table(metrics, [43*mm]*4), Spacer(1, 4*mm)]
+    coverage_rows = [
+        [Paragraph("<b>Coverage measure</b>", styles["small"]), Paragraph("<b>Recorded result</b>", styles["small"])],
+        [Paragraph("Pages discovered / attempted / tested", styles["small"]), Paragraph(
+            f"{coverage.get('pagesDiscovered', len(pages))} / {coverage.get('pagesAttempted', report.get('pagesAttempted', len(pages)))} / {report.get('pagesTested', 0)}", styles["small"])],
+        [Paragraph("Crawl / test completion", styles["small"]), Paragraph(
+            f"{'Complete' if coverage.get('crawlComplete') else 'Incomplete or not confirmed'} / {'Complete' if coverage.get('testComplete') else 'Incomplete or not confirmed'}", styles["small"])],
+        [Paragraph("Controls found / tested / skipped", styles["small"]), Paragraph(
+            f"{coverage.get('controlsFound', 0)} / {coverage.get('controlsTested', 0)} / {coverage.get('controlsSkipped', 0)}", styles["small"])],
+        [Paragraph("Controls requiring confirmation / interaction failures", styles["small"]), Paragraph(
+            f"{coverage.get('controlsNeedConfirmation', 0)} / {coverage.get('interactionFailures', 0)}", styles["small"])],
+        [Paragraph("Forms checked / viewport profiles tested", styles["small"]), Paragraph(
+            f"{coverage.get('formsChecked', 0)} / {coverage.get('viewportProfilesTested', 0)}", styles["small"])],
+        [Paragraph("Browser work budget", styles["small"]), Paragraph(
+            f"{coverage.get('executionBudgetSeconds', 'Not recorded')} seconds · reached: {coverage.get('executionBudgetReached', 'Not recorded')}", styles["small"])],
+    ]
+    story += [Paragraph("Test execution coverage", styles["h1"]), _table(coverage_rows, [78*mm, 98*mm])]
+    status_counts = defaultdict(int)
+    for page in pages:
+        for action in ((page.get("interactions") or {}).get("details") or []):
+            status_counts[str(action.get("status") or "unknown").lower()] += 1
+    if status_counts:
+        status_rows = [[Paragraph("<b>Interaction status</b>", styles["small"]), Paragraph("<b>Count</b>", styles["small"])]]
+        for status in ("passed", "no_change", "failed", "skipped", "needs_confirmation", "unknown"):
+            if status_counts.get(status):
+                status_rows.append([Paragraph(_s(status.replace("_", " ").upper(), 40), styles["small"]), str(status_counts[status])])
+        story += [Paragraph("Interaction outcome breakdown", styles["h2"]), _table(status_rows, [78*mm, 98*mm])]
     auth = report.get("authentication") if isinstance(report.get("authentication"), dict) else {}
     if auth.get("attempted"):
         auth_label = "VERIFIED" if auth.get("verified") else "NOT VERIFIED"
@@ -245,7 +271,7 @@ def build_audit_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -
     for page in pages:
         inter = page.get("interactions") or {}
         rows.append([
-            Paragraph(_s(page.get("title") or page.get("url"), 160), styles["small"]),
+            Paragraph(_s((page.get("title") or page.get("url") or "Page") + (("\\nRequested: " + str(page.get("requestedUrl"))) if page.get("requestedUrl") and page.get("requestedUrl") != page.get("url") else "") + (("\\nRedirect aliases: " + ", ".join(page.get("redirectAliases") or [])) if page.get("redirectAliases") else ""), 260), styles["small"]),
             str(page.get("httpStatus") or "—"),
             str(inter.get("found", 0)), str(inter.get("tested", 0)),
             "Tested" if page.get("testable") else "Not verified",
