@@ -315,7 +315,7 @@ const browserCode = `export default async ({page,context}) => {
   const details=[];
   let tested=0,skipped=0,failures=0,needsConfirmation=0,dropdownOptionsTested=0;
   const candidates=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  const maxSafeControls=10;
+  const maxSafeControls=6;
   for(const el of candidates.slice(0,100)){
    const meta=await el.evaluate(element=>{
     const label=(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,100);
