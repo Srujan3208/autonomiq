@@ -333,7 +333,9 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
         any(str(field.get("type", "")).lower() == "password" for form in ((p.get("guide") or {}).get("forms") or []) for field in (form.get("fields") or []))
         for p in pages
     )
-    if has_login:
+    auth = report.get("authentication") if isinstance(report.get("authentication"), dict) else {}
+    login_shots = [item for item in shot_items if item["name"] == "login-page-desktop.png"]
+    if has_login or auth.get("attempted"):
         story += [
             Paragraph("Signing in to this website", styles["h1"]),
             Paragraph("1. Open the website's own Sign in / Log in page. Confirm that the address bar shows the correct website domain.", styles["body"]),
@@ -343,6 +345,11 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
             Paragraph("5. If the website shows an error, remain on the login page, asks for a one-time code, or displays CAPTCHA / SSO, follow the website's own recovery or verification flow. This audit records authentication as unverified unless the browser confirms the post-login state.", styles["callout"]),
             Paragraph("6. If you do not have an account, use Create account / Sign up. If you cannot remember your password, use Forgot password and follow the email sent by the website. Do not invent credentials or use another person's account.", styles["body"]),
         ]
+        if auth.get("attempted"):
+            auth_status = "Verified" if auth.get("verified") else "Not verified"
+            story.append(Paragraph(f"Authentication result: <b>{_s(auth_status)}</b>. " + _s(auth.get("destinationUrl") or auth.get("loginUrl") or "No destination URL recorded", 400), styles["callout"]))
+        for item in login_shots:
+            story.extend(_image_flow("Actual website login page (credentials not entered in this screenshot)", item["bytes"], styles, width=170*mm, max_height=180*mm))
     for index, page in enumerate(pages, start=1):
         guide = page.get("guide") or {}
         url = str(page.get("url") or "")
@@ -392,6 +399,14 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
                 else:
                     result_text = "Observed result: Not individually exercised in this run."
                 story.append(Paragraph(f"• <b>{_s(label, 120)}</b> ({_s(control.get('role') or 'control', 30)}): {_s(result_text, 300)}", styles["bullet"]))
+        if interactions:
+            story.append(Paragraph("Observed results for every exercised option", styles["h2"]))
+            for action in interactions[:120]:
+                label = str(action.get("label") or "Unnamed option")
+                status = str(action.get("status") or "unknown").replace("_", " ").upper()
+                reason = str(action.get("reason") or "No additional result detail was recorded.")
+                viewport = str(action.get("viewport") or "viewport not recorded")
+                story.append(Paragraph(f"• <b>{_s(label, 140)}</b> — {_s(status, 40)} · {_s(viewport, 80)}. {_s(reason, 300)}", styles["bullet"]))
         if not headings and not nav and not forms and not controls:
             story.append(Paragraph("No labelled page sections, navigation items, forms or controls were extracted from this page. Use the screenshot as the primary visual reference; do not infer functionality from an unlabeled icon.", styles["callout"]))
         page_num = index
