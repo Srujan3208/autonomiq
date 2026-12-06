@@ -217,6 +217,7 @@ export default function AIBuilderPage() {
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [accountLabel, setAccountLabel] = useState("Workspace member");
   const [accepting, setAccepting] = useState(false);
+  const [acceptanceStage, setAcceptanceStage] = useState<"publishing" | "sending" | null>(null);
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
   const [dynamicClarificationAnswers, setDynamicClarificationAnswers] = useState<Record<string,Record<string,string>>>({});
   const [emailSchedules, setEmailSchedules] = useState<Record<string,string>>({});
@@ -556,6 +557,7 @@ export default function AIBuilderPage() {
     const draftId = plan.draftId;
     if (!draftId || accepting || (activate ? plan.activated : plan.accepted)) return;
     setAccepting(true);
+    setAcceptanceStage("publishing");
     try {
       const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate}) }).catch(() => null);
       if (!response) throw new Error("The workflow service could not be reached. Your generated draft is still saved; check Workflows before retrying.");
@@ -564,6 +566,7 @@ export default function AIBuilderPage() {
       const workflowId = data.workflow?.id || data.workflowId || plan.workflowId;
       let runId: string | undefined, runStatus = "queued", runError = "";
       if (sendNow) {
+        setAcceptanceStage("sending");
         if (!workflowId) throw new Error("Workflow was approved but no workflow ID was returned.");
         const runResponse = await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId,input:{},triggerType:"manual"})}).catch(() => null);
         if (!runResponse) throw new Error("The workflow was approved, but the execution queue could not be reached. Check Activity before retrying to avoid duplicate sends.");
@@ -574,7 +577,7 @@ export default function AIBuilderPage() {
         if (runId && !["succeeded","failed"].includes(runStatus)) {
           for (let attempt=0; attempt<60; attempt++) {
             await new Promise(resolve=>window.setTimeout(resolve,1000));
-            const statusResponse = await fetch("/api/runs",{cache:"no-store"}).catch(() => null);
+            const statusResponse = await fetch("/api/runs?runId="+encodeURIComponent(runId),{cache:"no-store"}).catch(() => null);
             if (!statusResponse) continue;
             const statusData = await statusResponse.json().catch(()=>({}));
             const runs = Array.isArray(statusData.runs) ? statusData.runs as { id?: string; status?: string; error?: { message?: string } | string }[] : [];
@@ -587,11 +590,11 @@ export default function AIBuilderPage() {
       const next = {...plan,accepted:true,activated:activate || plan.activated,workflowId,runId};
       if (result?.draftId === draftId) setResult(next);
       setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m,plan:next} : m));
-      if (sendNow) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",deliveryStatus:runStatus==="succeeded"?"sent":runStatus==="failed"?"failed":"processing",text:runStatus==="succeeded"?"Email sent successfully. Gmail accepted the message and the workflow completed.":runStatus==="failed"?"The email could not be sent. "+runError:"Your email workflow is still processing. Gmail has not confirmed the send yet. Check Activity for the live result; do not approve this email again while the run is active.",time:initialTime(),error:runStatus==="failed"}]);
+      if (sendNow) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",deliveryStatus:runStatus==="succeeded"?"sent":runStatus==="failed"?"failed":"processing",text:runStatus==="succeeded"?"Email sent successfully. Gmail accepted the message and the workflow completed.":runStatus==="failed"?"The email could not be sent. "+runError:"The email is not sent yet. Execution remains "+runStatus+". "+(runError?("Latest execution error: "+runError+". "):"")+"AUTONOMIQ will retry only when the run is marked retryable. Check Activity for the exact step status; do not approve again while this run exists.",time:initialTime(),error:runStatus==="failed"}]);
       else if (activate) setMessages(old => [...old,{id:Date.now()+1,role:"assistant",text:plan.emailDraft?"Email schedule approved and activated. AUTONOMIQ will run it at the selected time.":"Workflow published and its configured triggers are active.",time:initialTime()}]);
     } catch (error) {
       setMessages(old => [...old,{id:Date.now(),role:"assistant",text:error instanceof Error?error.message:"Could not save workflow.",time:initialTime(),error:true}]);
-    } finally { setAccepting(false); }
+    } finally { setAccepting(false); setAcceptanceStage(null); }
   }
   async function resumeClarification(parentJobId:string) {
     const message=messages.find(m=>m.jobId===parentJobId);
@@ -808,7 +811,7 @@ export default function AIBuilderPage() {
                       </div>}
                       {m.plan!.draftId && <div className="builder-plan-actions">
                         <button type="button" disabled={accepting||m.plan!.accepted} onClick={()=>void acceptDraft(false,false,m.plan!)}>{accepting?"Saving…":m.plan!.accepted?"Saved to Workflows":"Save workflow draft"}</button>
-                        <button type="button" disabled={accepting||m.plan!.activated} onClick={()=>void acceptDraft(true,Boolean(m.plan!.emailDraft&&m.plan!.emailDraft.schedule==="now"),m.plan!)}>{accepting?"Publishing…":m.plan!.activated?(m.plan!.emailDraft?"Approved & scheduled":"Published & active"):m.plan!.emailDraft?(m.plan!.emailDraft.schedule==="now"?"Approve & send email":"Approve & schedule email"):"Publish & activate workflow"}</button>
+                        <button type="button" disabled={accepting||m.plan!.activated} onClick={()=>void acceptDraft(true,Boolean(m.plan!.emailDraft&&m.plan!.emailDraft.schedule==="now"),m.plan!)}>{accepting?(acceptanceStage==="sending"?"Sending email…":"Publishing…"):m.plan!.activated?(m.plan!.emailDraft?"Approved & scheduled":"Published & active"):m.plan!.emailDraft?(m.plan!.emailDraft.schedule==="now"?"Approve & send email":"Approve & schedule email"):"Publish & activate workflow"}</button>
                       </div>}
 
                     </div>}
