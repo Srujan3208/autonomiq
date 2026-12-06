@@ -475,7 +475,10 @@ const browserCode = `export default async ({page,context}) => {
     const slug=meta.label.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,30)||"dropdown";
     const screenshotName="interaction-"+String(pageNumber).padStart(2,"0")+"-dropdown-"+slug;
     const screenshot=await captureScreenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
-    if(screenshot)screenshots[screenshotName]=screenshot;
+    if(screenshot){
+     screenshots[screenshotName]=screenshot;
+     if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Dropdown option evidence · "+meta.label,detail:"Captured a reversible dropdown option selection and restored the original value.",pageUrl:page.url(),screenshotName,screenshotBase64:screenshot});
+    }
     await select.select(meta.value).catch(()=>null);
     dropdownOptionsTested++;
     details.push({label:meta.label+" → "+option.label,status:"passed",observedResult:"Selected the "+option.label+" option and restored the original selection.",reason:"Read-only dropdown option tested without submitting a form.",durationMs:250,viewport:"Desktop 1440×900",screenshotName:screenshot?screenshotName:null});
