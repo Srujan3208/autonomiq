@@ -144,7 +144,7 @@ def test_full_browser_audit_crawls_sitemap_and_exercises_safe_controls(monkeypat
     assert "page-01-mobile.png" in screenshots
     assert any(item["label"] == "Delete account" and item["status"] == "needs_confirmation" for item in home_actions)
     assert any(name.startswith("page-01-") for name in screenshots)
-    assert any(name.startswith("section-01-") for name in screenshots), "The PDF should include a screenshot for an observed page section."
+    assert any(name.startswith("interaction-") for name in screenshots), "The PDF should include screenshots proving the observed click results."
     assert report["coverage"]["formsChecked"] == 1
     assert report["coverage"]["viewportProfilesTested"] == 4
     assert all(len(page.get("responsiveChecks", [])) == 3 for page in report["pages"])
