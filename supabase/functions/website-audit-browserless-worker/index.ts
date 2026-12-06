@@ -128,6 +128,28 @@ const browserCode = `export default async ({page,context}) => {
    },{timeout:10000},label).catch(()=>null);
   }
  };
+ const captureScreenshot=async(options={})=>{
+  const originalStyles=await page.evaluate(()=>{
+   const selectors='input[type="password"],input[type="email"],input[autocomplete="username"],input[autocomplete="current-password"],input[autocomplete="email"],input[name*="password" i],input[name*="email" i],input[name*="username" i]';
+   return Array.from(document.querySelectorAll(selectors)).map((element,index)=>({index,style:element.getAttribute("style")}));
+  }).catch(()=>[]);
+  await page.evaluate(()=>{
+   const selectors='input[type="password"],input[type="email"],input[autocomplete="username"],input[autocomplete="current-password"],input[autocomplete="email"],input[name*="password" i],input[name*="email" i],input[name*="username" i]';
+   document.querySelectorAll(selectors).forEach(element=>{
+    element.style.setProperty("color","transparent","important");
+    element.style.setProperty("text-shadow","none","important");
+    element.style.setProperty("-webkit-text-security","disc","important");
+    element.style.setProperty("caret-color","transparent","important");
+   });
+  }).catch(()=>null);
+  const shot=await page.screenshot(options).catch(()=>null);
+  await page.evaluate(styles=>{
+   const selectors='input[type="password"],input[type="email"],input[autocomplete="username"],input[autocomplete="current-password"],input[autocomplete="email"],input[name*="password" i],input[name*="email" i],input[name*="username" i]';
+   const elements=Array.from(document.querySelectorAll(selectors));
+   for(const item of styles||[]){const element=elements[item.index];if(!element)continue;if(item.style===null)element.removeAttribute("style");else element.setAttribute("style",item.style);}
+  },originalStyles).catch(()=>null);
+  return shot;
+ };
  const visiblePasswordField=async()=>{const fields=await page.$('input[type="password"]');for(const field of fields){if(await field.isVisible().catch(()=>false))return field;}return null;};
  const initialUrl=context.auth?.loginUrl||context.targetUrl;
  // Capture the secure login handoff at a phone-sized viewport so the form is readable in Website Lab.
@@ -137,11 +159,11 @@ const browserCode = `export default async ({page,context}) => {
  const password=await visiblePasswordField();
  if(password){
   authLoginUrl=page.url();
-  screenshots["login-page"]=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false}).catch(()=>null);
+  screenshots["login-page"]=await captureScreenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false}).catch(()=>null);
   if(context.progressUrl&&context.progressToken&&screenshots["login-page"])await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"authenticating",progress:10,label:"Captured the website sign-in screen",detail:"Saved the actual sign-in page before entering credentials. No password or typed credential values are included in the screenshot.",pageUrl:page.url(),screenshotName:"login-page",screenshotBase64:screenshots["login-page"]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
-   const screenshotBase64=await page.screenshot({type:"jpeg",quality:90,encoding:"base64"});
+   const screenshotBase64=await captureScreenshot({type:"jpeg",quality:90,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"This website requires sign-in. Enter an authorized test username and password to continue.",title:await page.title(),url:page.url(),bodyText:body.slice(0,2000),screenshotBase64};
   }
   authAttempted=true;
@@ -186,7 +208,7 @@ const browserCode = `export default async ({page,context}) => {
     password:Array.from(document.querySelectorAll('input[type="password"]')).some(e=>(e.offsetWidth||e.offsetHeight||e.getClientRects().length)&&String(e.value||"")===expectedPassword)
    }),String(context.auth.username).trim(),String(context.auth.password));
    if(!valuesReady.username||!valuesReady.password){
-    const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
+    const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:"The browser could not fill both visible sign-in fields. Check the login form and retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    const isAutonomiqLogin=new URL(initialUrl).hostname==="autonomiq-nu.vercel.app";
@@ -229,7 +251,7 @@ const browserCode = `export default async ({page,context}) => {
    if(!authSucceeded){
     const safeMessage=challenge?"The site requires CAPTCHA, MFA or SSO. Complete that step manually in the browser, then retry.":state.alertText||(state.busy?"The sign-in request is still processing after 25 seconds. Check the authentication service and retry.":authResponse&&!authResponse.ok()?"The sign-in service returned HTTP "+authResponse.status()+". "+(state.pathname==="/login"?"Review the sign-in error shown on the page.":""):"The login page remained open, so authentication was not confirmed.");
     await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});document.querySelectorAll('input[autocomplete="username"],input[type="email"],input[name*="user" i],input[name*="email" i]').forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}));});});
-    const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
+    const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
    }
    authLoginUrl=authLoginUrl||initialUrl;
@@ -237,18 +259,18 @@ const browserCode = `export default async ({page,context}) => {
    await waitForAppReady();
    if(await visiblePasswordField()){
     authSucceeded=false;
-    await page.evaluate(()=>{document.querySelectorAll('input[type="password"]').forEach(element=>{element.value="";element.dispatchEvent(new Event("input",{bubbles:true}));});});
-    const screenshotBase64=await page.screenshot({type:"jpeg",quality:86,encoding:"base64"}).catch(()=>null);
+    await page.evaluate(()=>{document.querySelectorAll('input[type="password"],input[type="email"],input[autocomplete="username"],input[autocomplete="email"],input[name*="email" i],input[name*="username" i]').forEach(element=>{element.value="";element.dispatchEvent(new Event("input",{bubbles:true}));});});
+    const screenshotBase64=await captureScreenshot({type:"jpeg",quality:86,encoding:"base64"}).catch(()=>null);
     return {requiresAuthentication:true,authMessage:"The login step appeared to complete, but the submitted website URL reopened its sign-in form. Chromium could not retain a verified authenticated session; check the redirect and session persistence, then retry.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
    }
    authDestinationUrl=page.url();
    if(context.progressUrl&&context.progressToken){
-    const shot=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
+    const shot=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
     if(shot)screenshots["authenticated-session"]=shot;
     await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"authenticated_session",progress:18,label:"Authenticated session verified",detail:"Chromium confirmed the signed-in destination and resumed the protected website in the same browser session.",pageUrl:page.url(),screenshotName:"authenticated-session",screenshotBase64:shot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
    }
   }else{
-   const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
+   const screenshotBase64=await captureScreenshot({type:"jpeg",quality:88,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"The login form was detected, but no visible username/email field was found. Use a standard email/username field or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
   }
  }
@@ -309,7 +331,7 @@ const browserCode = `export default async ({page,context}) => {
     const changed=stateChanged||contentChanged;
     const slug=label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,38)||"control";
     const screenshotName="interaction-"+String(pageNumber).padStart(2,"0")+"-"+String(tested+1).padStart(2,"0")+"-"+slug;
-    const screenshot=await page.screenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
+    const screenshot=await captureScreenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
     if(screenshot)screenshots[screenshotName]=screenshot;
     let restored=false;
     if(meta.role==="tab"&&tabInfo?.activeLabel){
@@ -341,7 +363,7 @@ const browserCode = `export default async ({page,context}) => {
     await select.select(option.value);await sleep(250);
     const slug=meta.label.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,30)||"dropdown";
     const screenshotName="interaction-"+String(pageNumber).padStart(2,"0")+"-dropdown-"+slug;
-    const screenshot=await page.screenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
+    const screenshot=await captureScreenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
     if(screenshot)screenshots[screenshotName]=screenshot;
     await select.select(meta.value).catch(()=>null);
     dropdownOptionsTested++;
@@ -369,7 +391,7 @@ const browserCode = `export default async ({page,context}) => {
   await sleep(180);
   const desktopMetrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Desktop layout check; navigation timing is recorded separately."}));
   const screenshotKey="section-"+String(evidenceIndex).padStart(2,"0")+"-desktop";
-  screenshots[screenshotKey]=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
+  screenshots[screenshotKey]=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
   if(context.progressUrl&&context.progressToken){
    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(62,20+Math.round(40*evidenceIndex/maxPages)),label:"Desktop evidence captured · "+(data.section||data.title||"Home"),detail:"Captured the desktop view for "+(data.section||data.title||"the website home page")+". All desktop captures are completed before tablet and mobile sweeps.",pageUrl:data.url,screenshotName:screenshotKey,screenshotBase64:screenshots[screenshotKey]}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
   }
@@ -519,7 +541,7 @@ const browserCode = `export default async ({page,context}) => {
     await page.setViewport({width,height,deviceScaleFactor:1});await sleep(220);
     const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:null,fcpMs:null,lcpMs:null,measurement:"Layout-only responsive screenshot; page navigation timing is reported separately."}));
     const screenshotKey="section-"+String(pageNumber).padStart(2,"0")+"-"+device.toLowerCase();
-    screenshots[screenshotKey]=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
+    screenshots[screenshotKey]=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
     pageResult.responsiveChecks.push({device,maker:"Generic",group:"Per-page responsive sweep",width,height,metrics});
     if(metrics.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:device+" horizontal overflow on "+(pageResult.section||pageResult.title),description:"The rendered content exceeds the "+width+"px viewport width.",evidence:pageResult.url+" · scroll width "+metrics.scrollWidth+"px, viewport "+width+"px.",recommendation:"Fix fixed-width containers, overflowing tables, grids and unwrapped content at this breakpoint."});
     if(context.progressUrl&&context.progressToken){
