@@ -7,6 +7,7 @@ on:
       - feature/website-lab-ai-browser-agent
       - feature/website-lab-live-qa-upgrade
       - fix/website-audit-request-abort-classification
+      - fix/website-lab-auth-timeout-and-evidence
   pull_request:
     branches:
       - main
@@ -32,3 +33,15 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+
+
+  browserless-edge-function:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Website Lab Browserless worker
+        run: deno check supabase/functions/website-audit-browserless-worker/index.ts
