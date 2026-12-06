@@ -550,7 +550,7 @@ export default function WebsiteAuditsPage() {
               <label className="audit-label" htmlFor="audit-url">Website URL</label>
               <input id="audit-url" className="audit-input" type="url" required value={targetUrl} onChange={event => setTargetUrl(event.target.value)} placeholder="https://yourwebsite.com"/>
               <div className="audit-options">
-                <div className="audit-scope-badge"><Globe2 size={14}/> Up to 100 pages · 7-minute resumable browser budget · desktop → tablet → mobile screenshots · 56-device homepage matrix</div>
+                <div className="audit-scope-badge"><Globe2 size={14}/> Up to 100 pages · 7 minutes of browser work across resumable batches · desktop → tablet → mobile · 56-device homepage matrix</div>
               </div>
               <button className="audit-button" type="submit" disabled={starting || !targetUrl.trim()}>
                 {starting ? <Loader2 size={15} className="audit-spin"/> : <Zap size={15}/>} {starting ? "Queueing live test…" : "Start live browser test"}
