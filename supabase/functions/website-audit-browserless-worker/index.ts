@@ -51,7 +51,7 @@ async function assertPublicHostname(hostname: string): Promise<void> {
   }
 }
 const browserCode = `export default async ({page,context}) => {
- const started=Date.now(), errors=[], failedRequests=[], abortedRequests=[]; let authAttempted=false,authSucceeded=false,challenge=false; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const started=Date.now(), errors=[], failedRequests=[], abortedRequests=[], screenshots={}; let authAttempted=false,authSucceeded=false,challenge=false,authLoginUrl=null,authDestinationUrl=null; const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const publicHostCache=new Map();
  const allowedDomains=(Array.isArray(context.allowedDomains)?context.allowedDomains:[]).map(value=>String(value).toLowerCase());
  const isPublicIPv4=ip=>{const p=ip.split(".").map(Number);if(p.length!==4||p.some(x=>!Number.isInteger(x)||x<0||x>255))return false;const[a,b,c]=p;return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===192&&b===0&&(c===0||c===2))||(a===192&&b===88&&c===99)||(a===198&&(b===18||b===19))||(a===198&&b===51&&c===100)||(a===203&&b===0&&c===113));};
@@ -74,6 +74,7 @@ const browserCode = `export default async ({page,context}) => {
   }catch{return false;}
  };
  await page.setBypassServiceWorker(true).catch(()=>{});
+ await page.evaluateOnNewDocument(()=>{window.__autonomiqVitals={lcp:null,cls:0};try{new PerformanceObserver(list=>{const entry=list.getEntries().at(-1);if(entry)window.__autonomiqVitals.lcp=Math.round(entry.startTime);}).observe({type:"largest-contentful-paint",buffered:true});new PerformanceObserver(list=>{for(const entry of list.getEntries())if(!entry.hadRecentInput)window.__autonomiqVitals.cls+=entry.value;}).observe({type:"layout-shift",buffered:true});}catch{}});
  await page.evaluateOnNewDocument(()=>{
   for(const name of ["RTCPeerConnection","webkitRTCPeerConnection"]){
    try{Object.defineProperty(window,name,{value:undefined,writable:false,configurable:false});}catch{}
@@ -135,6 +136,8 @@ const browserCode = `export default async ({page,context}) => {
  await sleep(900);
  const password=await visiblePasswordField();
  if(password){
+  authLoginUrl=page.url();
+  screenshots["login-page"]=await page.screenshot({type:"jpeg",quality:82,encoding:"base64",fullPage:false}).catch(()=>null);
   if(!context.auth?.username||!context.auth?.password){
    const body=await safeText();
    const screenshotBase64=await page.screenshot({type:"jpeg",quality:90,encoding:"base64"});
@@ -223,8 +226,14 @@ const browserCode = `export default async ({page,context}) => {
     const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
     return {requiresAuthentication:true,authMessage:String(safeMessage).slice(0,500),title:await page.title(),url:state.href,bodyText:body.slice(0,2000),authAttempted:true,authHttpStatus:authResponse?.status?.()??null,screenshotBase64};
    }
+   authLoginUrl=authLoginUrl||initialUrl;
    await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:30000});
-   await sleep(900);
+   await waitForAppReady();
+   authDestinationUrl=page.url();
+   if(context.progressUrl&&context.progressToken){
+    const shot=await page.screenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false}).catch(()=>null);
+    await fetch(context.progressUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId:context.jobId,token:context.progressToken,stage:"authenticated_session",progress:18,label:"Authenticated session verified",detail:"Chromium confirmed the signed-in destination and resumed the protected website in the same browser session.",pageUrl:page.url(),screenshotBase64:shot}),signal:AbortSignal.timeout(8000)}).catch(()=>null);
+   }
   }else{
    const screenshotBase64=await page.screenshot({type:"jpeg",quality:88,encoding:"base64"});
    return {requiresAuthentication:true,authMessage:"The login form was detected, but no visible username/email field was found. Use a standard email/username field or complete sign-in manually.",title:await page.title(),url:page.url(),authAttempted:true,screenshotBase64};
@@ -244,7 +253,7 @@ const browserCode = `export default async ({page,context}) => {
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
    navItems:Array.from(document.querySelectorAll("nav button,nav a,aside button,aside a,[role=navigation] button,[role=navigation] a,.side-nav button,.sidebar button")).slice(0,100).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account|expand sidebar|collapse sidebar|toggle sidebar|close navigation|open navigation|new workflow/i.test(item.label)),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
-   metrics:(()=>{const n=performance.getEntriesByType("navigation")[0];return {loadMs:n?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n?Math.round(n.domContentLoadedEventEnd-n.startTime):null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
+   metrics:(()=>{const n=performance.getEntriesByType("navigation")[0],paints=performance.getEntriesByType("paint"),fcp=paints.find(entry=>entry.name==="first-contentful-paint");return {loadMs:n&&n.loadEventEnd?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n&&n.domContentLoadedEventEnd?Math.round(n.domContentLoadedEventEnd-n.startTime):null,fcpMs:fcp?Math.round(fcp.startTime):null,lcpMs:window.__autonomiqVitals?.lcp??null,cls:window.__autonomiqVitals?.cls??null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
   const status=pageData.length===0?null:null;
   return data;
@@ -324,6 +333,7 @@ const browserCode = `export default async ({page,context}) => {
  };
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  await sleep(250);
+ await waitForAppReady();
  const first=await inspect();visited.add(page.url());
  const queuedLinks=new Set();
  const enqueueLinks=data=>{for(const a of (Array.isArray(data?.links)?data.links:[])){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(String(a.label||"")+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}};
@@ -366,7 +376,6 @@ const browserCode = `export default async ({page,context}) => {
   return {url:data.url,section:data.section||null,title:data.title,httpStatus:resp?.status?.()??null,metrics:data.metrics,guide:{headings:data.headings,navigation:data.links.slice(0,30),controls:data.controls.slice(0,60),forms:data.forms},responsiveChecks:viewportChecks,interactions:interaction||{tested:0,skipped:data.controls.filter(c=>c.visible).length,failures:0,details:[]}};
  };
  const pages=[];
- const screenshots={};
  const firstInteractions=await safeInteract(first);const afterFirstInteractions=await inspect();enqueueLinks(afterFirstInteractions);const firstPage=await collect(first,response,firstInteractions,true);pages.push(firstPage);
  const appSections=(Array.isArray(afterFirstInteractions.navItems)?afterFirstInteractions.navItems:first.navItems||[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^home$/i.test(item.label));
  for(let sectionIndex=0;sectionIndex<Math.min(appSections.length,maxPages-1);sectionIndex++){
@@ -374,10 +383,16 @@ const browserCode = `export default async ({page,context}) => {
   try{
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000});
-   await waitForAppReady(section.label);
+   await waitForAppReady();
+   if(authAttempted&&await visiblePasswordField()){
+    authSucceeded=false;
+    pages.push({url:page.url(),section:section.label,title:"Authentication session expired",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The browser returned to the sign-in page during the audit.",reason:"Authentication could not be maintained after navigating to the next section."}]}});
+    break;
+   }
    // Some applications restore a collapsed sidebar after a full navigation.
    const expand=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
    if(expand&&await expand.isVisible().catch(()=>false)){await expand.click().catch(()=>null);await sleep(450);}
+   await waitForAppReady(section.label);
    const beforeText=await safeText();
    const beforeUrl=page.url();
    const clicked=await page.evaluate(label=>{
@@ -480,7 +495,7 @@ const browserCode = `export default async ({page,context}) => {
  const guideHtml='<html><head><style>@page{size:A4;margin:18mm}body{font:12px Arial;color:#172033;line-height:1.5}h1{font-size:24px}h2{border-bottom:1px solid #dce2ec;padding-bottom:5px}section{page-break-inside:avoid;margin:22px 0}li{margin:3px 0}</style></head><body><h1>AUTONOMIQ Website User Guide</h1><p>Based on observed browser evidence for '+htmlEscape(context.targetUrl)+'.</p><p>This guide describes the pages, navigation, controls and forms that the browser actually detected. Undetected sections are marked as not verified.</p>'+guideSections+'<h2>Important limitations</h2><p>External messages, payments, account changes, form submissions and destructive actions are not executed by default. Obtain explicit authorization and use a dedicated test account before testing those actions.</p></body></html>';
  await page.setContent(guideHtml,{waitUntil:"domcontentloaded"});const guidePdf=await page.pdf({format:"A4",printBackground:true});const guidePdfBase64=toBase64(guidePdf);
  await page.evaluate(()=>{document.querySelectorAll('input[type=password]').forEach(e=>e.value="");document.querySelectorAll('input[autocomplete=username],input[type=email],input[name*=user i],input[name*=email i]').forEach(e=>e.value="••••••");});
- return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshots,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,elapsedMs:Date.now()-started};
+ return {ok:true,title:home.title,pages,findings,score,summaryCounts,coverage,errors,failedRequests,abortedRequests,screenshots,pdfBase64,performancePdfBase64,guidePdfBase64,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,elapsedMs:Date.now()-started};
 };`;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
