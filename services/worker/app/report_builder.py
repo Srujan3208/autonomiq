@@ -224,6 +224,14 @@ def build_audit_pdf(report: dict, screenshots: dict[str, bytes] | None = None) -
         [str(coverage.get("pagesDiscovered", len(pages))), str(report.get("pagesTested", 0)), str(coverage.get("controlsTested", 0)), str(counts.get("findings", len(report.get("findings") or [])))],
     ]
     story += [_table(metrics, [43*mm]*4), Spacer(1, 4*mm)]
+    auth = report.get("authentication") if isinstance(report.get("authentication"), dict) else {}
+    if auth.get("attempted"):
+        auth_label = "VERIFIED" if auth.get("verified") else "NOT VERIFIED"
+        auth_detail = auth.get("destinationUrl") or auth.get("loginUrl") or "No authentication destination was recorded."
+        story.append(Paragraph(f"Authentication: <b>{_s(auth_label)}</b> · {_s(auth_detail, 360)}", styles["callout"]))
+    limitations = report.get("assessmentLimitations") or []
+    for limitation in limitations:
+        story.append(Paragraph("Assessment limitation: " + _s(limitation, 600), styles["callout"]))
     story.append(Paragraph("Coverage and execution", styles["h1"]))
     story.append(Paragraph(
         f"Discovered: {coverage.get('pagesDiscovered', '—')} · Attempted: {coverage.get('pagesAttempted', report.get('pagesAttempted', '—'))} · "
