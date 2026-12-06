@@ -1579,7 +1579,9 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                      "controlsSkipped": controls_skipped, "controlsNeedConfirmation": controls_need_confirmation, "interactionFailures": interaction_failures,
                      "formsChecked": forms_checked, "viewportProfilesTested": sum(1 for x in viewport_results if x.get("metrics")),
                      "consoleErrors": len(console_errors), "runtimeErrors": len(page_errors),
-                     "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name},
+                     "failedRequests": len(failed_requests), "mobileViewport": f"{viewport_width}x{viewport_height}", "device": device_name,
+                     "executionBudgetSeconds": MAX_RUNTIME_SECONDS,
+                     "executionBudgetReached": (time.monotonic() - started) >= MAX_RUNTIME_SECONDS},
         "diagnostics": {
             "consoleErrors": console_errors,
             "runtimeErrors": page_errors,
