@@ -547,7 +547,8 @@ const browserCode = `export default async ({page,context}) => {
   const order={"laptops & desktops":0,"tablets":1,"phones":2};
   return (order[String(a.group||"").toLowerCase()]??3)-(order[String(b.group||"").toLowerCase()]??3);
  });
- if(home&&home.title!=="Section navigation failed"&&home.title!=="Section content did not change"){
+ const deviceMatrixDone=cursor.deviceMatrixDone===true;
+ if(!deviceMatrixDone&&home&&home.title!=="Section navigation failed"&&home.title!=="Section content did not change"){
   await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000}).catch(()=>null);
   await waitForAppReady();
   for(const profile of deviceProfiles){
@@ -557,11 +558,11 @@ const browserCode = `export default async ({page,context}) => {
    home.responsiveChecks.push({device:String(profile.device||"Device"),maker:String(profile.maker||"Generic"),group:String(profile.group||"Other"),width,height,metrics});
   }
  }
- const captureResponsiveSweep=async(device,width,height,progressValue)=>{
+ const captureResponsiveSweep=async(device,width,height,progressValue,startIndex=0,endIndex=pages.length)=>{
   if(context.progressUrl&&context.progressToken){
    await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]});
   }
-  for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
+  for(let pageIndex=startIndex;pageIndex<Math.min(pages.length,endIndex);pageIndex++){
    const pageResult=pages[pageIndex],pageNumber=pageIndex+1;
    if(["Section navigation failed","Section content did not change","Authentication session expired","Navigation failed"].includes(String(pageResult.title||""))) {
     pageResult.responsiveChecks.push({device:device+" (not verified)",maker:"Generic",group:"Per-page responsive sweep",width,height,metrics:null,error:"Not captured because this page/section did not pass desktop navigation verification."});
@@ -599,7 +600,6 @@ const browserCode = `export default async ({page,context}) => {
     const screenshotKey="section-"+String(pageNumber).padStart(2,"0")+"-"+device.toLowerCase();
     screenshots[screenshotKey]=await captureScreenshot({type:"jpeg",quality:78,encoding:"base64",fullPage:false});
     pageResult.responsiveChecks.push({device,maker:"Generic",group:"Per-page responsive sweep",width,height,metrics});
-    if(metrics.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:device+" horizontal overflow on "+(pageResult.section||pageResult.title),description:"The rendered content exceeds the "+width+"px viewport width.",evidence:pageResult.url+" · scroll width "+metrics.scrollWidth+"px, viewport "+width+"px.",recommendation:"Fix fixed-width containers, overflowing tables, grids and unwrapped content at this breakpoint."});
     if(context.progressUrl&&context.progressToken){
      const shot=screenshots[screenshotKey];
      await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:Math.min(92,progressValue+Math.round(18*pageNumber/Math.max(1,pages.length))),label:device+" screenshot · "+(pageResult.section||pageResult.title),detail:"Captured "+device.toLowerCase()+" view for page "+pageNumber+" of "+pages.length+".",pageUrl:pageResult.url,screenshotName:screenshotKey,screenshotBase64:shot});
@@ -609,9 +609,24 @@ const browserCode = `export default async ({page,context}) => {
    }
   }
  };
- // All desktop captures are complete. Tablet is captured for every page before mobile starts.
- await captureResponsiveSweep("Tablet",820,1180,68);
- await captureResponsiveSweep("Mobile",390,844,80);
+ // All desktop captures are complete. Tablet screenshots are finished for every page before the mobile sweep begins.
+ const responsivePhase=cursor.phase==="mobile"?"mobile":"tablet";
+ const responsiveStart=Math.max(0,Math.min(pages.length,Number(cursor.responsiveIndex)||0));
+ const responsiveEnd=Math.min(pages.length,responsiveStart+batchSize);
+ if(responsivePhase==="tablet"){
+  await captureResponsiveSweep("Tablet",820,1180,68,responsiveStart,responsiveEnd);
+  if(responsiveEnd<pages.length){
+   const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"tablet",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
+   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+  }
+  const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:0,deviceMatrixDone:true};
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+ }
+ await captureResponsiveSweep("Mobile",390,844,80,responsiveStart,responsiveEnd);
+ if(responsiveEnd<pages.length){
+  const nextCursor={homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500),phase:"mobile",responsiveIndex:responsiveEnd,deviceMatrixDone:true};
+  return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
+ }
  await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
  if(context.progressUrl&&context.progressToken){
   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"analyzing_results",progress:82,label:"Browser evidence collection completed",detail:"Collected "+pages.length+" page/section records and "+Object.keys(screenshots).length+" screenshots. Preparing findings and the three reports.",pageUrl:page.url(),screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]});
@@ -622,7 +637,8 @@ const browserCode = `export default async ({page,context}) => {
   }
   if(!p.title)findings.push({severity:"medium",category:"SEO",title:"Missing page title",description:"This page does not expose a document title.",evidence:p.url,recommendation:"Add a concise, unique title element."});
   if(!p.guide.headings.length)findings.push({severity:"low",category:"Accessibility",title:"No heading structure detected",description:"No H1, H2 or H3 headings were found.",evidence:p.url,recommendation:"Use semantic headings to structure the page."});
-  if(p.metrics?.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:"Horizontal overflow detected",description:"The page content exceeds the viewport width.",evidence:p.url,recommendation:"Inspect fixed-width elements, tables and oversized media."});
+  if(p.metrics?.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:"Desktop horizontal overflow detected",description:"The page content exceeds the desktop viewport width.",evidence:p.url,recommendation:"Inspect fixed-width elements, tables and oversized media."});
+  for(const check of (p.responsiveChecks||[])){if(check.metrics?.horizontalOverflow)findings.push({severity:"high",category:"Responsive",title:String(check.device)+" horizontal overflow detected",description:"The rendered page exceeds the "+String(check.width)+"px "+String(check.device)+" viewport.",evidence:p.url+" · scroll width "+String(check.metrics.scrollWidth)+"px, viewport "+String(check.width)+"px.",recommendation:"Fix fixed-width containers, overflowing tables, grids and unwrapped content at this breakpoint."});}
   if(p.httpStatus&&p.httpStatus>=400)findings.push({severity:"high",category:"Reliability",title:"Page returned an HTTP error",description:"The page returned HTTP "+p.httpStatus+".",evidence:p.url,recommendation:"Verify route handling and server response."});
  }
  const navigationSectionsTested=pages.filter(p=>p.section&&!["Section navigation failed","Section content did not change","Authentication session expired"].includes(String(p.title||""))).length;
