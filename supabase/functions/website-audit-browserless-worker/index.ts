@@ -859,7 +859,7 @@ Deno.serve(async(req)=>{
    if(priorScreenshotFiles.length){
     const {data:signedScreenshots,error:signedScreenshotError}=await admin.storage.from("autonomiq-artifacts").createSignedUrls(priorScreenshotFiles.map(entry=>entry[1]),600);
     if(signedScreenshotError||!Array.isArray(signedScreenshots)||signedScreenshots.length!==priorScreenshotFiles.length||signedScreenshots.some((item:any)=>!item?.signedUrl))throw new Error("Could not restore all saved private screenshots for the final PDF evidence reports.");
-    previousScreenshotUrls=Object.fromEntries(priorScreenshotFiles.map(([fileName],index)=>[fileName.replace(/\.jpg$/i,""),signedScreenshots[index].signedUrl]));
+    previousScreenshotUrls=Object.fromEntries(priorScreenshotFiles.flatMap(([fileName],index)=>{const signedUrl=signedScreenshots[index]?.signedUrl;return typeof signedUrl==="string"?[[fileName.replace(/\.jpg$/i,""),signedUrl]]:[];}));
    }
    const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash,_progressScreenshotPaths:priorScreenshotPaths}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
    if(progressTokenError)throw new Error("Could not initialize the secure live browser progress channel.");
