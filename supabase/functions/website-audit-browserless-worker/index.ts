@@ -602,7 +602,7 @@ const browserCode = `export default async ({page,context}) => {
   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:nextProgress,label:"Saved exploration checkpoint · "+pages.length+" pages",detail:"This browser batch is complete. The authenticated audit is queued to resume from the saved section and URL cursor; no completed page needs to be repeated.",pageUrl:page.url()});
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
- const canonicalRoute=(value)=>{try{const u=new URL(String(value||context.targetUrl),context.targetUrl);u.hash="";if(u.pathname.length>1)u.pathname=u.pathname.replace(/\/+$/g,"");return u.origin+u.pathname+u.search;}catch{return String(value||context.targetUrl).split("#")[0].replace(/\/+$/g,"");}};
+ const canonicalRoute=(value)=>{try{const u=new URL(String(value||context.targetUrl),context.targetUrl);u.hash="";while(u.pathname.length>1&&u.pathname.endsWith("/"))u.pathname=u.pathname.slice(0,-1);return u.origin+u.pathname+u.search;}catch{const raw=String(value||context.targetUrl).split("#")[0];return raw.endsWith("/")?raw.slice(0,-1):raw;}};
  const uniquePages=[];
  const routeIndex=new Map();
  const mergeUnique=(left,right)=>{const out=[...(left||[])];const seen=new Set(out.map(item=>JSON.stringify(item)));for(const item of (right||[])){const key=JSON.stringify(item);if(!seen.has(key)){out.push(item);seen.add(key);}}return out;};
