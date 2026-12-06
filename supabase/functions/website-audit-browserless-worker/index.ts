@@ -678,7 +678,7 @@ const browserCode = `export default async ({page,context}) => {
    const status=action?String(action.status||"unknown").replace(/_/g," "):"not tested";
    const observed=action?(action.observedResult||action.reason||"No outcome detail was recorded."):"This control was detected but not individually exercised in this run.";
    const screenshot=action?.screenshotName?guideScreenshot(action.screenshotName,"After clicking "+control.label+" · "+status):"";
-   const confirmation=action?.status==="needs_confirmation"?"<p class=\"warning\">Not clicked. This action needs explicit approval because it may change data, execute a workflow, send a message, publish content or consume credits.</p>":"";
+   const confirmation=action?.status==="needs_confirmation"?'<p class="warning">Not clicked. This action needs explicit approval because it may change data, execute a workflow, send a message, publish content or consume credits.</p>':"";
    return '<article class="control"><div class="control-head"><b>'+htmlEscape(control.label||"Unlabelled control")+'</b><span class="status '+htmlEscape(action?.status||"not_tested")+'">'+htmlEscape(status)+'</span></div><p><b>Control type:</b> '+htmlEscape(control.role||"control")+' · <b>Input type:</b> '+htmlEscape(control.type||"—")+'</p><p><b>Observed result:</b> '+htmlEscape(observed)+'</p>'+(action?.reason?'<p><b>Verification detail:</b> '+htmlEscape(action.reason)+'</p>':"")+confirmation+screenshot+'</article>';
   }).join("");
   const formHtml=forms.map((form,formIndex)=>'<div class="form"><b>Form '+(formIndex+1)+' · '+htmlEscape(form.method||"Unknown method")+'</b><ul>'+(form.fields||[]).map(field=>{
