@@ -1259,7 +1259,7 @@ def run_website_audit(target_url: str, options: dict | None = None, on_progress=
                 }
                 result["responsiveChecks"] = [
                     {**breakpoint, "error": f"Not tested: browser could not verify page navigation ({str(reason)[:150]})."}
-                    for breakpoint in RESPONSIVE_BREAKPOINTS + SECONDARY_RESPONSIVE_BREAKPOINTS
+                    for breakpoint in RESPONSIVE_BREAKPOINTS
                 ]
                 pages.append(result)
                 if on_progress:
