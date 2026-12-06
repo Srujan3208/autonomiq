@@ -206,7 +206,9 @@ export default function WebsiteAuditsPage() {
   const latestAuthEvent = [...(active?.events || [])].reverse().find(event =>
     ["Secure sign-in received", "Website sign-in required", "Website sign-in was not confirmed"].includes(event.label)
   );
-  const credentialsReceived = latestAuthEvent?.label === "Secure sign-in received";
+  const credentialsReceived = latestAuthEvent?.label === "Secure sign-in received" &&
+    ["queued","running"].includes(active?.status || "") &&
+    (!active?.liveUpdatedAt || !latestAuthEvent.at || Date.parse(active.liveUpdatedAt) <= Date.parse(latestAuthEvent.at));
   const activeError = active?.error as { code?: string; message?: string } | undefined;
   const browserTimedOut = activeError?.code === "23" || /signal timed out|browser.*timed out|HTTP 408|request has timed out/i.test(activeError?.message || "");
   const browserRequestRejected = activeError?.code === "BROWSERLESS_EXECUTION_FAILED" && /HTTP 400|HTTP 401|HTTP 403/i.test(activeError?.message || "");
