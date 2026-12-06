@@ -480,8 +480,17 @@ const browserCode = `export default async ({page,context}) => {
  }
  while(linksToVisit.length&&pages.length<maxPages){
   const href=linksToVisit.shift();if(!href||visited.has(href))continue;visited.add(href);
-  try{const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:18000});await sleep(350);const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data,pages.length+1);pages.push(await collect(data,resp,interactions,false));}
-  catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:false},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",reason:String(e.message||e).slice(0,300)}]}});}
+  try{
+   const resp=await page.goto(href,{waitUntil:"domcontentloaded",timeout:22000});
+   await waitForAppReady();
+   if(authAttempted&&await visiblePasswordField()){
+    authSucceeded=false;
+    pages.push({url:page.url(),title:"Authentication session expired",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:href,status:"failed",observedResult:"The protected destination redirected to the sign-in form.",reason:"Authentication could not be maintained while opening this destination."}]}});
+    break;
+   }
+   const data=await inspect();enqueueLinks(data);const interactions=await safeInteract(data,pages.length+1);pages.push(await collect(data,resp,interactions,false));
+  }
+  catch(e){pages.push({url:href,title:"Navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:"Navigation",status:"failed",observedResult:"The page could not be loaded.",reason:String(e.message||e).slice(0,300)}]}});}
  }
  const findings=[];
  const home=pages[0];
