@@ -16,6 +16,7 @@ type AuditResult = {
   pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
+  reports?: { audit?: string; performance?: string; guide?: string };
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[];
   coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number; navigationSectionsDiscovered?: number; navigationSectionsTested?: number };
 };
@@ -441,12 +442,12 @@ export default function WebsiteAuditsPage() {
     }
   }
 
-  async function downloadReport() {
+  async function downloadReport(kind: "audit" | "performance" | "guide" = "audit") {
     if (!active) return;
     setDownloading(true);
     setError("");
     try {
-      const response = await fetch("/api/website-audits/" + encodeURIComponent(active.id) + "/report");
+      const response = await fetch("/api/website-audits/" + encodeURIComponent(active.id) + "/report?kind=" + kind);
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || "The PDF report is not ready.");
@@ -455,7 +456,7 @@ export default function WebsiteAuditsPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "autonomiq-website-audit.pdf";
+      anchor.download = kind === "performance" ? "autonomiq-performance-report.pdf" : kind === "guide" ? "autonomiq-website-user-guide.pdf" : "autonomiq-website-audit.pdf";
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -573,12 +574,12 @@ export default function WebsiteAuditsPage() {
 
             {result && active?.status === "completed" && (
               <div className="audit-results">
-                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className={"audit-dot " + (result.testability === "not_testable" ? "failed" : "completed")}/>{result.testability === "not_testable" ? "Not testable" : result.testability === "partial" ? "Partial test" : "Completed"}</span><button className="audit-button audit-download" onClick={downloadReport} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Download PDF with screenshots</button></div></div>
+                <div className="audit-progress-row audit-results-header"><h2>Audit results</h2><div className="audit-results-actions"><span className="audit-status"><i className={"audit-dot " + (result.testability === "not_testable" ? "failed" : "completed")}/>{result.testability === "not_testable" ? "Not testable" : result.testability === "partial" ? "Partial test" : "Completed"}</span><button className="audit-button audit-download" onClick={()=>void downloadReport("audit")} disabled={downloading}>{downloading ? <Loader2 size={15}/> : <Download size={15}/>} Functional audit + screenshots</button><button className="audit-button audit-download" onClick={()=>void downloadReport("performance")} disabled={downloading}><Download size={15}/> Performance report</button><button className="audit-button audit-download" onClick={()=>void downloadReport("guide")} disabled={downloading}><BookOpen size={15}/> Website user guide</button></div></div>
                 <div className="audit-score-row">
                   <div className="audit-metric"><strong>{result.score === null || result.score === undefined ? "—" : result.score}<small style={{fontSize:11}}>{result.score === null || result.score === undefined ? "" : "/100"}</small></strong><span>{result.testability === "not_testable" ? "Not testable" : "Health score"}</span></div>
                   <div className="audit-metric"><strong>{result.pagesTested}</strong><span>Pages tested</span></div>
                   <div className="audit-metric"><strong>{result.coverage?.controlsTested ?? 0}</strong><span>Controls interacted</span></div>
-                  <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div>
+                  <div className="audit-metric"><strong>{counts?.findings ?? 0}</strong><span>Findings</span></div><div className="audit-metric"><strong>{Object.keys(result.screenshotUrls || {}).length}</strong><span>Evidence screenshots</span></div>
                 </div>
                 {isFullBrowserAudit ? <>
                   <div className="audit-coverage-grid">
