@@ -303,12 +303,13 @@ const browserCode = `export default async ({page,context}) => {
  const cursor=context.cursor&&typeof context.cursor==="object"?context.cursor:{};
  const auditStartedAt=Number(context.auditStartedAt)||Number(cursor.auditStartedAt)||Date.now();
  const previousElapsedMs=Math.max(0,Number(context.previousElapsedMs)||0);
- const auditBudgetMs=420000;
- const wallClockLimitMs=900000;
+ const auditBudgetMs=900000;
+ const wallClockLimitMs=1200000;
  const browserElapsedMs=()=>previousElapsedMs+(Date.now()-started);
  const wallClockElapsedMs=()=>Date.now()-auditStartedAt;
  const auditBudgetExpired=()=>browserElapsedMs()>=auditBudgetMs||wallClockElapsedMs()>=wallClockLimitMs;
  const completedSections=new Set(Array.isArray(cursor.completedSections)?cursor.completedSections.map(value=>String(value).trim().toLowerCase()):[]);
+ const sectionAttempts=cursor.sectionAttempts&&typeof cursor.sectionAttempts==="object"?{...cursor.sectionAttempts}:{};
  const completedUrls=new Set(Array.isArray(cursor.completedUrls)?cursor.completedUrls.map(String):[]);
  const linksToVisit=Array.isArray(cursor.queuedUrls)?cursor.queuedUrls.filter(value=>typeof value==="string"&&value.length<2048):[];
  const queuedLinks=new Set(linksToVisit);
@@ -327,7 +328,7 @@ const browserCode = `export default async ({page,context}) => {
    links:Array.from(document.querySelectorAll("a[href]")).slice(0,200).map(a=>({label:(a.innerText||a.getAttribute("aria-label")||"").trim().slice(0,120),href:a.href})),
    controls:Array.from(document.querySelectorAll("button:not(.side-nav button),[role=button]:not(.side-nav [role=button]),input,select,textarea,summary")).slice(0,150).map(e=>({label:(e.innerText||e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"").trim().slice(0,100),role:e.getAttribute("role")||e.tagName.toLowerCase(),type:e.getAttribute("type")||"",disabled:!!e.disabled,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),
    forms:Array.from(document.querySelectorAll("form")).slice(0,20).map(f=>({method:(f.method||"get").toUpperCase(),fields:Array.from(f.querySelectorAll("input,select,textarea")).slice(0,20).map(e=>({label:(e.getAttribute("aria-label")||e.getAttribute("placeholder")||e.getAttribute("name")||"Field").slice(0,80),required:!!e.required,type:e.getAttribute("type")||e.tagName.toLowerCase()}))})),
-   navItems:Array.from(document.querySelectorAll("aside button,aside a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a")).slice(0,100).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account|expand sidebar|collapse sidebar|toggle sidebar|close navigation|open navigation/i.test(item.label)),
+   navItems:Array.from(document.querySelectorAll("nav button,nav a,[role=navigation] button,[role=navigation] a,aside button,aside a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a")).slice(0,100).map((b,index)=>({index,label:(b.innerText||b.getAttribute("aria-label")||b.getAttribute("title")||"").trim().replace(/\\s+/g," ").slice(0,80),disabled:!!b.disabled,visible:!!(b.offsetWidth||b.offsetHeight||b.getClientRects().length),href:b.href||"",tag:b.tagName.toLowerCase()})).filter(item=>item.label&&!/sign out|log out|logout|notifications|help|profile|account|expand sidebar|collapse sidebar|toggle sidebar|close navigation|open navigation/i.test(item.label)),
    images:Array.from(document.querySelectorAll("img")).slice(0,100).map(i=>({alt:i.alt||"",src:i.currentSrc||i.src})),
    metrics:(()=>{const n=performance.getEntriesByType("navigation")[0],paints=performance.getEntriesByType("paint"),fcp=paints.find(entry=>entry.name==="first-contentful-paint");return {ttfbMs:n&&n.responseStart?Math.round(n.responseStart-n.startTime):null,loadMs:n&&n.loadEventEnd?Math.round(n.loadEventEnd-n.startTime):null,domContentLoadedMs:n&&n.domContentLoadedEventEnd?Math.round(n.domContentLoadedEventEnd-n.startTime):null,fcpMs:fcp?Math.round(fcp.startTime):null,lcpMs:window.__autonomiqVitals?.lcp??null,cls:window.__autonomiqVitals?.cls??null,transferBytes:n?Number(n.transferSize)||0:0,horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth}})()
   }));
@@ -343,13 +344,13 @@ const browserCode = `export default async ({page,context}) => {
   const details=[];
   let tested=0,skipped=0,failures=0,needsConfirmation=0,dropdownOptionsTested=0;
   const candidates=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  const maxSafeControls=16;
-  for(const el of candidates.slice(0,100)){
+  const maxSafeControls=30;
+  for(const [candidateIndex,el] of candidates.slice(0,150).entries()){
    const meta=await el.evaluate(element=>{
     const label=(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,100);
     return {label,type:(element.getAttribute("type")||"").toLowerCase(),role:element.getAttribute("role")||"",ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected"),ariaControls:element.getAttribute("aria-controls"),disabled:!!element.disabled,visible:!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length),inPrimaryNav:!!element.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')};
    }).catch(()=>null);
-   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav||/^(help|notifications?|profile|account|toggle sidebar|workspace menu)$/i.test(meta.label||"")){skipped++;continue;}
+   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav||/^(help|notifications?|profile|account|toggle sidebar|workspace menu)$/i.test(meta.label||"")){skipped++;if(context.progressUrl&&context.progressToken&&candidateIndex%10===0)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Inspecting controls · "+(candidateIndex+1)+"/"+Math.min(candidates.length,150),detail:"Verified "+tested+" · skipped "+skipped+" · awaiting confirmation "+needsConfirmation,pageUrl:page.url()});continue;}
    const label=meta.label||"Unlabelled control";
    const navigationSafe=/^(view|open|explore|browse|learn|read more|see|show|hide|expand|collapse|next|previous)\\b/i.test(label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve/i.test(label)||
@@ -358,7 +359,7 @@ const browserCode = `export default async ({page,context}) => {
     needsConfirmation++;
     const reason="Not clicked. This action may create, change, publish, send, execute or otherwise affect account data and requires explicit user approval.";
     details.push({label,status:"needs_confirmation",observedResult:reason,reason:"Requires explicit user approval before the browser can perform it."});
-    if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(74,25+tested),label:"Needs your confirmation · "+label,detail:reason,pageUrl:page.url()});
+    if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Needs your confirmation · "+label,detail:reason,pageUrl:page.url()});
     continue;
    }
    const safe=meta.role==="tab"||meta.ariaExpanded!==null||meta.ariaPressed!==null||!!meta.ariaControls||/menu|expand|collapse|show more|read more|open navigation|tab|accordion|filter|sort|toggle|next|previous|close|help|notification|profile|view details|show details|hide details/i.test(label)||navigationSafe;
@@ -367,6 +368,24 @@ const browserCode = `export default async ({page,context}) => {
    try{
     const before=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
     const tabInfo=meta.role==="tab"?await el.evaluate(element=>{const list=element.closest('[role="tablist"]');const active=list?.querySelector('[role="tab"][aria-selected="true"]');return {activeLabel:active?(active.innerText||active.getAttribute("aria-label")||"").trim().slice(0,100):null};}):null;
+    const actionability=await el.evaluate(async element=>{
+     const first=element.getBoundingClientRect();
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     const rect=element.getBoundingClientRect(),style=getComputedStyle(element);
+     const x=rect.left+rect.width/2,y=rect.top+rect.height/2,hit=document.elementFromPoint(x,y);
+     return {
+      visible:rect.width>0&&rect.height>0&&style.display!=="none"&&style.visibility!=="hidden"&&Number(style.opacity||1)>0,
+      enabled:!element.disabled&&element.getAttribute("aria-disabled")!=="true",
+      unobstructed:!!hit&&(hit===element||element.contains(hit)),
+      stable:Math.abs(first.left-rect.left)<2&&Math.abs(first.top-rect.top)<2&&Math.abs(first.width-rect.width)<2&&Math.abs(first.height-rect.height)<2
+     };
+    }).catch(()=>null);
+    if(!actionability||!actionability.visible||!actionability.enabled||!actionability.unobstructed||!actionability.stable){
+     skipped++;
+     const reason=!actionability?"The control disappeared before interaction.":!actionability.visible?"The control is not visibly rendered.":!actionability.enabled?"The control is disabled.":!actionability.unobstructed?"Another element covers the control.":"The control is moving; it was skipped rather than force-clicked.";
+     details.push({label,status:"skipped",observedResult:"The browser did not click this control because it was not safely actionable.",reason});
+     continue;
+    }
     // Native mouse cursors are not included in screenshots. Add a visible
     // temporary QA pointer and publish the before-click frame to the live preview.
     const pointerName="pointer-"+String(pageNumber).padStart(2,"0")+"-"+String(tested+1).padStart(2,"0")+"-"+label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,30);
@@ -385,9 +404,9 @@ const browserCode = `export default async ({page,context}) => {
     const pointerScreenshot=await captureScreenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
     if(pointerScreenshot){
      screenshots[pointerName]=pointerScreenshot;
-     if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(75,25+tested),label:"QA pointer positioned · "+label,detail:"The desktop QA pointer is positioned on this control before the real click. The after-click state will be captured separately.",pageUrl:page.url(),screenshotName:pointerName,screenshotBase64:pointerScreenshot});
+     if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"QA pointer positioned · "+label,detail:"The desktop QA pointer is positioned on this control before the real click. The after-click state will be captured separately.",pageUrl:page.url(),screenshotName:pointerName,screenshotBase64:pointerScreenshot});
     }
-    await el.click({delay:25});
+    await el.click({delay:25,timeout:1800,force:true,noWaitAfter:true});
     await sleep(320);
     await page.evaluate(()=>document.getElementById("autonomiq-qa-pointer")?.remove()).catch(()=>null);
     const after=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
@@ -413,7 +432,7 @@ const browserCode = `export default async ({page,context}) => {
     const status=changed?"passed":"no_change";
     details.push({label,status,observedResult,reason:restored?"The reversible state was restored after capturing evidence.":changed?"The browser observed a visible result.":"The click completed, but the browser could not verify an outcome.",durationMs:320,viewport:"Desktop 1440×900",pointerScreenshotName:pointerScreenshot?pointerName:null,screenshotName:screenshot?screenshotName:null});
     if(context.progressUrl&&context.progressToken&&screenshot){
-     await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(76,25+tested),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotName,screenshotBase64:screenshot});
+     await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotName,screenshotBase64:screenshot});
     }
    }catch(error){
     failures++;details.push({label,status:"failed",observedResult:"The browser could not complete this interaction.",reason:String(error?.message||error).slice(0,180)});
@@ -475,12 +494,13 @@ const browserCode = `export default async ({page,context}) => {
  }else{
   enqueueLinks(first);
  }
- const appSectionsRaw=(Array.isArray(afterFirstInteractions.navItems)?afterFirstInteractions.navItems:first.navItems||[]).filter(item=>item.visible&&!item.disabled&&item.label&&!/^(home|dashboard)$/i.test(item.label));
+ const appSectionsRaw=(Array.isArray(afterFirstInteractions.navItems)?afterFirstInteractions.navItems:first.navItems||[]).filter(item=>!item.disabled&&item.label&&!/^(home|dashboard|new workflow|create workflow|sign out|log out|logout)$/i.test(item.label));
  const appSections=appSectionsRaw.filter((item,index,all)=>all.findIndex(other=>String(other.label||"").trim().toLowerCase()===String(item.label||"").trim().toLowerCase())===index);
  for(let sectionIndex=0;sectionIndex<appSections.length&&batchProcessed<batchSize&&pages.length<maxPages;sectionIndex++){
   const section=appSections[sectionIndex];
   const sectionKey=String(section.label||"").trim().toLowerCase();
   if(completedSections.has(sectionKey))continue;
+  let sectionSucceeded=false;
   try{
    await page.setViewport({width:1440,height:900,deviceScaleFactor:1});
    const resp=await page.goto(context.targetUrl,{waitUntil:"domcontentloaded",timeout:25000});
@@ -499,7 +519,7 @@ const browserCode = `export default async ({page,context}) => {
    const beforeUrl=page.url();
    const clicked=await page.evaluate(label=>{
     const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
-    const selectors="aside button,aside a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a";
+    const selectors="nav button,nav a,[role=navigation] button,[role=navigation] a,aside button,aside a,header button,header a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a";
     const candidates=Array.from(document.querySelectorAll(selectors));
     const element=candidates.find(item=>norm(item.innerText||item.getAttribute("aria-label")||item.getAttribute("title"))===norm(label)&&!!(item.offsetWidth||item.offsetHeight||item.getClientRects().length)&&!item.disabled);
     if(!element)return false;element.scrollIntoView({block:"nearest"});element.click();return true;
@@ -515,7 +535,7 @@ const browserCode = `export default async ({page,context}) => {
    }
    const clickedAgain=clicked||await page.evaluate(label=>{
     const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
-    const selectors="aside button,aside a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a";
+    const selectors="nav button,nav a,[role=navigation] button,[role=navigation] a,aside button,aside a,header button,header a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a";
     const element=Array.from(document.querySelectorAll(selectors)).find(item=>norm(item.innerText||item.getAttribute("aria-label")||item.getAttribute("title"))===norm(label)&&!!(item.offsetWidth||item.offsetHeight||item.getClientRects().length)&&!item.disabled);
     if(!element)return false;element.scrollIntoView({block:"nearest"});element.click();return true;
    },section.label).catch(()=>false);
@@ -524,17 +544,17 @@ const browserCode = `export default async ({page,context}) => {
     continue;
    }
    const transitionStart=Date.now();
-   await page.waitForFunction((oldText,label,oldUrl)=>{
+   const transitionDetected=await page.waitForFunction((oldText,label,oldUrl)=>{
     const text=document.body?.innerText||"";
     const hashChanged=location.href!==oldUrl;
     const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
     const active=Array.from(document.querySelectorAll('[aria-current="page"],[aria-selected="true"],.active,[data-state="active"]')).some(el=>norm(el.innerText||el.getAttribute("aria-label")||"").includes(norm(label)));
     return hashChanged||active||text!==oldText;
-   },{timeout:12000},beforeText,section.label,beforeUrl).catch(()=>null);
+   },{timeout:12000},beforeText,section.label,beforeUrl).then(()=>true).catch(()=>false);
    await sleep(500);
    const data=await inspect();
    const afterText=await safeText();
-   if(afterText.trim().length<20||afterText===beforeText){
+   if(afterText.trim().length<20||(!transitionDetected&&afterText===beforeText&&page.url()===beforeUrl)){
     pages.push({url:context.targetUrl,section:section.label,title:"Section content did not change",httpStatus:resp?.status?.()??null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null,routeTransitionMs:Date.now()-transitionStart},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The click did not reveal new section content.",reason:"The browser URL or visible page content did not change after clicking the navigation item."}]}});
     continue;
    }
@@ -546,14 +566,19 @@ const browserCode = `export default async ({page,context}) => {
    data.metrics={...(data.metrics||{}),ttfbMs:null,loadMs:null,domContentLoadedMs:null,fcpMs:null,lcpMs:null,cls:null,transferBytes:null,routeTransitionMs:Date.now()-transitionStart,navigationType:"SPA transition"};
    const interactions=await safeInteract(data,pages.length+1);
    const pageResult=await collect(data,resp,interactions,false);
+   for(let i=pages.length-1;i>=0;i--){if(pages[i].section===section.label&&["Section navigation failed","Section content did not change"].includes(String(pages[i].title||"")))pages.splice(i,1);}
+   pageResult.requestedUrl=beforeUrl;
    pages.push(pageResult);
+   sectionSucceeded=true;
    if(context.progressUrl&&context.progressToken){
     await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:Math.min(78,20+Math.round(55*pages.length/maxPages)),label:"Inspected "+(section.label||"website section"),detail:"Chromium opened "+(section.label||data.title)+" and captured desktop evidence. Tablet and mobile sweeps run only after the desktop crawl is complete.",pageUrl:data.url,screenshotName:"section-"+String(pages.length).padStart(2,"0")+"-desktop",screenshotBase64:screenshots["section-"+String(pages.length).padStart(2,"0")+"-desktop"]});
    }
   }catch(e){
    pages.push({url:context.targetUrl,section:section.label,title:"Section navigation failed",httpStatus:null,metrics:{loadMs:null,domContentLoadedMs:null,transferBytes:0,horizontalOverflow:null},guide:{headings:[],navigation:[],controls:[],forms:[]},responsiveChecks:[],interactions:{tested:0,skipped:0,failures:1,details:[{label:section.label,status:"failed",observedResult:"The section could not be opened.",reason:String(e.message||e).slice(0,300)}]}});
   }finally{
-   completedSections.add(sectionKey);
+   const attempts=(Number(sectionAttempts[sectionKey])||0)+1;
+   sectionAttempts[sectionKey]=attempts;
+   if(sectionSucceeded||attempts>=2)completedSections.add(sectionKey);
    batchProcessed++;
   }
  }
@@ -572,11 +597,42 @@ const browserCode = `export default async ({page,context}) => {
  const remainingSections=appSections.some(item=>!completedSections.has(String(item.label||"").trim().toLowerCase()));
  const hasMore=(remainingSections||linksToVisit.length>0)&&pages.length<maxPages&&!auditBudgetExpired();
  if(hasMore){
-  const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500)};
+  const nextCursor={auditStartedAt,homeDone:true,completedSections:[...completedSections],sectionAttempts:{...sectionAttempts},completedUrls:[...completedUrls],queuedUrls:linksToVisit.slice(0,500)};
   const nextProgress=Math.min(88,20+Math.round(65*pages.length/maxPages));
   await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"discovering_pages",progress:nextProgress,label:"Saved exploration checkpoint · "+pages.length+" pages",detail:"This browser batch is complete. The authenticated audit is queued to resume from the saved section and URL cursor; no completed page needs to be repeated.",pageUrl:page.url()});
   return {ok:true,partial:true,pages,cursor:nextCursor,screenshotNames:Object.keys(screenshots),progressProbe,authAttempted,authSucceeded,authLoginUrl,authDestinationUrl,errors,failedRequests,abortedRequests,elapsedMs:Date.now()-started};
  }
+ const canonicalRoute=(value)=>{try{const u=new URL(String(value||context.targetUrl),context.targetUrl);u.hash="";if(u.pathname.length>1)u.pathname=u.pathname.replace(/\/+$/g,"");return u.origin+u.pathname+u.search;}catch{return String(value||context.targetUrl).split("#")[0].replace(/\/+$/g,"");}};
+ const uniquePages=[];
+ const routeIndex=new Map();
+ const mergeUnique=(left,right)=>{const out=[...(left||[])];const seen=new Set(out.map(item=>JSON.stringify(item)));for(const item of (right||[])){const key=JSON.stringify(item);if(!seen.has(key)){out.push(item);seen.add(key);}}return out;};
+ const isPageFailure=(item)=>["Section navigation failed","Section content did not change","Authentication session expired","Navigation failed"].includes(String(item?.title||""));
+ for(let sourceIndex=0;sourceIndex<pages.length;sourceIndex++){
+  const item=pages[sourceIndex];
+  item._sourceIndices=Array.isArray(item._sourceIndices)?item._sourceIndices:[sourceIndex+1];
+  const key=canonicalRoute(item.url)+"|"+String(item.section||"").trim().toLowerCase();
+  const existingIndex=routeIndex.get(key);
+  if(existingIndex===undefined){routeIndex.set(key,uniquePages.length);uniquePages.push(item);continue;}
+  const existing=uniquePages[existingIndex];
+  const indices=mergeUnique(existing._sourceIndices,item._sourceIndices);
+  const aliases=mergeUnique(existing.redirectAliases||[],item.redirectAliases||[]);
+  if(item.requestedUrl&&item.requestedUrl!==item.url&&!aliases.includes(item.requestedUrl))aliases.push(item.requestedUrl);
+  if(existing.requestedUrl&&existing.requestedUrl!==existing.url&&!aliases.includes(existing.requestedUrl))aliases.push(existing.requestedUrl);
+  const preferred=isPageFailure(existing)&&!isPageFailure(item)?item:existing;
+  const secondary=preferred===existing?item:existing;
+  const merged={...secondary,...preferred,_sourceIndices:indices,redirectAliases:aliases};
+  merged.guide={...(secondary.guide||{}),...(preferred.guide||{})};
+  for(const field of ["headings","navigation","controls","forms"])merged.guide[field]=mergeUnique(secondary.guide?.[field],preferred.guide?.[field]);
+  merged.responsiveChecks=mergeUnique(secondary.responsiveChecks,preferred.responsiveChecks);
+  const details=mergeUnique(secondary.interactions?.details,preferred.interactions?.details);
+  merged.interactions={...(secondary.interactions||{}),...(preferred.interactions||{}),details,
+   tested:details.filter(x=>["passed","no_change"].includes(String(x.status||""))).length,
+   skipped:details.filter(x=>String(x.status||"")==="skipped").length,
+   failures:details.filter(x=>String(x.status||"")==="failed").length,
+   needsConfirmation:details.filter(x=>String(x.status||"")==="needs_confirmation").length};
+  uniquePages[existingIndex]=merged;
+ }
+ pages.splice(0,pages.length,...uniquePages);
  const findings=[];
  for(const p of pages.filter(p=>p.inspectionError))findings.push({severity:"high",category:"Browser diagnostics",title:"Page content inspection could not be completed",description:"Chromium opened the page but its DOM inspection step failed. This page is not counted as functionally verified.",evidence:String(p.inspectionError).slice(0,300),recommendation:"Review the browser runtime error and rerun this page after the browser inspection issue is resolved."});
  const home=pages[0];
@@ -603,7 +659,7 @@ const browserCode = `export default async ({page,context}) => {
    await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"checking_responsive",progress:progressValue,label:"Starting complete "+device.toLowerCase()+" screenshot sweep",detail:"Desktop evidence for all discovered pages is complete. Chromium is now capturing "+device.toLowerCase()+" screenshots page by page.",pageUrl:context.targetUrl,screenshotName:"section-01-desktop",screenshotBase64:screenshots["section-01-desktop"]});
   }
   for(let pageIndex=startIndex;pageIndex<Math.min(pages.length,endIndex);pageIndex++){
-   const pageResult=pages[pageIndex],pageNumber=pageIndex+1;
+   const pageResult=pages[pageIndex],pageNumber=Number(pageResult._sourceIndices?.[0]||pageIndex+1);
    if(["Section navigation failed","Section content did not change","Authentication session expired","Navigation failed"].includes(String(pageResult.title||""))) {
     pageResult.responsiveChecks.push({device:device+" (not verified)",maker:"Generic",group:"Per-page responsive sweep",width,height,metrics:null,error:"Not captured because this page/section did not pass desktop navigation verification."});
     continue;
@@ -627,7 +683,7 @@ const browserCode = `export default async ({page,context}) => {
      const before=await safeText();
      const clicked=await page.evaluate(label=>{
       const norm=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
-      const selectors="aside button,aside a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a";
+      const selectors="nav button,nav a,[role=navigation] button,[role=navigation] a,aside button,aside a,header button,header a,.side-nav button,.side-nav a,.sidebar button,.sidebar a,[data-sidebar] button,[data-sidebar] a,[class*=sidebar] button,[class*=sidebar] a";
       const item=Array.from(document.querySelectorAll(selectors)).find(element=>norm(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title"))===norm(label)&&!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length)&&!element.disabled);
       if(!item)return false;item.scrollIntoView({block:"nearest"});item.click();return true;
      },pageResult.section).catch(()=>false);
@@ -692,7 +748,7 @@ const browserCode = `export default async ({page,context}) => {
  const crawlComplete=pageCrawlComplete&&sectionCrawlComplete&&!auditBudgetExpired();
  const coverage={pagesDiscovered,pagesTested,navigationSectionsDiscovered:appSections.length,navigationSectionsTested,crawlLimit:maxPages,executionBudgetMs:auditBudgetMs,executionBudgetReached:browserElapsedMs()>=auditBudgetMs,elapsedMs:browserElapsedMs(),wallClockLimitMs,wallClockLimitReached:wallClockElapsedMs()>=wallClockLimitMs,wallClockElapsedMs:wallClockElapsedMs(),sitemapPagesDiscovered:0,controlsFound:pages.reduce((n,p)=>n+p.guide.controls.length,0),controlsTested:pages.reduce((n,p)=>n+p.interactions.tested,0),dropdownOptionsTested:pages.reduce((n,p)=>n+(p.interactions.dropdownOptionsTested||0),0),controlsSkipped:pages.reduce((n,p)=>n+p.interactions.skipped,0),controlsNeedConfirmation:pages.reduce((n,p)=>n+(p.interactions.needsConfirmation||0),0),interactionFailures:pages.reduce((n,p)=>n+p.interactions.failures,0),formsChecked:pages.reduce((n,p)=>n+p.guide.forms.length,0),consoleErrors:errors.length,runtimeErrors:errors.length,failedRequests:failedRequests.length,viewportProfilesTested:pages.reduce((n,p)=>n+p.responsiveChecks.filter((item)=>!!item.metrics).length,0),deviceMatrixProfilesConfigured:deviceProfiles.length,uniqueViewportProfilesTested:(home?.responsiveChecks||[]).filter(item=>item.group&&item.group!=="Per-page responsive sweep").length,crawlComplete};
  if(!coverage.crawlComplete)findings.push({severity:"medium",category:"Coverage",title:"Application crawl incomplete",description:"The crawler discovered "+coverage.pagesDiscovered+" sections or pages but inspected "+coverage.pagesTested+" within the configured limit.",evidence:"Inspected "+coverage.pagesTested+" of "+coverage.pagesDiscovered+" discovered destinations.",recommendation:"Increase the audit page limit or split the application into smaller audit scopes."});
- if(coverage.executionBudgetReached)findings.push({severity:"medium",category:"Coverage",title:"Seven-minute audit time budget reached",description:"The audit reached its configured 7-minute total browser-work budget. Completed evidence is retained and unvisited pages or remaining device sweeps are explicitly left unverified.",evidence:"Elapsed browser-work time: "+Math.round(coverage.elapsedMs/1000)+" seconds.",recommendation:"Run a focused audit on the remaining sections or reduce the page scope. Do not interpret missing screenshots as a pass."});
+ if(coverage.executionBudgetReached)findings.push({severity:"medium",category:"Coverage",title:"Fifteen-minute browser-work budget reached",description:"The audit reached its configured 15-minute total browser-work budget. Completed evidence is retained and unvisited pages or remaining device sweeps are explicitly left unverified.",evidence:"Elapsed browser-work time: "+Math.round(coverage.elapsedMs/1000)+" seconds.",recommendation:"Run a focused audit on the remaining sections or reduce the page scope. Do not interpret missing screenshots as a pass."});
  if(coverage.controlsFound>0&&coverage.controlsTested===0)findings.push({severity:"medium",category:"Coverage",title:"No interactive controls were exercised",description:"Visible controls were found but none passed the safe-interaction policy.",evidence:coverage.controlsFound+" visible controls detected; 0 safely interacted.",recommendation:"Review skipped controls and authorize specific non-destructive interactions."});
  if(errors.length)findings.push({severity:"medium",category:"Reliability",title:"Browser runtime errors detected",description:errors.length+" console or page errors were recorded.",evidence:errors.slice(0,5).join(" | "),recommendation:"Inspect browser runtime errors and fix the affected components."});
  if(failedRequests.length)findings.push({severity:"medium",category:"Network",title:"Failed network requests detected",description:failedRequests.length+" network requests failed during the session.",evidence:failedRequests.slice(0,5).map(x=>x.url+" ("+x.error+")").join(" | "),recommendation:"Inspect failed requests, API responses and third-party dependencies."});
@@ -762,6 +818,17 @@ const browserCode = `export default async ({page,context}) => {
   if(!checks.length)return "";
   return '<h3>'+htmlEscape(p.section||p.title)+'</h3><div class="table-wrap"><table><thead><tr><th>Viewport</th><th>Size</th><th>Scroll width</th><th>Overflow</th></tr></thead><tbody>'+checks.map(item=>'<tr><td>'+htmlEscape(item.device)+'</td><td>'+item.width+' × '+item.height+'</td><td>'+htmlEscape(item.metrics?.scrollWidth??"N/A")+'</td><td>'+htmlEscape(item.metrics?.horizontalOverflow===true?"Yes":item.metrics?.horizontalOverflow===false?"No":"Not measured")+'</td></tr>').join("")+'</tbody></table></div>';
  }).join("");
+ const lcpRank=pages.filter(p=>Number.isFinite(p.metrics?.lcpMs)).slice().sort((a,b)=>b.metrics.lcpMs-a.metrics.lcpMs);
+ const ttfbRank=pages.filter(p=>Number.isFinite(p.metrics?.ttfbMs)).slice().sort((a,b)=>b.metrics.ttfbMs-a.metrics.ttfbMs);
+ const overflowEvidence=pages.flatMap(p=>(p.responsiveChecks||[]).filter(check=>check.metrics?.horizontalOverflow).map(check=>({page:p.section||p.title,device:check.device,width:check.width,height:check.height,scrollWidth:check.metrics.scrollWidth})));
+ const engineeringRecommendations=[
+  lcpRank[0]?"Highest observed LCP: "+String(lcpRank[0].section||lcpRank[0].title)+" · "+Math.round(lcpRank[0].metrics.lcpMs)+" ms. Inspect the largest above-the-fold image or element, image format and dimensions, font loading, render-blocking CSS and client-side JavaScript on this route.":"No reliable LCP measurement was available for the inspected pages; do not treat N/A as zero.",
+  ttfbRank[0]?"Highest observed TTFB: "+String(ttfbRank[0].section||ttfbRank[0].title)+" · "+Math.round(ttfbRank[0].metrics.ttfbMs)+" ms. Review server processing, database queries, cache headers, CDN routing and upstream API latency.":"No reliable TTFB measurement was available for this run.",
+  overflowEvidence.length?"Horizontal overflow was observed on "+overflowEvidence.length+" page/device combination(s). Inspect fixed-width containers, grid min-width values, tables, navigation bars and oversized media at the affected viewport.":"No horizontal overflow was recorded in the available device checks; this is not a guarantee for every physical device.",
+  errors.length?"Review the "+errors.length+" recorded browser/runtime diagnostic(s) before release. Separate application errors from third-party script failures.":"No browser/runtime errors were recorded by the available diagnostics.",
+  failedRequests.length?"Investigate the "+failedRequests.length+" failed network request(s), identify whether they are first-party or third-party, and retest after correction.":"No failed network requests were recorded."
+ ];
+ const engineeringRecommendationsHtml='<ul>'+engineeringRecommendations.map(item=>'<li>'+htmlEscape(item)+'</li>').join("")+'</ul>';
  const performanceHtml='<!doctype html><html><head><meta charset="utf-8"><style>'+
  '@page{size:A4;margin:18mm 15mm 20mm}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#172033;font-size:10px;line-height:1.5}h1{font-size:27px;color:#111c35;margin:0 0 8px}h2{font-size:17px;color:#152544;margin:25px 0 10px}h3{font-size:12px;color:#29456d;margin:16px 0 7px}p{margin:5px 0 10px}.cover{padding:26px;background:#101a33;color:white;border-radius:14px;margin-bottom:20px}.cover h1{color:white}.cover p{color:#d7e1f2}.eyebrow{font-size:8px;letter-spacing:1.4px;color:#8bded2;text-transform:uppercase;font-weight:bold}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}.card{padding:12px;border:1px solid #dce3ef;background:#f8faff;border-radius:10px}.card b{font-size:20px;display:block}.card span{font-size:8px;color:#667085}.callout{background:#fff7e8;border:1px solid #f2d39a;border-radius:9px;padding:11px 13px;margin:12px 0}.table-wrap{border:1px solid #dce3ef;border-radius:10px;overflow:hidden;margin:9px 0 15px}table{width:100%;border-collapse:collapse}th{background:#142341;color:#fff;text-align:left;font-size:8px;padding:8px}td{border-bottom:1px solid #e7ecf3;padding:7px;font-size:8px;vertical-align:top}tr:last-child td{border-bottom:0}td small{display:block;color:#667085;overflow-wrap:anywhere}.pill{padding:3px 6px;border-radius:20px;background:#e7f7ef;color:#087443;font-size:8px;font-weight:bold}.pill.high{background:#feeceb;color:#b42318}.foot{font-size:8px;color:#667085;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:20px}'+
  '</style></head><body>'+
@@ -772,14 +839,17 @@ const browserCode = `export default async ({page,context}) => {
  '<h2>Device compatibility matrix</h2><p>These profiles were rendered at their CSS viewport dimensions. Load/FCP/LCP values are intentionally not displayed here because the matrix uses viewport resizing rather than a fresh navigation for every device.</p><div class="table-wrap"><table><thead><tr><th>Device</th><th>Category</th><th>CSS viewport</th><th>Viewport width</th><th>Scroll width</th><th>Layout result</th><th>Timing scope</th></tr></thead><tbody>'+(deviceRows||'<tr><td colspan="7">No device-matrix rows were captured in this run. The report does not treat skipped profiles as passes.</td></tr>')+'</tbody></table></div>'+
  '<h2>Desktop, tablet and mobile results by page</h2>'+perPageResponsive+
  '<h2>Core Web Vitals and interpretation</h2><p>FCP (First Contentful Paint) records when the browser first painted content. LCP (Largest Contentful Paint) records the latest observed largest-contentful-paint entry. TTFB is available only where the browser timing entry exposed it. CLS is the cumulative layout shift observed during the page session. N/A means the browser did not provide a reliable measurement; it is not zero.</p>'+
+ '<h2>Engineering interpretation and recommended actions</h2><p>Priorities below are ranked from the values and layout evidence captured in this run. They are investigation directions, not claims that a particular root cause has already been proven.</p>'+engineeringRecommendationsHtml+
  '<h2>Diagnostics</h2><p>Console/runtime errors: '+htmlEscape(errors.length)+' · Failed requests: '+htmlEscape(failedRequests.length)+' · Aborted requests: '+htmlEscape(abortedRequests.length)+'.</p><ul>'+errors.map(error=>'<li>'+htmlEscape(error)+'</li>').join("")+'</ul><ul>'+failedRequests.map(item=>'<li>'+htmlEscape(item.url+" — "+item.error)+'</li>').join("")+'</ul>'+
  '<p class="foot">AUTONOMIQ · Performance observations from this browser session. Results vary with network, cache, browser and server conditions.</p>'+
  '</body></html>';
  const performancePdf=await renderPdf(performanceHtml);const performancePdfBase64=toBase64(performancePdf);
  const normalizeLabel=value=>String(value||"").replace(/\\s+/g," ").trim().toLowerCase();
+ const guideUsedScreenshots=new Set();
  const guideScreenshot=(name,caption)=>{
   const image=screenshots[name];
-  if(!image)return "";
+  if(!image||guideUsedScreenshots.has(name))return "";
+  guideUsedScreenshots.add(name);
   return '<figure class="shot"><img src="'+screenshotSrc(image)+'" alt="'+htmlEscape(caption)+'"><figcaption><b>'+htmlEscape(caption)+'</b><small>'+htmlEscape(name)+'</small></figcaption></figure>';
  };
  const loginGuide=authAttempted?
@@ -787,6 +857,7 @@ const browserCode = `export default async ({page,context}) => {
   :'<section class="chapter"><h2>Signing in</h2><p>No login form was detected in the browser session. If this website requires an account, use the website Sign in link and the email/username and password registered with that website.</p></section>';
  const guideSections=pages.map((p,index)=>{
   const pageNo=index+1;
+  const sourcePageNo=Number(p._sourceIndices?.[0]||pageNo);
   const sectionName=p.section||p.title||("Page "+pageNo);
   const controls=p.guide?.controls||[];
   const forms=p.guide?.forms||[];
@@ -811,7 +882,7 @@ const browserCode = `export default async ({page,context}) => {
   }).join("")+'</ul><p class="muted">This audit inspected the form fields. It did not submit the form.</p></div>').join("");
   const navigationHtml=nav.length?'<ul>'+nav.map(item=>'<li><b>'+htmlEscape(item.label||"Link")+'</b> — opens '+htmlEscape(item.href||"destination not recorded")+'</li>').join("")+'</ul>':'<p>No ordinary page links were extracted. Use the section navigation shown in the screenshot.</p>';
   const headingHtml=headings.length?'<ul>'+headings.map(heading=>'<li>'+htmlEscape(heading)+'</li>').join("")+'</ul>':'<p>No semantic headings were detected on this page.</p>';
-  const pageShots=["desktop","tablet","mobile"].map(device=>guideScreenshot("section-"+String(pageNo).padStart(2,"0")+"-"+device,sectionName+" · "+device.toUpperCase()+" screenshot")).join("");
+  const pageShots=["desktop","tablet","mobile"].map(device=>guideScreenshot("section-"+String(sourcePageNo).padStart(2,"0")+"-"+device,sectionName+" · "+device.toUpperCase()+" screenshot")).join("");
   const interactionShots=actions.flatMap(action=>[
     ...(action.pointerScreenshotName&&screenshots[action.pointerScreenshotName]?[guideScreenshot(action.pointerScreenshotName,"Before click · QA pointer on "+action.label)]:[]),
     ...(action.screenshotName&&screenshots[action.screenshotName]?[guideScreenshot(action.screenshotName,"After click · observed result for "+action.label)]:[])
@@ -846,16 +917,19 @@ const browserCode = `export default async ({page,context}) => {
    (interactionShots?'<h3>Individual interaction screenshots</h3>'+interactionShots:"")+
    '</section>';
  }).join("");
+ const additionalGuideEvidence=Object.keys(screenshots).filter(name=>!guideUsedScreenshots.has(name)).map(name=>guideScreenshot(name,describeScreenshot(name))).join("");
  const guideContents='<section class="toc"><h2>Quick start and contents</h2><p>This manual describes only pages and controls observed during this audit. A detected control is not proof that its complete business workflow has been verified.</p><ol>'+(authAttempted?'<li>Website sign-in and session verification</li>':'<li>Opening the website</li>')+pages.map((p,index)=>'<li>'+htmlEscape(p.section||p.title||("Page "+(index+1)))+' — '+htmlEscape(p.title==="Section navigation failed"||p.title==="Section content did not change"?"not verified":"observed")+'</li>').join("")+'<li>Forms, field guidance and safe actions</li><li>Known limitations and required approvals</li></ol></section>';
  const guideHtml='<!doctype html><html><head><meta charset="utf-8"><style>'+
  '@page{size:A4;margin:18mm 16mm 20mm}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#172033;font-size:10px;line-height:1.6}h1{font-size:28px;line-height:1.2;margin:0 0 8px;color:#fff}h2{font-size:20px;color:#152544;margin:0 0 8px}h3{font-size:13px;color:#29456d;margin:18px 0 8px}p{margin:5px 0 9px}.cover{padding:28px;background:#101a33;border-radius:15px;color:#fff;margin-bottom:22px}.cover p{color:#d7e1f2}.eyebrow{font-size:8px;text-transform:uppercase;letter-spacing:1.4px;color:#0f9d8a;font-weight:bold;margin-bottom:8px}.url{font-size:8px;color:#667085;overflow-wrap:anywhere;border-bottom:1px solid #e4e9f1;padding-bottom:10px}.chapter{break-before:page;page-break-before:always}.callout{background:#f1f5ff;border:1px solid #dce5fa;border-radius:10px;padding:12px 14px;margin:12px 0}.warning{background:#fff7e8;border:1px solid #f2d39a;border-radius:9px;padding:10px 12px;color:#8a4b00}.control,.form{border:1px solid #e0e6ef;border-radius:10px;padding:11px 13px;margin:9px 0;break-inside:avoid}.control-head{display:flex;justify-content:space-between;gap:10px;align-items:center}.status{font-size:8px;text-transform:uppercase;font-weight:bold;padding:3px 7px;border-radius:20px;background:#edf2f8;color:#475467}.status.passed{background:#e7f7ef;color:#087443}.status.needs_confirmation,.status.no_change,.status.failed,.status.not_tested{background:#fff2e0;color:#945000}.shot{margin:10px 0 15px;padding:9px;border:1px solid #dce3ef;border-radius:10px;break-inside:avoid;page-break-inside:avoid}.shot img{width:100%;height:auto;max-height:145mm;object-fit:contain;display:block;border-radius:6px;background:#f4f6fa}.shot figcaption{font-size:9px;margin-top:7px;color:#344054}.shot small{display:block;font-size:8px;color:#667085;overflow-wrap:anywhere}.muted{font-size:8px;color:#667085}li{margin:8px 0;padding-left:3px}.steps li{padding:8px 10px;border-left:3px solid #35b7a6;background:#f8fbff;border-radius:6px;break-inside:avoid}.foot{border-top:1px solid #e2e8f0;padding-top:9px;margin-top:25px;font-size:8px;color:#667085}.toc{border:1px solid #dce4f0;border-radius:12px;padding:14px 16px;margin:14px 0;background:#fbfcff}.toc h2{margin:0 0 8px}.toc ol{margin:0;padding-left:20px;columns:2;column-gap:24px}.toc li{margin:5px 0;break-inside:avoid}.chapter{break-before:page;page-break-before:always}.shot{break-inside:avoid;page-break-inside:avoid}.shot img{max-height:145mm;object-fit:contain}'+
  '</style></head><body>'+
  '<section class="cover"><div class="eyebrow">AUTONOMIQ · Website-specific operating instructions</div><h1>Website user manual</h1><p>'+htmlEscape(context.targetUrl)+'</p><p>Prepared '+htmlEscape(reportDate)+' · Run ID '+htmlEscape(context.jobId||"Not recorded")+'</p><p>Generated from actual browser observations, screenshots and safe interaction results. This manual explains the submitted website, not AUTONOMIQ.</p></section>'+
  guideContents+
- '<h2>How to use this guide</h2><p>Each chapter corresponds to a page or application section detected during the audit. Follow the navigation instruction, review the screenshot, then use the control-by-control results. The status beside each control shows whether Chromium verified a visible result, found no change, encountered an error, or held the action for approval.</p>'+
+ '<h2>Before you begin</h2><ul><li>Use a current version of Chrome, Edge or another supported browser.</li><li>Keep the website URL and an authorized account for the target website ready.</li><li>Use your own account or a test account supplied by the website owner. Never share passwords or one-time codes in this report.</li><li>If the website uses MFA, SSO or CAPTCHA, complete its normal verification flow yourself.</li></ul>'+
+ '<h2>How to use this guide</h2><p>Each chapter corresponds to a page or application section detected during the audit. Follow the navigation instruction, review the screenshot, then use the control-by-control results. The status beside each control shows whether Chromium verified a visible result, found no change, encountered an error, or held the action for approval. A control is not considered working merely because it appears on screen.</p>'+
  loginGuide+
  '<h2>Website navigation overview</h2><p>'+htmlEscape(pages.filter(p=>p.section).map(p=>p.section).join(" · ")||"No sidebar sections were confirmed")+'</p>'+
  guideSections+
+ '<section class="chapter"><h2>Additional browser screenshots and evidence</h2><p>All remaining screenshots captured during the browser session are included below. This appendix preserves images that are not tied to a single page chapter, including redirected-route captures and supplementary visual evidence.</p>'+(additionalGuideEvidence||'<p>No additional screenshots were available.</p>')+'</section>'+
  '<section class="chapter"><h2>Actions that need approval</h2><p>Buttons that can create records, execute workflows, generate paid AI output, send messages, upload private files, publish content, make payments or change account settings are not clicked automatically. Review the exact control and its expected effect before authorizing it. If a website generates images or other AI content, this audit will show the generation control and its screenshot but will not spend credits without a separate explicit approval.</p><h2>Coverage and limitations</h2><p>Pages discovered: '+htmlEscape(coverage.pagesDiscovered)+' · Pages inspected: '+htmlEscape(pagesTested)+' · Sections inspected: '+htmlEscape(coverage.navigationSectionsTested)+' / '+htmlEscape(coverage.navigationSectionsDiscovered)+'.</p><p>Unvisited pages, failed navigation, CAPTCHA, MFA, SSO, bot protection and controls that were not individually exercised are not represented as verified instructions. Forms are inspected but not submitted.</p><p class="foot">AUTONOMIQ · Website-specific user guide generated from this browser session. Credentials and sensitive form values are excluded.</p></section>'+
  '</body></html>';
  const guidePdf=await renderPdf(guideHtml);const guidePdfBase64=toBase64(guidePdf);
@@ -916,12 +990,23 @@ Deno.serve(async(req)=>{
    const priorScreenshotPaths=options._progressScreenshotPaths&&typeof options._progressScreenshotPaths==="object"?options._progressScreenshotPaths:{};
    const priorScreenshotFiles=Object.entries(priorScreenshotPaths).filter((entry):entry is [string,string]=>typeof entry[0]==="string"&&typeof entry[1]==="string");
    let previousScreenshotUrls:Record<string,string>={};
+   const restorableScreenshotPaths:Record<string,string>={};
    if(priorScreenshotFiles.length){
     const {data:signedScreenshots,error:signedScreenshotError}=await admin.storage.from("autonomiq-artifacts").createSignedUrls(priorScreenshotFiles.map(entry=>entry[1]),600);
-    if(signedScreenshotError||!Array.isArray(signedScreenshots)||signedScreenshots.length!==priorScreenshotFiles.length||signedScreenshots.some((item:any)=>!item?.signedUrl))throw new Error("Could not restore all saved private screenshots for the final PDF evidence reports.");
-    previousScreenshotUrls=Object.fromEntries(priorScreenshotFiles.flatMap(([fileName],index)=>{const signedUrl=signedScreenshots[index]?.signedUrl;return typeof signedUrl==="string"?[[fileName.replace(/\.jpg$/i,""),signedUrl]]:[];}));
+    if(signedScreenshotError)console.warn("Some prior Website Lab screenshots could not be signed; continuing with the available evidence.",String(signedScreenshotError.message||signedScreenshotError).slice(0,240));
+    const signedRows=Array.isArray(signedScreenshots)?signedScreenshots:[];
+    const missingScreenshotNames:string[]=[];
+    for(let index=0;index<priorScreenshotFiles.length;index++){
+     const [fileName,storagePath]=priorScreenshotFiles[index];
+     const signedUrl=signedRows[index]?.signedUrl;
+     if(typeof signedUrl==="string"&&/^https:\/\//i.test(signedUrl)){
+      previousScreenshotUrls[fileName.replace(/\.jpg$/i,"")]=signedUrl;
+      restorableScreenshotPaths[fileName]=storagePath;
+     }else missingScreenshotNames.push(fileName);
+    }
+    if(missingScreenshotNames.length)console.warn("Omitting missing prior Website Lab screenshots instead of aborting the audit.",missingScreenshotNames.slice(0,20));
    }
-   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash,_progressScreenshotPaths:priorScreenshotPaths,_auditStartedAt:auditStartedAt}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+   const {error:progressTokenError}=await admin.from("website_audit_jobs").update({options:{...options,_progressTokenHash:progressTokenHash,_progressScreenshotPaths:restorableScreenshotPaths,_auditStartedAt:auditStartedAt}}).eq("id",row.id).eq("workspace_id",row.workspace_id);
    if(progressTokenError)throw new Error("Could not initialize the secure live browser progress channel.");
    const profiles=(Array.isArray(options.viewportProfiles)?options.viewportProfiles.slice(0,56):[{device:"Desktop",maker:"Generic",group:"Laptops & desktops",width:1440,height:900},{device:"Tablet",maker:"Generic",group:"Tablets",width:820,height:1180},{device:"Mobile",maker:"Generic",group:"Phones",width:390,height:844}]).sort((a:any,b:any)=>{
     const order:any={"Laptops & desktops":0,"Tablets":1,"Phones":2};
@@ -948,7 +1033,7 @@ Deno.serve(async(req)=>{
    browserlessEndpoint.searchParams.set("token", token);
    browserlessEndpoint.searchParams.set("trackingId","autonomiq-website-audit-"+row.id);
    // Keep each HTTP execution below Supabase Edge Functions' 150s request-idle ceiling.
-   // The full audit can span several checkpointed Browserless batches (about 6–7 minutes
+   // The full audit can span several checkpointed Browserless batches (about 15–20 minutes
    // end-to-end) without one long request being cut off by the Supabase gateway.
    browserlessEndpoint.searchParams.set("timeout","105000");
    const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(100,Number(options.maxPages)||100),viewportProfiles:profiles,maxProfiles:56,jobId:row.id,progressToken,progressUrl:url+"/functions/v1/website-audit-browserless-progress",cursor:options._auditCursor||null,previousPages:Array.isArray(options._partialPages)?options._partialPages:[],previousErrors:Array.isArray(options._partialErrors)?options._partialErrors:[],previousFailedRequests:Array.isArray(options._partialFailedRequests)?options._partialFailedRequests:[],previousAbortedRequests:Array.isArray(options._partialAbortedRequests)?options._partialAbortedRequests:[],batchSize:browserBatchSize,auditStartedAt,previousElapsedMs:Number(options._partialElapsedMs)||0,previousScreenshotUrls}}),signal:AbortSignal.timeout(115000)});
@@ -989,7 +1074,7 @@ Deno.serve(async(req)=>{
     const nextProgress=Math.min(88,20+Math.round(65*partialPages.length/Math.max(1,Number(options.maxPages)||100)));
     const checkpointAt=stamp();
     addEvent("Exploration checkpoint saved","Saved "+partialPages.length+" verified page/section records and "+Object.keys(screenshotPaths).length+" private screenshots. The next isolated Chromium batch will resume from the saved section and URL cursor.","done");
-    const {error:checkpointError}=await admin.from("website_audit_jobs").update({status:"queued",stage:"discovering_pages",progress:Math.max(Number(row.progress)||0,nextProgress),attempt_count:0,lease_expires_at:null,next_attempt_at:new Date(Date.now()+5000).toISOString(),options:nextOptions,error:null,events,live_action:"Authenticated website exploration checkpoint saved; next batch queued",live_page_url:String(result.authDestinationUrl||row.target_url),live_updated_at:checkpointAt,updated_at:checkpointAt}).eq("id",row.id).eq("workspace_id",row.workspace_id);
+    const {error:checkpointError}=await admin.from("website_audit_jobs").update({status:"queued",stage:"discovering_pages",attempt_count:0,lease_expires_at:null,next_attempt_at:new Date(Date.now()+5000).toISOString(),options:nextOptions,error:null,events,live_action:"Authenticated website exploration checkpoint saved; next batch queued",live_page_url:String(result.authDestinationUrl||row.target_url),live_updated_at:checkpointAt,updated_at:checkpointAt}).eq("id",row.id).eq("workspace_id",row.workspace_id);
     if(checkpointError)throw new Error("Could not save the resumable website exploration checkpoint.");
     processed.push({id:row.id,status:"queued",partial:true,pages:partialPages.length,screenshots:Object.keys(screenshotPaths).length});
     continue;
@@ -1026,7 +1111,7 @@ Deno.serve(async(req)=>{
    const verifiedScore=Math.max(0,Math.min(100,Number(result.score)||0));
    const cappedScore=verifiedPages===0?0:!result.coverage?.crawlComplete?Math.min(verifiedScore,60):verifiedScore;
    const finalScore=result.authAttempted&&!result.authSucceeded?Math.min(cappedScore,40):cappedScore;
-   const report={engine:"browserless-chromium-v2",score:finalScore,pagesTested:verifiedPages,pagesAttempted:pages.length,testability:verifiedPages===0?"not_testable":result.coverage?.crawlComplete&&verifiedPages===pages.length?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Successfully inspected "+verifiedPages+" of "+pages.length+" attempted pages/sections; "+(result.coverage?.pagesDiscovered||pages.length)+" destinations were discovered. "+findings.length+" evidence-backed findings were recorded. "+(result.coverage?.crawlComplete?"All discovered destinations within the configured scope were inspected.":"Coverage is incomplete; unvisited destinations remain unverified.")+" Forms were inspected but not submitted. Consequential actions were held for explicit approval.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:{...(result.coverage||{}),pagesAttempted:pages.length,pagesTested:verifiedPages},viewportResults:(pages[0]?.responsiveChecks||[]).filter((item:any)=>item.group&&item.group!=="Per-page responsive sweep"),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded,loginUrl:result.authLoginUrl||null,destinationUrl:result.authDestinationUrl||null},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:verifiedPages,fallbackPages:aiAnalysis?0:Math.max(0,pages.length-verifiedPages),provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.coverage?.elapsedMs||result.elapsedMs||null,maxDurationMs:result.coverage?.executionBudgetMs||420000,timeBudgetReached:result.coverage?.executionBudgetReached===true}};
+   const report={engine:"browserless-chromium-v2",score:finalScore,pagesTested:verifiedPages,pagesAttempted:pages.length,testability:verifiedPages===0?"not_testable":result.coverage?.crawlComplete&&verifiedPages===pages.length?"testable":"partial",targetUrl:row.target_url,summary:(result.authSucceeded?"Authenticated session verified. ":"")+ "Successfully inspected "+verifiedPages+" of "+pages.length+" attempted pages/sections; "+(result.coverage?.pagesDiscovered||pages.length)+" destinations were discovered. "+findings.length+" evidence-backed findings were recorded. "+(result.coverage?.crawlComplete?"All discovered destinations within the configured scope were inspected.":"Coverage is incomplete; unvisited destinations remain unverified.")+" Forms were inspected but not submitted. Consequential actions were held for explicit approval.",summaryCounts:result.summaryCounts||{passed:0,findings:findings.length,critical:0,high:0,medium:0,low:findings.length},pages,findings,screenshots:screenshotPaths,reports:reportPaths,coverage:{...(result.coverage||{}),pagesAttempted:pages.length,pagesTested:verifiedPages},viewportResults:(pages[0]?.responsiveChecks||[]).filter((item:any)=>item.group&&item.group!=="Per-page responsive sweep"),errors:result.errors||[],failedRequests:result.failedRequests||[],abortedRequests:result.abortedRequests||[],authentication:{attempted:!!result.authAttempted,verified:!!result.authSucceeded,loginUrl:result.authLoginUrl||null,destinationUrl:result.authDestinationUrl||null},aiAgent:{name:"AUTONOMIQ Browser QA",status:aiAnalysis?"active":"fallback",plannedPages:verifiedPages,fallbackPages:aiAnalysis?0:Math.max(0,pages.length-verifiedPages),provider:aiProvider||null,model:aiModel||null},aiAnalysis,browser:{provider:"Browserless",elapsedMs:result.coverage?.elapsedMs||result.elapsedMs||null,maxDurationMs:result.coverage?.executionBudgetMs||900000,timeBudgetReached:result.coverage?.executionBudgetReached===true}};
    addEvent("Generating report","Saved "+Object.keys(screenshotPaths).length+" browser screenshots and PDF evidence to private Supabase Storage.","done");
    const completed=stamp();
    await admin.from("website_audit_jobs").update({status:"completed",stage:"completed",progress:100,result:report,report_path:reportPath,report_file_name:"AUTONOMIQ-Website-Audit.pdf",live_screenshot_path:screenshotPaths["section-01-desktop.jpg"]||screenshotPaths["desktop-home.png"]||null,live_page_url:row.target_url,live_action:result.authSucceeded?"Authenticated Browserless Chromium audit completed":"Browserless Chromium audit completed",live_updated_at:completed,events,finished_at:completed,lease_expires_at:null,options:{...options,_progressTokenHash:null,_auditCursor:null,_partialPages:null,_partialElapsedMs:null,_auditStartedAt:null,_partialErrors:null,_partialFailedRequests:null,_partialAbortedRequests:null},error:null,updated_at:completed}).eq("id",row.id);
