@@ -395,7 +395,7 @@ def build_usage_guide_pdf(report: dict, screenshots: dict[str, bytes] | None = N
         if not headings and not nav and not forms and not controls:
             story.append(Paragraph("No labelled page sections, navigation items, forms or controls were extracted from this page. Use the screenshot as the primary visual reference; do not infer functionality from an unlabeled icon.", styles["callout"]))
         page_num = index
-        candidates = [x for x in shot_items if x["name"].startswith(f"section-{page_num:02d}-")]
+        candidates = [x for x in shot_items if x["name"].startswith(f"section-{page_num:02d}-") or x["name"].startswith(f"page-{page_num:02d}-")]
         if page_num == 1:
             candidates += [x for x in shot_items if x["name"] in {"desktop-home.png", "tablet-home.png", "mobile-home.png"}]
         if candidates:
