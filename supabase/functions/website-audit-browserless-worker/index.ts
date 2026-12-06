@@ -342,7 +342,7 @@ const browserCode = `export default async ({page,context}) => {
  const visited=new Set(completedUrls);
  const pages=Array.isArray(context.previousPages)?context.previousPages.slice(0,100):[];
  const homeDone=cursor.homeDone===true;
- const batchSize=Math.max(2,Math.min(10,Number(context.batchSize)||4));
+ const batchSize=Math.max(2,Math.min(10,Number(context.batchSize)||8));
  let batchProcessed=0;
  const inspect=async()=>{
   try{
@@ -370,13 +370,13 @@ const browserCode = `export default async ({page,context}) => {
   const details=[];
   let tested=0,skipped=0,failures=0,needsConfirmation=0,dropdownOptionsTested=0;
   const candidates=await page.$$('button,[role="button"],summary,[role="tab"],[aria-expanded],[aria-pressed]');
-  const maxSafeControls=30;
-  for(const [candidateIndex,el] of candidates.slice(0,150).entries()){
+  const maxSafeControls=12;
+  for(const [candidateIndex,el] of candidates.slice(0,80).entries()){
    const meta=await el.evaluate(element=>{
     const label=(element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,100);
     return {label,type:(element.getAttribute("type")||"").toLowerCase(),role:element.getAttribute("role")||"",ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected"),ariaControls:element.getAttribute("aria-controls"),disabled:!!element.disabled,visible:!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length),inPrimaryNav:!!element.closest('nav,aside,[role="navigation"],.side-nav,.sidebar')};
    }).catch(()=>null);
-   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav||/^(help|notifications?|profile|account|toggle sidebar|workspace menu)$/i.test(meta.label||"")){skipped++;if(context.progressUrl&&context.progressToken&&candidateIndex%10===0)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Inspecting controls · "+(candidateIndex+1)+"/"+Math.min(candidates.length,150),detail:"Verified "+tested+" · skipped "+skipped+" · awaiting confirmation "+needsConfirmation,pageUrl:page.url()});continue;}
+   if(!meta||!meta.visible||meta.disabled||meta.type==="submit"||meta.inPrimaryNav||/^(help|notifications?|profile|account|toggle sidebar|workspace menu)$/i.test(meta.label||"")){skipped++;if(context.progressUrl&&context.progressToken&&candidateIndex%25===0)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Inspecting controls · "+(candidateIndex+1)+"/"+Math.min(candidates.length,150),detail:"Verified "+tested+" · skipped "+skipped+" · awaiting confirmation "+needsConfirmation,pageUrl:page.url()});continue;}
    const label=meta.label||"Unlabelled control";
    const navigationSafe=/^(view|open|explore|browse|learn|read more|see|show|hide|expand|collapse|next|previous)\\b/i.test(label);
    const dangerous=/delete|remove|pay|purchase|checkout|send|submit|book|confirm|logout|sign out|unsubscribe|transfer|save|execute|publish|deploy|invite|connect|disconnect|create|new |start|trigger|replay|retry|test|launch|edit|update|approve/i.test(label)||
@@ -412,28 +412,9 @@ const browserCode = `export default async ({page,context}) => {
      details.push({label,status:"skipped",observedResult:"The browser did not click this control because it was not safely actionable.",reason});
      continue;
     }
-    // Native mouse cursors are not included in screenshots. Add a visible
-    // temporary QA pointer and publish the before-click frame to the live preview.
-    const pointerName="pointer-"+String(pageNumber).padStart(2,"0")+"-"+String(tested+1).padStart(2,"0")+"-"+label.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,30);
-    await el.evaluate(element=>{
-     document.getElementById("autonomiq-qa-pointer")?.remove();
-     const rect=element.getBoundingClientRect();
-     const marker=document.createElement("div");
-     marker.id="autonomiq-qa-pointer";
-     marker.setAttribute("aria-hidden","true");
-     marker.style.cssText="position:fixed;z-index:2147483647;pointer-events:none;left:"+(rect.left+rect.width/2)+"px;top:"+(rect.top+rect.height/2)+"px;transform:translate(-50%,-50%);width:30px;height:30px;border:3px solid #35fee4;border-radius:50%;background:rgba(53,254,228,.18);box-shadow:0 0 0 5px rgba(53,254,228,.2),0 2px 12px #0009";
-     const dot=document.createElement("span");
-     dot.style.cssText="position:absolute;left:50%;top:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:50%;background:#fff";
-     marker.appendChild(dot);
-     document.documentElement.appendChild(marker);
-    }).catch(()=>null);
-    const pointerScreenshot=await captureScreenshot({type:"jpeg",quality:76,encoding:"base64",fullPage:false}).catch(()=>null);
-    if(pointerScreenshot){
-     screenshots[pointerName]=pointerScreenshot;
-     if(context.progressUrl&&context.progressToken)await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"QA pointer positioned · "+label,detail:"The desktop QA pointer is positioned on this control before the real click. The after-click state will be captured separately.",pageUrl:page.url(),screenshotName:pointerName,screenshotBase64:pointerScreenshot});
-    }
+    // One post-action screenshot is sufficient; avoid a second pre-click capture/upload per control.
     await el.click({delay:25,timeout:1800,force:true,noWaitAfter:true});
-    await sleep(320);
+    await sleep(140);
     await page.evaluate(()=>document.getElementById("autonomiq-qa-pointer")?.remove()).catch(()=>null);
     const after=await page.evaluate(()=>({url:location.href,title:document.title,text:(document.body?.innerText||"").slice(0,2400)}));
     const currentState=await el.evaluate(element=>({ariaExpanded:element.getAttribute("aria-expanded"),ariaPressed:element.getAttribute("aria-pressed"),ariaSelected:element.getAttribute("aria-selected")})).catch(()=>({}));
@@ -457,9 +438,7 @@ const browserCode = `export default async ({page,context}) => {
       :"No visible page or control state change was detected.";
     const status=changed?"passed":"no_change";
     details.push({label,status,observedResult,reason:restored?"The reversible state was restored after capturing evidence.":changed?"The browser observed a visible result.":"The click completed, but the browser could not verify an outcome.",durationMs:320,viewport:"Desktop 1440×900",pointerScreenshotName:pointerScreenshot?pointerName:null,screenshotName:screenshot?screenshotName:null});
-    if(context.progressUrl&&context.progressToken&&screenshot){
-     await sendProgress({jobId:context.jobId,token:context.progressToken,stage:"testing_functionality",progress:Math.min(80,72+Math.ceil(8*Math.min(pageNumber,Math.max(1,Number(context.maxPages)||100))/Math.max(1,Number(context.maxPages)||100))),label:"Clicked "+label,detail:observedResult,pageUrl:after.url,screenshotName,screenshotBase64:screenshot});
-    }
+    // Screenshot bytes are uploaded in the batch checkpoint flush, not serially per control.
    }catch(error){
     failures++;details.push({label,status:"failed",observedResult:"The browser could not complete this interaction.",reason:String(error?.message||error).slice(0,180)});
    }
