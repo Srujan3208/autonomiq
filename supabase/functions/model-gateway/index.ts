@@ -298,14 +298,20 @@ Deno.serve(async(req:Request)=>{
    await admin.from("model_routing_events").insert({workspace_id:workspaceId,user_id:user.id,request_id:requestId,task,requested_provider:body.provider??null,selected_provider:p.provider,selected_model:m.model_id,fallback_count:fallbackCount,outcome:"success",latency_ms:latency,metadata:{mode,request_plan_id:requestPlanId}});
    return json({ok:true,content:result.content,provider:p.provider,model:m.model_id,task,mode,latencyMs:latency,fallbackCount,requestPlanId,usageRecorded:metering.recorded,usageFinalized,usageDuplicate:metering.duplicate,costPriced:metering.costPriced,requestId});
   }catch(e){
-   const status=Number((e as any)?.status??0), code=status===429?"RATE_LIMITED":status===401||status===403?"PROVIDER_AUTH_FAILED":status?"PROVIDER_HTTP_ERROR":"PROVIDER_NETWORK_ERROR";
-   errors.push({provider:p.provider,model:m.model_id,status:status||undefined,code,message:String((e as any)?.message??"").slice(0,180)});
+   const status=Number((e as any)?.status??0);
+   const providerMessage=String((e as any)?.message??"").slice(0,180);
+   // Some inference vendors report per-minute token quota exhaustion as HTTP 413.
+   // Treat this specific capacity error like 429 so automatic routing can try another vendor.
+   const tokenCapacityLimited=status===413&&/(tokens? per minute|input tokens per minute|rate.?limit|quota exceeded)/i.test(providerMessage);
+   const rateLimited=status===429||tokenCapacityLimited;
+   const code=rateLimited?"RATE_LIMITED":status===401||status===403?"PROVIDER_AUTH_FAILED":status?"PROVIDER_HTTP_ERROR":"PROVIDER_NETWORK_ERROR";
+   errors.push({provider:p.provider,model:m.model_id,status:status||undefined,code,message:providerMessage});
    const failures=Number(health.get(p.id)?.consecutive_failures??0)+1;
-   const cooldownMs=status===429?60000:(status===0||status>=500)?30000:0;
+   const cooldownMs=rateLimited?60000:(status===0||status>=500)?30000:0;
    await admin.from("provider_health").upsert({workspace_id:workspaceId,provider_id:p.id,status:status===401||status===403?"down":"degraded",consecutive_failures:failures,last_error_code:code,last_checked_at:new Date().toISOString(),cooldown_until:cooldownMs?new Date(Date.now()+cooldownMs).toISOString():null},{onConflict:"provider_id"});
    if(status===404&&m.id!=="default")await admin.from("provider_models").update({is_available:false,last_checked_at:new Date().toISOString()}).eq("id",m.id).eq("workspace_id",workspaceId);
-   // Model inference has no external side effect, so transient network and server errors can safely fail over.
-   const canFailover=[401,402,403,404,408,409,425,429].includes(status)||status===0||status>=500;
+   // Model inference has no external side effect, so transient network, server and capacity errors can safely fail over.
+   const canFailover=rateLimited||[401,402,403,404,408,409,425].includes(status)||status===0||status>=500;
    if(!canFailover) break;
    fallbackCount++;
   }
