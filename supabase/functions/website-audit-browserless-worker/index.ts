@@ -871,7 +871,7 @@ Deno.serve(async(req)=>{
    if(!response.ok||(result?.ok!==true&&result?.requiresAuthentication!==true)){
     const resultShape=typeof result==="object"&&result!==null?Object.keys(result).join(","):typeof result;
     const compactResult=JSON.stringify(result,(key,value)=>/base64|screenshot|pdf/i.test(key)?"[omitted]":value);
-    const providerDetail=String(result?.error?.message||result?.error||result?.message||compactResult||"").replace(/[\\r\\n\\t]+/g," ").slice(0,500);
+    const providerDetail=String(result?.error?.message||result?.error||result?.message||compactResult||"").replace(/[\r\n\t]+/g," ").slice(0,500);
     const message=response.status===401||response.status===403?"Browserless rejected the stored API token. Reconnect Browserless in Integrations.":providerDetail?("Browserless returned HTTP "+response.status+" ("+response.headers.get("content-type")+", keys: "+resultShape+"): "+providerDetail):"Browserless could not complete the browser audit (HTTP "+response.status+").";
     console.error("Browserless execution failed",JSON.stringify({status:response.status,detail:providerDetail.slice(0,180)}));
     throw Object.assign(new Error(message),{code:"BROWSERLESS_EXECUTION_FAILED"});
@@ -964,10 +964,10 @@ Deno.serve(async(req)=>{
    }
    const update={
     status:failed?"failed":"queued",
-    stage:failed?"failed":"queued",
-    progress:0,
+    stage:failed?"failed":(row.stage||"discovering_pages"),
+    progress:failed?0:(Number(row.progress)||0),
     lease_expires_at:null,
-    next_attempt_at:new Date(Date.now()+(failed?0:120000)).toISOString(),
+    next_attempt_at:new Date(Date.now()+(failed?0:15000)).toISOString(),
     error:{code,message},
     events,
     live_action:row.auth_session_id
@@ -977,7 +977,7 @@ Deno.serve(async(req)=>{
     auth_session_id:failed?null:row.auth_session_id,
     auth_session_expires_at:failed?null:row.auth_session_expires_at,
     finished_at:failed?stamp():null,
-    options:{...(row.options&&typeof row.options==="object"?row.options:{}),_progressTokenHash:null,_progressScreenshotPaths:null},
+    options:{...(row.options&&typeof row.options==="object"?row.options:{}),_progressTokenHash:null,_progressScreenshotPaths:row.options&&typeof row.options==="object"&&row.options._progressScreenshotPaths&&typeof row.options._progressScreenshotPaths==="object"?row.options._progressScreenshotPaths:{}},
     updated_at:stamp()
    };
    await admin.from("website_audit_jobs").update(update).eq("id",row.id);
