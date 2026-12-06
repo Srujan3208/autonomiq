@@ -102,7 +102,11 @@ def process_website_audit(client: Client, row: dict[str, Any]) -> dict[str, Any]
                     event_detail = event_detail.replace(str(page_url), safe_page_url)
                 except Exception:
                     safe_page_url = None
-            event_status = 'done' if event_detail.startswith(("Clicked '", "Selected '", "Loaded page ", "Browser opened ")) else 'running'
+            event_status = (
+                'warning' if 'no observable state change' in event_detail.lower() else
+                'done' if event_detail.startswith(("Clicked '", "Selected '", "Loaded page ", "Browser opened ")) else
+                'running'
+            )
             event = {'at': stamp, 'label': stage.replace('_', ' ').title(),
                      'detail': event_detail, 'status': event_status}
             old_events = row.get('events') if isinstance(row.get('events'), list) else []
