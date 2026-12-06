@@ -17,7 +17,8 @@ function isWorkflowIntent(prompt:string,history:any[]){
  const followUp=hasPriorPlan&&/^(?:please\s+)?(?:also\s+)?(?:add|include|update|change|modify|remove|replace|switch|make|keep|use|continue|do that)\b/i.test(text);
  const researchEmailIntent=/\b(?:search|find|look\s+up|research|browse)\b/i.test(text)&&/\b(?:email|mail|gmail|send)\b/i.test(text);
  const browserAutomationIntent=/^(?:(?:please\s+)?(?:go\s+to|open|visit|browse|search|navigate|click|fill|download|extract|scrape|test))\b/i.test(text)&&/\b(?:browser|website|web|site|url|page|portal|application|app)\b/i.test(text);
- return buildCommand||eventRule||recurringRule||requestedBuild||followUp||researchEmailIntent||browserAutomationIntent;
+ const externalActionIntent=/\b(?:search|browse|open|visit|navigate|click|download|scrape|extract)\b/i.test(text)&&/\b(?:web|website|browser|internet|online|url|page|site|google)\b/i.test(text);
+ return buildCommand||eventRule||recurringRule||requestedBuild||followUp||researchEmailIntent||browserAutomationIntent||externalActionIntent;
 }
 function redactHistoryText(value:string){
  return String(value??"").replace(/(?:bearer\s+[A-Za-z0-9._~+\/-]{20,}|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+|\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{20,})\b|\b[A-Za-z0-9_-]{48,}\b)/gi,"[REDACTED]").slice(0,2500);
