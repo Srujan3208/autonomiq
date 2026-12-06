@@ -15,7 +15,14 @@ function isWorkflowIntent(prompt:string,history:any[]){
  const requestedBuild=/\b(?:i want|i need)\s+(?:(?:you|me)\s+to\s+)?(?:build|create|make|set\s+up|automate|schedule|send|sync|connect|monitor|trigger)\b.{0,40}\b(?:workflow|automation|agent|integration|webhook|email|gmail|whatsapp|telegram|slack|calendar|spreadsheet|report|digest|message|notification|lead|task|process|form)\b/i.test(text)||/\b(?:help me|please help me)\s+(?:build|create|make|set\s+up|automate|schedule|send|sync|connect|monitor|trigger)\b.{0,40}\b(?:workflow|automation|agent|integration|webhook|email|gmail|whatsapp|telegram|slack|calendar|spreadsheet|report|digest|message|notification|lead|task|process|form)\b/i.test(text)||/\b(?:i need|i want)\s+(?:a|an)\s+(?:workflow|automation|agent)\b/i.test(text);
  const hasPriorPlan=history.some((row:any)=>{const plan=row?.content?.plan;return Boolean(plan&&(plan.workflow||plan.draftId||plan.status==="draft"));});
  const followUp=hasPriorPlan&&/^(?:please\s+)?(?:also\s+)?(?:add|include|update|change|modify|remove|replace|switch|make|keep|use|continue|do that)\b/i.test(text);
- return buildCommand||eventRule||recurringRule||requestedBuild||followUp;
+ // Route natural-language browser requests through the workflow compiler. Without
+ // this, "Go to the browser search ... and send mail" fell through to ordinary chat
+ // unless an earlier turn happened to contain a saved workflow plan.
+ const browserResearchCommand=/^(?:(?:please|can you|could you)\s+)?(?:go\s+to\s+(?:the\s+)?(?:browser|web|internet)|open\s+(?:the\s+)?(?:browser|web|website)|visit\s+(?:the\s+)?website|search\s+(?:the\s+)?(?:web|internet)|browse\s+(?:the\s+)?web|look\s+up|find|research|navigate\s+to|check|inspect|test|audit)\b/i.test(text)
+  && /\b(?:browser|web|website|site|internet|online|search|research|train|railway|flight|weather|price|schedule|timetable|product|company|news)\b/i.test(text);
+ const externalActionCommand=/^(?:(?:please|can you|could you)\s+)?(?:send|email|mail|post|upload|download|book|purchase|create|update|sync|save|submit|reply|forward)\b/i.test(text)
+  && /\b(?:email|mail|gmail|browser|web|website|report|document|pdf|docx|message|calendar|sheet|drive)\b/i.test(text);
+ return buildCommand||eventRule||recurringRule||requestedBuild||followUp||browserResearchCommand||externalActionCommand;
 }
 function redactHistoryText(value:string){
  return String(value??"").replace(/(?:bearer\s+[A-Za-z0-9._~+\/-]{20,}|(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*\S+|\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{20,})\b|\b[A-Za-z0-9_-]{48,}\b)/gi,"[REDACTED]").slice(0,2500);
