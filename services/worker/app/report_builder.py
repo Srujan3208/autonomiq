@@ -141,7 +141,8 @@ def _image_flow(name: str, data: bytes, styles, width=176*mm, max_height=238*mm)
 
 
 def _screenshot_groups(screenshots: dict[str, bytes]):
-    # Preserve every distinct captured image, but do not waste pages on byte-identical captures.
+    # Include every captured screenshot, including identical captures from distinct routes.
+    # Identical images are annotated instead of silently omitted from the evidence trail.
     rank = {"desktop": 0, "tablet": 1, "mobile": 2, "interaction": 3, "other": 4}
     groups = defaultdict(list)
     seen = {}
@@ -160,11 +161,8 @@ def _screenshot_groups(screenshots: dict[str, bytes]):
         else:
             kind = "other"
         digest = hashlib.sha256(payload).hexdigest()
-        if digest in seen:
-            seen[digest]["aliases"].append(name)
-            continue
-        item = {"name": name, "bytes": bytes(payload), "aliases": []}
-        seen[digest] = item
+        item = {"name": name, "bytes": bytes(payload), "duplicate_of": seen.get(digest)}
+        seen.setdefault(digest, name)
         groups[kind].append(item)
     ordered = []
     for kind in sorted(groups, key=lambda x: rank.get(x, 9)):
@@ -191,8 +189,8 @@ def _add_screenshot_section(story, screenshots, styles, title="Browser screensho
             current_kind = kind
             story.append(Paragraph(kind.title() + " evidence", styles["h2"]))
         story.extend(_image_flow(item["name"], item["bytes"], styles))
-        if item["aliases"]:
-            story.append(Paragraph("Same captured image also recorded as: " + _s("; ".join(item["aliases"]), 600), styles["small"]))
+        if item.get("duplicate_of"):
+            story.append(Paragraph("Pixel-identical capture also appears at: " + _s(item["duplicate_of"], 240) + ". This route's screenshot is still included in full.", styles["small"]))
         story.append(Spacer(1, 4*mm))
         story.append(PageBreak())
 
