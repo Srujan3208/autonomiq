@@ -13,12 +13,12 @@ type AuditResult = {
   aiAgent?: { name?: string; status?: string; plannedPages?: number; fallbackPages?: number; provider?: string | null; model?: string | null; errorCode?: string | null };
   aiAnalysis?: { status?: string; executiveSummary?: string; rootCauses?: { issue?: string; title?: string; evidence?: string; impact?: string; confidence?: string }[]; priorityActions?: { priority?: string; title?: string; why?: string; steps?: string[]; expectedResult?: string }[]; verifiedBehavior?: string[]; blockedOrSkipped?: string[]; nextSteps?: string[]; provider?: string; model?: string };
   summaryCounts: { passed: number; findings: number; critical: number; high: number; medium: number; low: number };
-  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; viewport?: string }[] } }[];
+  pages: { url: string; title: string; httpStatus?: number; metrics: Record<string, number | boolean | string | null>; guide?: { headings?: string[]; navigation?: { label: string; href: string }[]; controls?: { label: string; role?: string; type?: string }[]; forms?: { method?: string; fields?: { label: string; required?: boolean; type?: string }[] }[] }; responsiveChecks?: { device: string; width: number; height: number; metrics?: Record<string, number | boolean | string | null>; error?: string }[]; interactions?: { tested: number; skipped: number; failures: number; details?: { label: string; status: string; clickMs?: number; settleMs?: number; durationMs?: number; reason?: string; observedResult?: string; screenshotName?: string | null; viewport?: string }[] } }[];
   findings: Finding[];
   screenshotUrls?: Record<string, string>;
   reports?: { audit?: string; performance?: string; guide?: string };
   viewportResults?: { device: string; maker: string; group: string; width: number; height: number; metrics?: Record<string, number | boolean | null>; error?: string }[];
-  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number; navigationSectionsDiscovered?: number; navigationSectionsTested?: number };
+  coverage?: { consoleErrors?: number; runtimeErrors?: number; failedRequests?: number; pagesDiscovered?: number; sitemapPagesDiscovered?: number; pagesTested?: number; controlsFound?: number; controlsTested?: number; dropdownOptionsTested?: number; controlsSkipped?: number; controlsNeedConfirmation?: number; interactionFailures?: number; formsChecked?: number; crawlComplete?: boolean; viewportProfilesTested?: number; uniqueViewportProfilesTested?: number; pagesAttempted?: number; navigationSectionsDiscovered?: number; navigationSectionsTested?: number };
 };
 type DevicePreset = { id: string; label: string; maker: string; group: "Phones" | "Tablets" | "Laptops & desktops"; width: number; height: number };
 const devicePresets: DevicePreset[] = [
@@ -629,36 +629,22 @@ export default function WebsiteAuditsPage() {
                     <div><strong>{result.coverage?.consoleErrors ?? 0}</strong><span>Console errors</span></div>
                     <div><strong>{result.coverage?.runtimeErrors ?? 0}</strong><span>JavaScript errors</span></div>
                   </div>
-                  {Object.entries(result.screenshotUrls || {}).length > 0 && (
-                    <section style={{marginTop:22}}>
-                      <h2>Captured browser evidence ({Object.entries(result.screenshotUrls || {}).length} screenshots)</h2>
-                      <p className="audit-muted">Open any image to inspect the actual Chromium capture for that page and viewport.</p>
-                      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:12}}>
-                        {Object.entries(result.screenshotUrls || {}).map(([name,url]) => (
-                          <a key={name} href={url} target="_blank" rel="noreferrer" style={{display:"block",minWidth:0,padding:8,border:"1px solid var(--audit-border,rgba(148,163,184,.22))",borderRadius:12,background:"rgba(15,23,42,.32)",color:"inherit",textDecoration:"none"}}>
-                            <Image src={url} alt={"Browser evidence "+name} width={480} height={300} unoptimized style={{width:"100%",height:125,objectFit:"cover",borderRadius:7,display:"block"}}/>
-                            <span style={{display:"block",fontSize:11,marginTop:7,overflowWrap:"anywhere"}}>{name.replaceAll("-"," ").replace(/\.jpg$/i,"")}</span>
-                          </a>
-                        ))}
-                      </div>
-                    </section>
-                  )}
                   <div className={"audit-crawl-status " + (result.coverage?.crawlComplete ? "complete" : "partial")}>
                     {result.testability === "not_testable" ? "The crawl finished, but Chromium could not verify a usable page. No passing score or successful interactions are claimed." : result.coverage?.crawlComplete ? "All discovered same-origin pages were crawled." : "The crawl did not reach every discovered page. Review the coverage findings."}
                   </div>
                 </> : <div className="audit-legacy-note">This saved report was generated by the previous HTTP/HTML-only engine. It does not contain browser clicks, complete sitemap crawling, device-matrix results or per-tab rendering timings. Re-run the audit after the secure Chromium runner is online.</div>}
                 {isFullBrowserAudit && result.viewportResults?.length ? <>
                   <h2 style={{marginTop:22}}>Device compatibility matrix</h2>
-                  <p className="audit-muted">Responsive checks on {result.viewportResults.length} real CSS viewport profiles. These are browser viewport dimensions, not scaled preview dimensions.</p>
+                  <p className="audit-muted">Layout compatibility checks on {result.viewportResults.length} CSS viewport profiles. These results measure overflow and rendered width; page-load timings are reported separately and are not copied across devices.</p>
                   <div className="audit-device-results">
                     {result.viewportResults.map((device,index) => (
                       <article className="audit-device-result" key={device.device + "-" + index}>
                         <div className="audit-device-result-head"><strong>{device.device}</strong><span>{device.maker}</span></div>
                         <small>{device.group} · {device.width} × {device.height} CSS px</small>
                         <div className="audit-device-result-metrics">
-                          <span><b>{device.metrics?.loadMs ?? "—"} ms</b><small>Load</small></span>
-                          <span><b>{device.metrics?.fcpMs ?? "—"} ms</b><small>FCP</small></span>
-                          <span><b>{device.metrics?.lcpMs ?? "—"} ms</b><small>LCP</small></span>
+                          <span><b>{device.metrics?.viewportWidth ?? device.width}px</b><small>Viewport</small></span>
+                          <span><b>{device.metrics?.scrollWidth ?? "—"}px</b><small>Scroll width</small></span>
+                          <span><b>{device.metrics?.horizontalOverflow ? "Yes" : "No"}</b><small>Overflow</small></span>
                         </div>
                         <div className={device.error || device.metrics?.horizontalOverflow ? "audit-device-overflow warn" : "audit-device-overflow"}>{device.error ? "Not tested: " + device.error : device.metrics?.horizontalOverflow ? "Horizontal overflow detected" : "No horizontal overflow"}</div>
                       </article>
@@ -692,7 +678,7 @@ export default function WebsiteAuditsPage() {
                     <p className="audit-muted">Real Chromium screenshots from each discovered page, visible section and device profile. Open any image to inspect it at full size.</p>
                     <div className="audit-evidence-grid">
                       {Object.entries(result.screenshotUrls || {}).sort(([a],[b]) => {
-                        const rank = (name: string) => name.startsWith("interaction-") ? 3 : /mobile|phone/i.test(name) ? 2 : /tablet/i.test(name) ? 1 : /desktop|^section-|^page-/i.test(name) ? 0 : 4;
+                        const rank = (name: string) => /desktop/i.test(name) ? 0 : /tablet/i.test(name) ? 1 : /mobile|phone/i.test(name) ? 2 : name.startsWith("interaction-") ? 3 : 4;
                         return rank(a) - rank(b) || a.localeCompare(b);
                       }).map(([name,url]) => (
                         <a className="audit-evidence-item" key={name} href={url} target="_blank" rel="noreferrer">
@@ -744,8 +730,8 @@ export default function WebsiteAuditsPage() {
                         <span><b>{page.metrics.elapsedMs ?? "—"} ms</b><small>Browser navigation</small></span>
                       </div>
                       <small>{page.interactions?.tested ?? 0} safe controls tested · {page.interactions?.skipped ?? 0} protected controls skipped · {page.interactions?.failures ?? 0} interaction failures · {page.metrics.resourceCount ?? 0} resources</small>
-                      {page.responsiveChecks?.length ? <div className="audit-page-responsive">{page.responsiveChecks.map((check,index)=><span key={index}><b>{check.device} {check.width}px</b><small>{check.error ? "Check failed" : check.metrics?.horizontalOverflow ? "Overflow" : "Fits"} · {check.metrics?.loadMs ?? "—"} ms load</small></span>)}</div> : null}
-                      {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=><div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status}</b><small>Click {item.clickMs ?? 0} ms · settle {item.settleMs ?? 0} ms · total {item.durationMs ?? 0} ms · {item.viewport || "default viewport"} {item.reason ? "· "+item.reason : ""}</small></div>)}</details> : null}
+                      {page.responsiveChecks?.length ? <div className="audit-page-responsive">{page.responsiveChecks.filter(check => ["Desktop","Tablet","Mobile"].includes(check.device)).map((check,index)=><span key={index}><b>{check.device} {check.width}px</b><small>{check.error ? "Not tested" : check.metrics?.horizontalOverflow ? "Horizontal overflow" : "No horizontal overflow"} · scroll {check.metrics?.scrollWidth ?? "—"}px</small></span>)}</div> : null}
+                      {page.interactions?.details?.length ? <details className="audit-interaction-details"><summary>View interaction evidence ({page.interactions.details.length})</summary>{page.interactions.details.map((item,index)=>{const screenshotUrl=item.screenshotName ? result.screenshotUrls?.[item.screenshotName+".jpg"] : null;return <div key={index}><span>{item.label || "Unnamed control"}</span><b className={"audit-action-" + item.status}>{item.status.replaceAll("_"," ")}</b><small>{item.observedResult || item.reason || "No observed result recorded."} · {item.viewport || "default viewport"}</small>{screenshotUrl ? <a href={screenshotUrl} target="_blank" rel="noreferrer">Open interaction screenshot</a> : null}</div>;})}</details> : null}
                     </> : <small>Legacy HTTP response time {page.metrics.responseMs ?? "—"} ms · HTML size {page.metrics.htmlBytes ?? "—"} bytes</small>}
                   </article>
                 ))}
