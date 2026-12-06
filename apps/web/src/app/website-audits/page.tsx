@@ -208,7 +208,7 @@ export default function WebsiteAuditsPage() {
   );
   const credentialsReceived = latestAuthEvent?.label === "Secure sign-in received";
   const activeError = active?.error as { code?: string; message?: string } | undefined;
-  const browserTimedOut = activeError?.code === "23" || /signal timed out|browser.*timed out/i.test(activeError?.message || "");
+  const browserTimedOut = activeError?.code === "23" || /signal timed out|browser.*timed out|HTTP 408|request has timed out/i.test(activeError?.message || "");
   const browserRequestRejected = activeError?.code === "BROWSERLESS_EXECUTION_FAILED" && /HTTP 400|HTTP 401|HTTP 403/i.test(activeError?.message || "");
   const isFullBrowserAudit = result?.engine === "playwright-chromium-v2" || result?.engine === "browserless-chromium-v1";
   const finalScreenshotUrl = active?.liveScreenshotUrl ||
