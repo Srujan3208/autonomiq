@@ -383,8 +383,11 @@ const browserCode = `export default async ({page,context}) => {
     break;
    }
    // Some applications restore a collapsed sidebar after a full navigation.
-   const expand=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
-   if(expand&&await expand.isVisible().catch(()=>false)){await expand.click().catch(()=>null);await sleep(450);}
+   const expanded=await page.evaluate(()=>{
+    const button=Array.from(document.querySelectorAll("button")).find(element=>/expand sidebar|open sidebar/i.test((element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").trim())&&!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length)&&!element.disabled);
+    if(!button)return false;button.click();return true;
+   }).catch(()=>false);
+   if(expanded)await sleep(450);
    await waitForAppReady(section.label);
    const beforeText=await safeText();
    const beforeUrl=page.url();
@@ -484,8 +487,11 @@ const browserCode = `export default async ({page,context}) => {
      break;
     }
     if(pageResult.section){
-     const expand=await page.$('button[aria-label*="expand sidebar" i],button[title*="expand sidebar" i],button:has-text("Expand sidebar")').catch(()=>null);
-     if(expand&&await expand.isVisible().catch(()=>false)){await expand.click().catch(()=>null);await sleep(350);}
+     const expanded=await page.evaluate(()=>{
+     const button=Array.from(document.querySelectorAll("button")).find(element=>/expand sidebar|open sidebar/i.test((element.innerText||element.getAttribute("aria-label")||element.getAttribute("title")||"").trim())&&!!(element.offsetWidth||element.offsetHeight||element.getClientRects().length)&&!element.disabled);
+     if(!button)return false;button.click();return true;
+    }).catch(()=>false);
+    if(expanded)await sleep(350);
      await waitForAppReady(pageResult.section);
      const before=await safeText();
      const clicked=await page.evaluate(label=>{
