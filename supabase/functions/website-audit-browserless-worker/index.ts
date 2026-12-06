@@ -327,12 +327,12 @@ const browserCode = `export default async ({page,context}) => {
  const first=await inspect();visited.add(page.url());
  const queuedLinks=new Set();
  const enqueueLinks=data=>{for(const a of (Array.isArray(data?.links)?data.links:[])){try{const u=new URL(a.href);if(u.origin===origin&&u.pathname!==new URL(context.targetUrl).pathname&&!visited.has(u.href)&&!queuedLinks.has(u.href)&&!u.hash&&u.pathname!=="#"&&!/logout|delete|remove|checkout|purchase|payment|cart|signout|sign-out/i.test(String(a.label||"")+" "+u.pathname)){queuedLinks.add(u.href);linksToVisit.push(u.href);}}catch{}}};
- const maxPages=Math.max(1,Math.min(16,Number(context.maxPages||16)));
+ const maxPages=Math.max(1,Math.min(20,Number(context.maxPages||20)));
  const collect=async(data,resp,interaction,fullMatrix=false)=>{
   const viewportChecks=[];
   const profiles=(Array.isArray(context.viewportProfiles)?context.viewportProfiles:[]).slice(0,Math.min(fullMatrix?56:4,Math.max(2,Number(context.maxProfiles||56))));
   const selected=profiles.length?profiles:[{device:"Desktop",maker:"Generic",group:"Desktop",width:1440,height:900},{device:"Mobile",maker:"Generic",group:"Phone",width:390,height:844}];
-  for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(120);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
+  for(const p of selected){await page.setViewport({width:Math.min(2560,Math.max(320,Number(p.width)||390)),height:Math.min(3000,Math.max(568,Number(p.height)||844))});await sleep(80);const m=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+2,scrollWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,loadMs:(()=>{const n=performance.getEntriesByType("navigation")[0];return n?Math.round(n.loadEventEnd-n.startTime):null})()}));viewportChecks.push({device:String(p.device||"Device"),maker:String(p.maker||"Generic"),group:String(p.group||"Other"),width:Number(p.width)||390,height:Number(p.height)||844,metrics:m});}
   const evidenceIndex=pages.length+1;
   await page.setViewport({width:1440,height:900,deviceScaleFactor:1});await sleep(100);
   screenshots["section-"+evidenceIndex+"-desktop"]=await page.screenshot({type:"jpeg",quality:84,encoding:"base64",fullPage:false});
@@ -488,7 +488,7 @@ Deno.serve(async(req)=>{
    // Explicitly request a bounded 120s Browserless execution window. The previous
    // 110s AbortSignal could kill a valid authenticated run before evidence returned.
    browserlessEndpoint.searchParams.set("timeout","120000");
-   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(16,Number(options.maxPages)||16),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
+   const response=await fetch(browserlessEndpoint.toString(),{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({code:browserCode,context:{targetUrl:row.target_url,auth,allowedDomains,maxPages:Math.min(20,Number(options.maxPages)||20),viewportProfiles:profiles,maxProfiles:56}}),signal:AbortSignal.timeout(125000)});
    const responseText=await response.text();
    let result:any={};
    try{result=JSON.parse(responseText);}catch{result={message:responseText};}
