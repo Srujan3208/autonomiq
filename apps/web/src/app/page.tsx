@@ -5,7 +5,7 @@ import { ReactFlow, Background, Controls, MiniMap, Handle, Position, addEdge, us
 import "@xyflow/react/dist/style.css";
 import { createClient } from "@/lib/supabase/client";
 import UsagePlanPanel from "@/components/usage-plan-panel";
-import { Activity, ArrowDownToLine, ArrowRight, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle } from "lucide-react";
+import { CalendarClock, Activity, ArrowDownToLine, ArrowRight, Bot, Boxes, Braces, Check, ChevronDown, CircleHelp, Clock3, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, Trash2, Save, Bell, KeyRound, Store, BookOpen, CircleUserRound, Gauge, FileText, RefreshCw, Filter, ExternalLink, Mail, Github, Sparkle, Terminal, Timer, LockKeyhole, Palette, HelpCircle } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; icon: string; accent: string };
 type FlowNode = Node<FlowData>;
@@ -13,6 +13,7 @@ type WorkflowRun = { id: string; status: string; workflow_version: number; creat
 type AgentRecord = { id: string; name: string; description?: string | null; model_name?: string | null; is_active?: boolean };
 type IntegrationRecord = { id: string; display_name: string; provider: string; status: string };
 type WorkflowVersion = { id: string; version: number; change_note?: string | null; created_at: string };
+type ScheduleRecord = { id: string; workflow_id: string; trigger_type: string; enabled: boolean; schedule_cron: string | null; timezone: string | null; next_run_at: string | null; last_run_at: string | null; created_at: string; workflows?: { name?: string | null; status?: string | null } | null };
 const iconMap: Record<string, typeof Zap> = { webhook: Webhook, agent: Bot, condition: GitBranch, http: Globe2, code: Code2, database: Database, transform: Braces, trigger: Zap };
 function WorkflowNode({ data, selected }: NodeProps<FlowNode>) {
   const Icon = iconMap[data.icon] || Sparkles;
@@ -36,6 +37,7 @@ const palette = [
 ];
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
   {title:"BUILD",items:[["Workflows",Workflow],["AI Agents",Bot],["Integrations",Boxes],["Executions",Activity]]},
+  {title:"AUTOMATION",items:[["Schedules",CalendarClock]]},
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["Settings",Settings2],["Help & docs",CircleHelp]]}
 ];
@@ -53,6 +55,10 @@ export default function Home() {
   const [workflowId,setWorkflowId] = useState<string|null>(null);
   const [saving,setSaving] = useState(false);
   const [runs,setRuns] = useState<WorkflowRun[]>([]);
+  const [schedules,setSchedules] = useState<ScheduleRecord[]>([]);
+  const [schedulesLoading,setSchedulesLoading] = useState(false);
+  const [schedulesError,setSchedulesError] = useState("");
+  const [scheduleFilter,setScheduleFilter] = useState("All");
   const [agents,setAgents] = useState<AgentRecord[]>([]);
   const [integrationRecords,setIntegrationRecords] = useState<IntegrationRecord[]>([]);
   const [showProviderForm,setShowProviderForm] = useState(false);
@@ -127,6 +133,10 @@ export default function Home() {
     return ()=>{cancelled=true;};
   },[setNodes,setEdges]);
 
+  const loadSchedules=useCallback(async()=>{setSchedulesLoading(true);setSchedulesError("");try{const response=await fetch("/api/schedules",{cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not load schedules");setSchedules(Array.isArray(data.schedules)?data.schedules:[]);}catch(e){setSchedulesError(e instanceof Error?e.message:"Unable to load schedules");}finally{setSchedulesLoading(false);}},[]);
+
+  useEffect(()=>{if(activeView==="Schedules")void loadSchedules();},[activeView,loadSchedules]);
+
   useEffect(()=>{
     if(activeView==="AI Agents") fetch("/api/agents").then(r=>r.ok?r.json():null).then(d=>setAgents(d?.agents||[])).catch(()=>{});
     if(activeView==="Integrations"||activeView==="Credentials") fetch("/api/integrations").then(r=>r.ok?r.json():null).then(d=>setIntegrationRecords(d?.integrations||[])).catch(()=>{});
@@ -169,6 +179,7 @@ export default function Home() {
   const templates: {name:string;category:string;desc:string;steps:number}[] = [];
   const filteredTemplates=templates.filter(t=>(templateCategory==="All"||t.category===templateCategory)&&(t.name+t.desc).toLowerCase().includes(query.toLowerCase()));
   const filteredRuns=runs.filter(r=>runFilter==="All"||r.status===runFilter);
+  const filteredSchedules=schedules.filter(schedule=>scheduleFilter==="All"||(scheduleFilter==="Active"?schedule.enabled:!schedule.enabled));
 
   return <main className="app-shell">
     {sidebarOpen&&<aside className="sidebar">
@@ -190,6 +201,8 @@ export default function Home() {
         {activeView==="AI Agents"&&<><PageHeading eyebrow="INTELLIGENCE" title="AI Agents" description="Create focused agents that reason, use tools, and complete multi-step tasks." action={<button className="button-primary" onClick={createAgent}><Plus size={15}/> Create agent</button>}/><div className="agent-hero"><div className="hero-orb"><Bot size={30}/></div><div><span className="eyebrow">AUTONOMOUS WORKERS</span><h2>Give your workflows a brain.</h2><p>Build agents with clear goals, trusted tools, and controlled autonomy.</p></div><div className="hero-count"><b>02</b><small>Agent drafts</small></div></div><div className="section-heading"><div><h2>Your agents</h2><p>Agent definitions and configurations</p></div><button className="button-quiet" onClick={()=>setAgentTab(agentTab==="Overview"?"Activity":"Overview")}><Activity size={14}/>{agentTab}</button></div><div className="agent-grid">{agents.map(agent=><AgentCard key={agent.id} name={agent.name} desc={agent.description||"No description"} model={agent.model_name||"Model not configured"} tools={agent.is_active?"Active":"Disabled"} onOpen={()=>flash("Agent "+agent.name+" is saved. Configure its provider under model settings.")}/>)}<button className="create-agent-card" onClick={createAgent}><span><Plus size={20}/></span><b>Create a new agent</b><small>Save a persistent agent configuration</small></button></div><div className="section-heading"><div><h2>Model providers</h2><p>Configure an OpenAI-compatible model endpoint and encrypted API key.</p></div><button className="button-quiet" onClick={()=>setShowProviderForm(true)}><Plus size={14}/> Add provider</button></div><div className="data-list"><p className="auth-muted">Providers are stored per workspace. API keys are encrypted in Supabase Vault and are never returned to the browser.</p></div><div className="notice-panel"><ShieldCheck size={18}/><div><b>Human control stays in the loop</b><p>Agent definitions are stored per workspace. Execution requires a configured model provider and approved node types.</p></div></div></>}
 
         {activeView==="Integrations"&&<><PageHeading eyebrow="CONNECT YOUR STACK" title="Integrations" description="Connect the tools and services your workflows depend on." action={<button className="button-quiet" onClick={()=>fetch("/api/integrations").then(r=>r.ok?r.json():null).then(d=>setIntegrationRecords(d?.integrations||[])).catch(()=>flash("Unable to refresh integrations"))}><RefreshCw size={14}/> Refresh</button>}/><div className="catalog-toolbar"><div className="picker-search"><Search size={14}/><input placeholder="Search integrations…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="button-quiet small-button"><SlidersHorizontal size={14}/> All categories</button></div><div className="integration-grid">{integrationRecords.length?integrationRecords.filter(item=>(item.display_name+item.provider).toLowerCase().includes(query.toLowerCase())).map(item=><div className="integration-card" key={item.id}><div className="integration-logo blue"><KeyRound size={18}/></div><span className="integration-type">{item.provider}</span><h3>{item.display_name}</h3><p>{item.status}</p></div>):<div className="empty-tab"><Boxes size={26}/><b>No integrations connected</b><span>Connect a service to see it listed here.</span></div>}</div><div className="notice-panel"><LockKeyhole size={18}/><div><b>Secure connections</b><p>OAuth and encrypted credential storage will be implemented before real accounts can be connected. These cards do not authorize access yet.</p></div></div></>}
+
+        {activeView==="Schedules"&&<><PageHeading eyebrow="AUTOMATION CONTROL" title="Schedules" description="Check every scheduled workflow, its enabled state, and its next execution time." action={<button className="button-quiet" onClick={()=>void loadSchedules()} disabled={schedulesLoading}><RefreshCw size={14}/>{schedulesLoading?"Refreshing…":"Refresh schedules"}</button>}/><div className="table-panel"><div className="table-toolbar"><div><h2>Scheduled workflows</h2><p>{schedules.length} schedule trigger{schedules.length===1?"":"s"} in this workspace</p></div><div className="filter-tabs">{["All","Active","Paused"].map(filter=><button key={filter} className={scheduleFilter===filter?"filter-active":""} onClick={()=>setScheduleFilter(filter)}>{filter}</button>)}</div></div>{schedulesError&&<div className="empty-tab" role="alert">{schedulesError}<button className="button-quiet small-button" onClick={()=>void loadSchedules()}><RefreshCw size={13}/> Try again</button></div>}{!schedulesError&&<div className="data-table"><div className="table-row table-head schedule-table-row"><span>WORKFLOW</span><span>STATUS</span><span>REPEAT</span><span>NEXT RUN</span><span>LAST RUN</span></div>{filteredSchedules.map(schedule=><div className="table-row schedule-table-row" key={schedule.id}><span><b>{schedule.workflows?.name||"Unnamed workflow"}</b><small>{schedule.id.slice(0,8)} · {schedule.timezone||"Timezone not set"}</small></span><span><i className={schedule.enabled?"status-success":"status-failed"}/>{schedule.enabled?"Active":"Paused"}</span><span>{schedule.schedule_cron||"Schedule not configured"}</span><span>{schedule.next_run_at?new Date(schedule.next_run_at).toLocaleString():"Not scheduled"}</span><span>{schedule.last_run_at?new Date(schedule.last_run_at).toLocaleString():"Never"}</span></div>)}</div>}{!schedulesLoading&&!schedulesError&&filteredSchedules.length===0&&<div className="empty-tab">{schedules.length===0?"No scheduled workflows found.":"No schedules match this filter."}</div>}{schedulesLoading&&schedules.length===0&&<div className="empty-tab">Loading your schedules…</div>}</div><div className="notice-panel"><CalendarClock size={18}/><div><b>Schedule monitor</b><p>This page is read-only for now. It shows saved schedule triggers from your workspace; pause and cancel controls are not enabled yet.</p></div></div></>}
 
         {activeView==="Executions"&&<><PageHeading eyebrow="OBSERVABILITY" title="Executions" description="Inspect workflow runs, identify failures, and understand what happened." action={<button className="button-quiet" onClick={()=>fetch("/api/runs").then(r=>r.ok?r.json():null).then(d=>setRuns(d?.runs||[])).catch(()=>flash("Unable to refresh executions"))}><RefreshCw size={14}/> Refresh</button>}/><div className="table-panel"><div className="table-toolbar"><div><h2>Recent runs</h2><p>Live execution history from your workspace</p></div><div className="filter-tabs">{["All","Success","Failed"].map(f=><button key={f} className={runFilter===f?"filter-active":""} onClick={()=>setRunFilter(f)}>{f}</button>)}</div></div><div className="data-table"><div className="table-row table-head"><span>WORKFLOW / RUN ID</span><span>STATUS</span><span>STARTED</span><span>DURATION</span><span/></div>{filteredRuns.map(run=><div className="table-row" key={run.id}><span><b>{run.name}</b><small>{run.id}</small></span><span><i className={run.status==="Success"?"status-success":"status-failed"}/>{run.status}</span><span>{run.time}</span><span>{run.duration}</span><button className="row-action" onClick={()=>flash("Run details will be available after the execution API is built")}><ArrowRight size={15}/></button></div>)}</div>{filteredRuns.length===0&&<div className="empty-tab">No runs in this filter.</div>}</div></>}
 
