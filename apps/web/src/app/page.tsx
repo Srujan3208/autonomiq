@@ -12,7 +12,7 @@ import MarketplacePanel from "@/components/marketplace-panel";
 import WorkflowSimulationPanel from "@/components/workflow-simulation-panel";
 import MultiAgentPanel from "@/components/multi-agent-panel";
 import RecoveryPolicyPanel from "@/components/recovery-policy-panel";
-import { Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, Sparkle, LockKeyhole, Palette, LogOut } from "lucide-react";
+import { CalendarClock, Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, Sparkle, LockKeyhole, Palette, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string; config?: Record<string, unknown> };
 type FlowNode = Node<FlowData>;
@@ -20,6 +20,7 @@ type WorkflowRun = { id: string; status: string; workflow_version: number; creat
 type AgentRecord = { id: string; name: string; description?: string | null; model_provider?: string | null; model_name?: string | null; system_prompt?: string | null; configuration?: Record<string, unknown>; is_active?: boolean };
 type IntegrationRecord = { id: string; display_name: string; provider: string; status: string };
 type WorkflowVersion = { id: string; version: number; change_note?: string | null; created_at: string };
+type ScheduleRecord = { id: string; workflow_id: string; trigger_type: string; enabled: boolean; schedule_cron: string | null; timezone: string | null; next_run_at: string | null; last_run_at: string | null; created_at: string; workflows?: { name?: string | null; status?: string | null } | null };
 type WorkflowRecord = { id: string; name: string; status: string; current_version: number; updated_at: string; created_at: string };
 type TemplateRecord = { id: string; name: string; category: string; description: string; tags: string[]; nodeCount: number };
 type SecurityEvent = { id: string; actor_id: string | null; action: string; resource_type: string; outcome: string; ip_hash: string | null; metadata: Record<string, unknown>; created_at: string };
@@ -45,6 +46,7 @@ const palette = [
 const navGroups: { title: string; items: [string, React.ComponentType<{ size?: number }>] [] }[] = [
   {title:"OVERVIEW",items:[["Home",HomeIcon]]},
   {title:"BUILD",items:[["AI Builder",Sparkles],["Workflows",Workflow],["AI Agents",Bot],["Multi-agent",Users],["Integrations",Boxes],["Executions",Activity],["Simulation",Activity],["Website Lab",Gauge]]},
+  {title:"AUTOMATION",items:[["Schedules",CalendarClock]]},
   {title:"DISCOVER",items:[["Templates",LayoutGrid],["Agent Marketplace",Store],["Automation Marketplace",Workflow],["Credentials",KeyRound]]},
   {title:"WORKSPACE",items:[["AI Memory",Brain],["Settings",Settings2],["Help & docs",CircleHelp]]}
 ];
@@ -71,6 +73,10 @@ export default function Home() {
 
   const [saving,setSaving] = useState(false);
   const [runs,setRuns] = useState<WorkflowRun[]>([]);
+  const [schedules,setSchedules] = useState<ScheduleRecord[]>([]);
+  const [schedulesLoading,setSchedulesLoading] = useState(false);
+  const [schedulesError,setSchedulesError] = useState("");
+  const [scheduleFilter,setScheduleFilter] = useState("All");
   const [agents,setAgents] = useState<AgentRecord[]>([]);
   const [showDuplicateAgents,setShowDuplicateAgents] = useState(false);
   const agentGroups = useMemo(() => {
@@ -205,6 +211,10 @@ export default function Home() {
     } catch (error) { flash(error instanceof Error ? error.message : "Could not open workflow"); }
   }, [setNodes, setEdges]);
 
+  const loadSchedules=useCallback(async()=>{setSchedulesLoading(true);setSchedulesError("");try{const response=await fetch("/api/schedules",{cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not load schedules");setSchedules(Array.isArray(data.schedules)?data.schedules:[]);}catch(e){setSchedulesError(e instanceof Error?e.message:"Unable to load schedules");}finally{setSchedulesLoading(false);}},[]);
+
+  useEffect(()=>{if(activeView==="Schedules")void loadSchedules();},[activeView,loadSchedules]);
+
   useEffect(()=>{
     if(activeView==="AI Agents") fetch("/api/agents",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>setAgents(d?.agents||[])).catch(()=>{});
     if(activeView==="Templates"){setTemplatesLoading(true);fetch("/api/templates",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load templates");setTemplates(d.templates||[]);}).catch(e=>flash(e instanceof Error?e.message:"Could not load templates")).finally(()=>setTemplatesLoading(false));}
@@ -303,6 +313,7 @@ export default function Home() {
   const pageTitle = activeView==="Workflows"?"Workflows":activeView;
   const filteredTemplates=templates.filter(t=>(templateCategory==="All"||t.category===templateCategory)&&(t.name+" "+t.description+" "+t.tags.join(" ")).toLowerCase().includes(query.toLowerCase()));
   const filteredRuns=runs.filter(r=>runFilter==="All"||r.status===runFilter);
+  const filteredSchedules=schedules.filter(schedule=>scheduleFilter==="All"||(scheduleFilter==="Active"?schedule.enabled:!schedule.enabled));
 
   return <main className="app-shell">
     {sidebarOpen&&<button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={()=>setSidebarOpen(false)}/>}
@@ -404,6 +415,8 @@ export default function Home() {
         {activeView==="Automation Marketplace"&&<><PageHeading eyebrow="REUSABLE AUTOMATION" title="Automation Marketplace" description="Import ready-made workflows or publish reusable automations from your workspace."/><MarketplacePanel kind="automations"/></>}
 
         {activeView==="AI Memory"&&<><PageHeading eyebrow="PERSONAL CONTEXT" title="AI Memory" description="Manage the preferences and context your agents are allowed to remember."/><AiMemoryPanel/></>}
+
+        {activeView==="Schedules"&&<><PageHeading eyebrow="AUTOMATION CONTROL" title="Schedules" description="Check every scheduled workflow, its enabled state, and its next execution time." action={<button className="button-quiet" onClick={()=>void loadSchedules()} disabled={schedulesLoading}><RefreshCw size={14}/>{schedulesLoading?"Refreshing…":"Refresh schedules"}</button>}/><div className="table-panel"><div className="table-toolbar"><div><h2>Scheduled workflows</h2><p>{schedules.length} schedule trigger{schedules.length===1?"":"s"} in this workspace</p></div><div className="filter-tabs">{["All","Active","Paused"].map(filter=><button key={filter} className={scheduleFilter===filter?"filter-active":""} onClick={()=>setScheduleFilter(filter)}>{filter}</button>)}</div></div>{schedulesError&&<div className="empty-tab" role="alert">{schedulesError}<button className="button-quiet small-button" onClick={()=>void loadSchedules()}><RefreshCw size={13}/> Try again</button></div>}{!schedulesError&&<div className="data-table"><div className="table-row table-head schedule-table-row"><span>WORKFLOW</span><span>STATUS</span><span>REPEAT</span><span>NEXT RUN</span><span>LAST RUN</span></div>{filteredSchedules.map(schedule=><div className="table-row schedule-table-row" key={schedule.id}><span><b>{schedule.workflows?.name||"Unnamed workflow"}</b><small>{schedule.id.slice(0,8)} · {schedule.timezone||"Timezone not set"}</small></span><span><i className={schedule.enabled?"status-success":"status-failed"}/>{schedule.enabled?"Active":"Paused"}</span><span>{schedule.schedule_cron||"Schedule not configured"}</span><span>{schedule.next_run_at?new Date(schedule.next_run_at).toLocaleString():"Not scheduled"}</span><span>{schedule.last_run_at?new Date(schedule.last_run_at).toLocaleString():"Never"}</span></div>)}</div>}{!schedulesLoading&&!schedulesError&&filteredSchedules.length===0&&<div className="empty-tab">{schedules.length===0?"No scheduled workflows found.":"No schedules match this filter."}</div>}{schedulesLoading&&schedules.length===0&&<div className="empty-tab">Loading your schedules…</div>}</div><div className="notice-panel"><CalendarClock size={18}/><div><b>Schedule monitor</b><p>This page is read-only for now. It shows saved schedule triggers from your workspace; pause and cancel controls are not enabled yet.</p></div></div></>}
 
         {activeView==="Executions"&&<><PageHeading eyebrow="OBSERVABILITY" title="Executions" description="Inspect workflow runs, review redacted step and checkpoint logs, and retry failed runs."/><ExecutionsPanel/></>}
 
