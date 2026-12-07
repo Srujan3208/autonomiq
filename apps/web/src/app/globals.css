@@ -1766,3 +1766,5 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
  .page-heading{align-items:flex-start;flex-direction:column;gap:12px}
  .page-heading-actions{width:100%;display:flex;flex-wrap:wrap;gap:8px}
 }
+
+.schedule-table-row{grid-template-columns:1.4fr .65fr 1fr 1.2fr 1.2fr;min-width:820px}.data-table:has(.schedule-table-row){overflow-x:auto}
