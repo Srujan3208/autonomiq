@@ -218,6 +218,7 @@ export default function AIBuilderPage() {
   const [accountLabel, setAccountLabel] = useState("Workspace member");
   const [accepting, setAccepting] = useState(false);
   const [acceptanceStage, setAcceptanceStage] = useState<"publishing" | "sending" | null>(null);
+  const [sendProgress, setSendProgress] = useState<{percent:number;completedSteps:number;totalSteps:number;currentStep:string;deliveryState:string}>({percent:0,completedSteps:0,totalSteps:0,currentStep:"Queued",deliveryState:"queued"});
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<string,string>>({});
   const [dynamicClarificationAnswers, setDynamicClarificationAnswers] = useState<Record<string,Record<string,string>>>({});
   const [emailSchedules, setEmailSchedules] = useState<Record<string,string>>({});
@@ -566,6 +567,7 @@ export default function AIBuilderPage() {
       const workflowId = data.workflow?.id || data.workflowId || plan.workflowId;
       let runId: string | undefined, runStatus = "queued", runError = "";
       if (sendNow) {
+        setSendProgress({percent:0,completedSteps:0,totalSteps:0,currentStep:"Queued",deliveryState:"queued"});
         setAcceptanceStage("sending");
         if (!workflowId) throw new Error("Workflow was approved but no workflow ID was returned.");
         const runResponse = await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId,input:{},triggerType:"manual"})}).catch(() => null);
@@ -577,16 +579,33 @@ export default function AIBuilderPage() {
         if (runId && !["succeeded","failed"].includes(runStatus)) {
           for (let attempt=0; attempt<60; attempt++) {
             await new Promise(resolve=>window.setTimeout(resolve,1000));
-            const statusResponse = await fetch("/api/runs?runId="+encodeURIComponent(runId),{cache:"no-store"}).catch(() => null);
-            if (!statusResponse) continue;
-            const statusData = await statusResponse.json().catch(()=>({}));
-            const runs = Array.isArray(statusData.runs) ? statusData.runs as { id?: string; status?: string; error?: { message?: string } | string }[] : [];
-            const current = runs.find(item=>String(item.id)===runId);
-            if (current) { runStatus=String(current.status || runStatus); runError=typeof current.error==="string"?current.error:current.error?.message||""; }
+            const [statusResponse, detailResponse] = await Promise.all([
+              fetch("/api/runs?runId="+encodeURIComponent(runId),{cache:"no-store"}).catch(() => null),
+              fetch("/api/runs/"+encodeURIComponent(runId),{cache:"no-store"}).catch(() => null)
+            ]);
+            if (statusResponse) {
+              const statusData = await statusResponse.json().catch(()=>({}));
+              const runs = Array.isArray(statusData.runs) ? statusData.runs as { id?: string; status?: string; error?: { message?: string } | string }[] : [];
+              const current = runs.find(item=>String(item.id)===runId);
+              if (current) { runStatus=String(current.status || runStatus); runError=typeof current.error==="string"?current.error:current.error?.message||""; }
+            }
+            if (detailResponse?.ok) {
+              const detailData = await detailResponse.json().catch(()=>({}));
+              const progress = detailData?.detail?.progress;
+              if (progress) setSendProgress({
+                percent:Math.max(0,Math.min(99,Number(progress.percent)||0)),
+                completedSteps:Number(progress.completedSteps)||0,
+                totalSteps:Number(progress.totalSteps)||0,
+                currentStep:String(progress.currentStep||"Processing"),
+                deliveryState:String(progress.deliveryState||runStatus)
+              });
+            }
             if (["succeeded","failed"].includes(runStatus)) break;
           }
         }
       }
+      if (sendNow && runStatus === "succeeded") setSendProgress(previous=>({...previous,percent:100,deliveryState:"verified",currentStep:"Email sent and verified"}));
+      if (sendNow && runStatus === "failed") setSendProgress(previous=>({...previous,deliveryState:"failed",currentStep:"Email delivery failed"}));
       const next = {...plan,accepted:true,activated:activate || plan.activated,workflowId,runId};
       if (result?.draftId === draftId) setResult(next);
       setMessages(old => old.map(m => m.plan?.draftId === draftId ? {...m,plan:next} : m));
@@ -809,9 +828,14 @@ export default function AIBuilderPage() {
                         <b>{m.plan!.steps?.length||0} workflow steps</b>
                         <span>{m.plan!.integrations?.length||0} connected services detected</span>
                       </div>}
+                      {m.plan!.draftId && acceptanceStage === "sending" && accepting && <div className="builder-send-progress" role="status" aria-live="polite">
+                        <div className="builder-send-progress-label"><b>{sendProgress.percent}% complete</b><span>{sendProgress.completedSteps}/{sendProgress.totalSteps || "—"} steps</span></div>
+                        <div className="builder-send-progress-track" role="progressbar" aria-label="Email workflow progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={sendProgress.percent}><i style={{width:sendProgress.percent+"%"}}/></div>
+                        <small>{sendProgress.deliveryState === "verified" ? "Email sent and verified" : sendProgress.deliveryState === "sending" ? "Sending email…" : sendProgress.currentStep.replaceAll("_"," ")}</small>
+                      </div>}
                       {m.plan!.draftId && <div className="builder-plan-actions">
                         <button type="button" disabled={accepting||m.plan!.accepted} onClick={()=>void acceptDraft(false,false,m.plan!)}>{accepting?"Saving…":m.plan!.accepted?"Saved to Workflows":"Save workflow draft"}</button>
-                        <button type="button" disabled={accepting||m.plan!.activated} onClick={()=>void acceptDraft(true,Boolean(m.plan!.emailDraft&&m.plan!.emailDraft.schedule==="now"),m.plan!)}>{accepting?(acceptanceStage==="sending"?"Sending email…":"Publishing…"):m.plan!.activated?(m.plan!.emailDraft?"Approved & scheduled":"Published & active"):m.plan!.emailDraft?(m.plan!.emailDraft.schedule==="now"?"Approve & send email":"Approve & schedule email"):"Publish & activate workflow"}</button>
+                        <button type="button" disabled={accepting||m.plan!.activated} onClick={()=>void acceptDraft(true,Boolean(m.plan!.emailDraft&&m.plan!.emailDraft.schedule==="now"),m.plan!)}>{accepting?(acceptanceStage==="sending"?"Sending · "+sendProgress.percent+"%":"Publishing…"):m.plan!.activated?(m.plan!.emailDraft?"Approved & scheduled":"Published & active"):m.plan!.emailDraft?(m.plan!.emailDraft.schedule==="now"?"Approve & send email":"Approve & schedule email"):"Publish & activate workflow"}</button>
                       </div>}
 
                     </div>}
