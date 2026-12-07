@@ -212,3 +212,14 @@
  .builder-gmail-schedule{grid-template-columns:1fr!important}
  .builder-plan-actions button{font-size:11px!important}
 }
+
+
+/* Live send progress shown directly on the AI Builder email approval card. */
+.builder-send-progress{display:grid;gap:7px;margin:10px 0 2px;padding:11px 12px;border:1px solid rgba(100,135,220,.28);border-radius:10px;background:rgba(35,52,100,.18);min-width:0}
+.builder-send-progress-label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;color:var(--text-primary,#eef3ff)}
+.builder-send-progress-label b{font-size:12px;font-variant-numeric:tabular-nums}
+.builder-send-progress-label span{font-size:10px;color:var(--text-muted,#aab6d0);font-variant-numeric:tabular-nums}
+.builder-send-progress-track{height:7px;overflow:hidden;border-radius:99px;background:rgba(130,150,195,.18)}
+.builder-send-progress-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#596bff,#42d9c3);transition:width .4s ease}
+.builder-send-progress>small{font-size:10px;line-height:1.45;color:var(--text-muted,#aab6d0);text-transform:capitalize}
+@media(max-width:600px){.builder-send-progress{padding:10px}.builder-send-progress-label b{font-size:11px}}
