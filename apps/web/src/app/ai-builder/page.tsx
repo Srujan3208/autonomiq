@@ -591,13 +591,22 @@ export default function AIBuilderPage() {
             }
             if (detailResponse?.ok) {
               const detailData = await detailResponse.json().catch(()=>({}));
-              const progress = detailData?.detail?.progress;
-              if (progress) setSendProgress({
-                percent:Math.max(0,Math.min(99,Number(progress.percent)||0)),
-                completedSteps:Number(progress.completedSteps)||0,
-                totalSteps:Number(progress.totalSteps)||0,
-                currentStep:String(progress.currentStep||"Processing"),
-                deliveryState:String(progress.deliveryState||runStatus)
+              const detail = detailData?.detail;
+              const progress = detail?.progress || {};
+              const steps = Array.isArray(detail?.steps) ? detail.steps as {node_id?:string;status?:string;started_at?:string|null}[] : [];
+              const completedFromSteps = steps.filter(step=>step.status==="succeeded"||step.status==="skipped").length;
+              const failedStep = steps.find(step=>step.status==="failed");
+              const runningStep = steps.filter(step=>step.status==="running").sort((a,b)=>String(b.started_at||"").localeCompare(String(a.started_at||"")))[0];
+              const completedSteps = Math.max(Number(progress.completedSteps)||0,completedFromSteps);
+              const totalSteps = Math.max(Number(progress.totalSteps)||0,steps.length);
+              const calculatedPercent = totalSteps>0 ? Math.round(completedSteps/totalSteps*100) : Number(progress.percent)||0;
+              const percent = runStatus==="succeeded" ? 100 : Math.max(0,Math.min(99,calculatedPercent));
+              setSendProgress({
+                percent,
+                completedSteps,
+                totalSteps,
+                currentStep:String(runningStep?.node_id||failedStep?.node_id||progress.currentStep||"Processing"),
+                deliveryState:runStatus==="failed"||failedStep ? "failed" : String(progress.deliveryState||runStatus)
               });
             }
             if (["succeeded","failed"].includes(runStatus)) break;
