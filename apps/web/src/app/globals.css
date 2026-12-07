@@ -1774,3 +1774,14 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 .schedule-delete-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:0 0 auto;min-height:28px;padding:0 8px;border:1px solid #633541;border-radius:6px;background:#24141b;color:#ff9ba9;font-size:10px;cursor:pointer;white-space:nowrap}
 .schedule-delete-button:hover:not(:disabled){background:#3a1b27;border-color:#a64a60;color:#ffd4da}
 .schedule-delete-button:disabled{opacity:.55;cursor:wait}
+
+/* Live execution progress: values are derived from persisted workflow steps, not elapsed-time estimates. */
+.execution-progress{display:grid;gap:5px;margin-top:6px;width:min(100%,330px)}
+.execution-progress-label{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#c9d4ee;font-size:10px}
+.execution-progress-label b{font-size:11px;color:#e8edff}.execution-progress-label span{color:#8e9dbc;font-variant-numeric:tabular-nums}
+.execution-progress-track{height:6px;overflow:hidden;border-radius:99px;background:#202b45;box-shadow:inset 0 0 0 1px #34415f}
+.execution-progress-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4d65ff,#35fee4);transition:width .35s ease}
+.execution-progress-stage{color:#9aa8c7;font-size:9px;text-transform:capitalize}
+.execution-delivery-ok,.execution-delivery-failed{display:inline-flex;margin-top:6px;font-size:9px;font-weight:700}
+.execution-delivery-ok{color:#83ead5}.execution-delivery-failed{color:#ff9cab}
+@media(max-width:640px){.execution-row{align-items:flex-start;flex-wrap:wrap}.execution-main{flex-basis:100%}.execution-meta{margin-left:19px;justify-items:start}.execution-progress{width:100%}.execution-actions{margin-left:auto}}
