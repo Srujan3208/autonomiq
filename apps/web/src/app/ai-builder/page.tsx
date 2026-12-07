@@ -840,6 +840,7 @@ export default function AIBuilderPage() {
                         <div className="builder-send-progress-label"><b>{sendProgress.percent}% complete</b><span>{sendProgress.completedSteps}/{sendProgress.totalSteps || "—"} steps</span></div>
                         <div className="builder-send-progress-track" role="progressbar" aria-label="Email workflow progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={sendProgress.percent}><i style={{width:sendProgress.percent+"%"}}/></div>
                         <small>{sendProgress.deliveryState === "verified" ? "Email sent and verified" : sendProgress.deliveryState === "sending" ? "Sending email…" : sendProgress.currentStep.replaceAll("_"," ")}</small>
+                        <small className="builder-send-progress-background">This run is saved on the server. You can close this page; check Activity when you return.</small>
                       </div>}
                       {m.plan!.draftId && <div className="builder-plan-actions">
                         <button type="button" disabled={accepting||m.plan!.accepted} onClick={()=>void acceptDraft(false,false,m.plan!)}>{accepting?"Saving…":m.plan!.accepted?"Saved to Workflows":"Save workflow draft"}</button>
