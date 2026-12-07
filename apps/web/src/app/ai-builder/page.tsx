@@ -560,7 +560,7 @@ export default function AIBuilderPage() {
     setAccepting(true);
     setAcceptanceStage("publishing");
     try {
-      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate}) }).catch(() => null);
+      const response = await fetch("/api/ai/accept", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({draftId,planId:plan?.planId,name:plan?.title,activate,sendNow}) }).catch(() => null);
       if (!response) throw new Error("The workflow service could not be reached. Your generated draft is still saved; check Workflows before retrying.");
       const data = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.error?.message || "Could not save this workflow.");
@@ -570,12 +570,11 @@ export default function AIBuilderPage() {
         setSendProgress({percent:0,completedSteps:0,totalSteps:0,currentStep:"Queued",deliveryState:"queued"});
         setAcceptanceStage("sending");
         if (!workflowId) throw new Error("Workflow was approved but no workflow ID was returned.");
-        const runResponse = await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId,input:{},triggerType:"manual"})}).catch(() => null);
-        if (!runResponse) throw new Error("The workflow was approved, but the execution queue could not be reached. Check Activity before retrying to avoid duplicate sends.");
-        const runData = await runResponse.json().catch(()=>({}));
-        if (!runResponse.ok) throw new Error(runData.error?.message || runData.error || "Email workflow could not be queued.");
-        runId = String(runData.run?.id || runData.runId || "");
-        runStatus = String(runData.run?.status || "queued");
+        // The acceptance API queues the run on the server before responding.
+        // Closing this page after approval therefore cannot cancel queue creation.
+        runId = String(data.run?.id || data.runId || "");
+        runStatus = String(data.run?.status || "queued");
+        if (!runId) throw new Error("Workflow was approved, but the server did not return a queued run. Open Activity before retrying.");
         if (runId && !["succeeded","failed"].includes(runStatus)) {
           for (let attempt=0; attempt<60; attempt++) {
             await new Promise(resolve=>window.setTimeout(resolve,1000));
