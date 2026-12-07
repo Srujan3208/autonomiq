@@ -12,6 +12,15 @@ type Run = {
   started_at?: string | null;
   finished_at?: string | null;
   error?: unknown;
+  progress?: {
+    percent?: number;
+    completedSteps?: number;
+    totalSteps?: number;
+    currentStep?: string | null;
+    currentStepStatus?: string | null;
+    deliveryVerified?: boolean;
+    deliveryState?: string;
+  };
   workflows?: { name?: string | null } | null;
 };
 type RunDetail = { id?: string; run?: { id?: string }; [key: string]: unknown };
@@ -63,6 +72,47 @@ export default function ExecutionsPanel() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Refresh active runs while the Activity panel is mounted. Percentages are calculated
+  // by the workspace-scoped run-detail RPC from actual graph nodes and persisted step states.
+  useEffect(() => {
+    const hasActiveRuns = runs.some(run => run.status === "queued" || run.status === "running");
+    if (!hasActiveRuns) return;
+    const timer = window.setInterval(() => { void load(); }, 2000);
+    return () => window.clearInterval(timer);
+  }, [runs, load]);
+
+  const [runProgress, setRunProgress] = useState<Record<string, Run["progress"]>>({});
+  useEffect(() => {
+    let cancelled = false;
+    const active = runs.filter(run => run.status === "queued" || run.status === "running");
+    if (!active.length) return;
+    const refreshProgress = async () => {
+      const entries = await Promise.all(active.map(async run => {
+        try {
+          const response = await fetch("/api/runs/" + encodeURIComponent(run.id), {
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000),
+          });
+          if (!response.ok) return null;
+          const data = await response.json().catch(() => ({}));
+          const progress = data?.detail?.progress;
+          return progress ? [run.id, progress] as const : null;
+        } catch {
+          return null;
+        }
+      }));
+      if (cancelled) return;
+      setRunProgress(previous => {
+        const next = { ...previous };
+        for (const entry of entries) if (entry) next[entry[0]] = entry[1];
+        return next;
+      });
+    };
+    void refreshProgress();
+    const timer = window.setInterval(() => { void refreshProgress(); }, 2000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [runs]);
 
   const visible = useMemo(
     () => runs.filter(run => filter === "all" || run.status.toLowerCase() === filter),
@@ -149,7 +199,20 @@ export default function ExecutionsPanel() {
           <div className="executions-state"><Loader2 size={22} className="executions-spin"/><b>Loading execution history…</b><span>Retrieving runs from your workspace.</span></div>
         ) : visible.length === 0 ? (
           <div className="executions-state"><Activity size={25}/><b>{runs.length ? "No runs in this filter" : "No executions yet"}</b><span>{runs.length ? "Choose another status to see more runs." : "Run a saved workflow to see its execution history here."}</span></div>
-        ) : visible.map(run => (
+        ) : visible.map(run => {
+          const progress = run.progress || runProgress[run.id];
+          const percent = run.status === "succeeded" ? 100 : Math.max(0, Math.min(100, Number(progress?.percent || 0)));
+          const stepLabel = progress?.currentStep ? String(progress.currentStep).replaceAll("_", " ") : "";
+          const deliveryLabel = progress?.deliveryVerified
+            ? "Email sent and verified"
+            : progress?.deliveryState === "sending"
+              ? "Sending email…"
+              : progress?.deliveryState === "failed" || run.status === "failed"
+                ? "Email not sent"
+                : run.status === "queued"
+                  ? "Waiting for worker"
+                  : stepLabel ? "Working: " + stepLabel : "Processing";
+          return (
           <article className="execution-row" key={run.id}>
             <div className="execution-main">
               <span className={"execution-status-dot status-" + run.status}/>
@@ -157,6 +220,17 @@ export default function ExecutionsPanel() {
                 <b>{run.workflows?.name || "Workflow run"}</b>
                 <small>{run.id}</small>
                 <span><Clock3 size={12}/>{new Date(run.created_at).toLocaleString()} · Version {run.workflow_version}</span>
+                {(run.status === "queued" || run.status === "running") && (
+                  <div className="execution-progress">
+                    <div className="execution-progress-label"><b>{percent}% complete</b><span>{progress?.completedSteps ?? 0}/{progress?.totalSteps ?? "—"} steps</span></div>
+                    <div className="execution-progress-track" role="progressbar" aria-label="Workflow progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+                      <i style={{ width: percent + "%" }}/>
+                    </div>
+                    <small className="execution-progress-stage">{deliveryLabel}</small>
+                  </div>
+                )}
+                {run.status === "succeeded" && <small className="execution-delivery-ok">✓ {progress?.deliveryVerified ? "Email sent and verified" : "Workflow completed"}</small>}
+                {run.status === "failed" && <small className="execution-delivery-failed">✕ {deliveryLabel}</small>}
               </div>
             </div>
             <div className="execution-meta">
@@ -170,7 +244,8 @@ export default function ExecutionsPanel() {
               {run.status === "failed" && <button type="button" className="execution-retry" disabled={!!busy} onClick={() => void retry(run.id)}><RotateCcw size={13}/> Retry</button>}
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
 
       {selected && <div className="execution-modal-backdrop" role="presentation" onClick={() => setSelected(null)}>
