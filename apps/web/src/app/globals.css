@@ -1118,3 +1118,5 @@ body{
 .usage-spin{animation:usage-spin .8s linear infinite}
 @keyframes usage-spin{to{transform:rotate(360deg)}}
 @media(max-width:640px){.usage-plan-panel{padding:17px}.usage-summary-grid{grid-template-columns:1fr}.usage-status{flex-wrap:wrap}.usage-status span{width:100%;margin-left:25px}.usage-plan-top h3{font-size:19px}}
+
+.schedule-table-row{grid-template-columns:1.4fr .65fr 1fr 1.2fr 1.2fr;min-width:820px}.data-table:has(.schedule-table-row){overflow-x:auto}
