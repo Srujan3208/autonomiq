@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { getAuthErrorMessage } from "@/lib/auth-errors";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sparkles } from "lucide-react";
 
 export default function LoginPage() {
@@ -18,13 +19,13 @@ export default function LoginPage() {
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError("");
   try{const supabase=createClient();const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)throw error;await finishLogin();}
-  catch(e){setError(e instanceof Error?e.message:"Unable to sign in. Please try again.");}
+  catch(e){setError(getAuthErrorMessage(e,"signin"));}
   finally{setBusy(false);}
  }
  async function google(){
   setGoogleBusy(true);setError("");
   try{const supabase=createClient();const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+"/auth/callback?next=/"}});if(error)throw error;}
-  catch(e){setError(e instanceof Error?e.message:"Google sign-in is unavailable.");setGoogleBusy(false);}
+  catch(e){setError(getAuthErrorMessage(e,"oauth"));setGoogleBusy(false);}
  }
  return <main className="auth-shell auth-shell-premium"><div className="auth-glow auth-glow-one"/><div className="auth-glow auth-glow-two"/><section className="auth-card auth-card-premium">
   <Link href="/" className="auth-brand"><span>◈</span> AUTONOMIQ</Link>
