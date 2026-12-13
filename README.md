@@ -96,3 +96,9 @@ Issues and pull requests are welcome. See docs/architecture.md before proposing 
 
 ## License
 MIT — see LICENSE.
+
+## Portfolio
+
+Project overview, architecture notes and current implementation status: https://srujan-portfolio-dun.vercel.app/projects/autonomiq/
+
+Author: [Srujan](https://srujan-portfolio-dun.vercel.app/srujan/)
