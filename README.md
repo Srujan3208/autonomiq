@@ -102,3 +102,10 @@ MIT — see LICENSE.
 Project overview, architecture notes and current implementation status: https://srujan-portfolio-dun.vercel.app/projects/autonomiq/
 
 Author: [Srujan](https://srujan-portfolio-dun.vercel.app/srujan/)
+
+## Live deployment
+
+- **Website:** https://autonomiq-nu.vercel.app/
+- **Portfolio overview:** https://srujan-portfolio-dun.vercel.app/projects/autonomiq/
+
+The repository describes a frontend-first prototype. Backend persistence, connected integrations, secure credential storage and real workflow execution must be completed before treating it as a production automation service.
