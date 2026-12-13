@@ -1,48 +1,70 @@
-# AUTONOMIQ
+# AUTONOMIQ — AI-Native Workflow Automation
 
-**AI-native workflow automation.** Build visual workflows, orchestrate autonomous agents, connect APIs, and automate complex work in one open-source platform.
+AUTONOMIQ is an AI-native workflow automation platform concept. Its goal is to let users design workflows visually, connect services and coordinate AI agents to automate multi-step work.
 
-> Project status: frontend-first development. The current workspace is an interactive UI prototype; backend integrations and real workflow execution are not connected yet.
+## Problem it addresses
 
-## Frontend workspace
+Repeated tasks often require moving information between applications, calling APIs and handling decisions step by step. AUTONOMIQ explores a visual, extensible workspace for designing and eventually executing those processes.
 
-The Next.js application currently includes these navigable screens:
+## Main product areas
 
-- **Workflows:** React Flow canvas, draggable nodes, connectable handles, node palette, node inspector, node editing/deletion, workflow rename and draft creation.
-- **AI Agents:** agent overview cards and creation entry points.
-- **Integrations:** searchable connector catalog and local UI selection state.
-- **Executions:** sample run history with status filters and summary metrics.
-- **Templates:** searchable, category-filtered workflow starter gallery.
-- **Credentials:** UI-only credential vault preview. Never enter real secrets; values are not securely stored.
-- **Settings:** general, profile, appearance, security, notifications and plan preference screens.
-- **Help & docs:** product help entry points and repository link.
+- **Workflow canvas:** visual node-based workflow editor built around React Flow.
+- **Node palette:** discover and add workflow building blocks.
+- **Node inspector:** configure selected node properties.
+- **Connections:** connect node handles to express workflow structure.
+- **Workflow editing:** select, edit and delete nodes; rename workflows and create drafts.
+- **AI Agents:** agent overview and creation entry points.
+- **Integrations:** searchable connector catalogue and selection UI.
+- **Executions:** run-history interface with status filters and summary metrics.
+- **Templates:** searchable workflow starter gallery.
+- **Credentials:** credential-vault interface preview.
+- **Settings and Help:** product preferences and help entry points.
 
-All dashboard metrics, sample execution records, agent cards, and connector catalog entries are illustrative frontend data. UI interactions are local to the browser and are not persisted to a backend.
+Important: dashboard metrics, sample runs, connector entries and agent cards are illustrative UI data in the current frontend prototype. They are not evidence of connected services or real execution.
 
-## Technology
+## Technology stack
 
-| Layer | Choice | Status |
+| Technology | Role | Status |
 |---|---|---|
-| Web app | Next.js, React, TypeScript | In development |
-| Workflow canvas | React Flow (@xyflow/react) | Interactive prototype |
-| Styling | Custom CSS design system | Implemented |
-| API | Python, FastAPI, Pydantic | Initial scaffold |
-| Agent orchestration | LangGraph | Planned |
-| Data and auth | Supabase PostgreSQL / Auth | Planned |
-| Local services | Docker Compose | Initial API container |
+| Next.js | Web application framework | Frontend |
+| React + TypeScript | UI and type-safe logic | Frontend |
+| React Flow / `@xyflow/react` | Visual workflow canvas | Implemented UI |
+| Custom CSS | Product design system | Implemented |
+| Python + FastAPI | API service foundation | Initial scaffold |
+| Pydantic | API data validation | Initial scaffold |
+| LangGraph | Agent orchestration | Planned |
+| Supabase PostgreSQL / Auth | Persistence and identity | Planned |
+| Docker Compose | Local service setup | Initial API container |
+| Vercel | Frontend deployment | Deployed |
 
-## Repository layout
+## Architecture direction
 
 ```text
-apps/web/          Next.js workspace and visual workflow editor
-services/api/      FastAPI backend and workflow contracts
-docs/              Architecture and development notes
-infra/             Local container setup
+Web application
+  ├── Workflow editor
+  ├── Agent and integration workspace
+  └── Execution history
+          │
+          ▼
+      API service
+          │
+   Workflow validator
+          │
+   Execution orchestrator
+      ├── Deterministic nodes
+      ├── AI agent nodes
+      └── Integration adapters
+          │
+          ▼
+  Database / queue / external APIs
 ```
 
-## Quick start
+This diagram describes the target architecture, not a claim that all services are currently connected.
 
-### Web app
+## Run locally
+
+### Web application
+
 ```bash
 cd apps/web
 npm install
@@ -51,61 +73,39 @@ npm run dev
 
 Open http://localhost:3000.
 
-### API (optional during frontend-first development)
+### API scaffold
+
 ```bash
 cd services/api
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-# macOS/Linux: source .venv/bin/activate
+# Activate the virtual environment
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-API health: http://localhost:8000/health. Interactive docs: http://localhost:8000/docs.
+API health endpoint: http://localhost:8000/health.
 
-## Design system
-- Obsidian: #05060F
-- Electric Indigo: #283BFF
-- Tropical Mint: #35FEE4
+## Live website
 
-## Frontend-first roadmap
-- [x] Establish product shell and responsive design system
-- [x] Build visual workflow canvas and node palette
-- [x] Add node selection, connection, editing and deletion
-- [x] Add AI Agents, Integrations, Executions and Templates screens
-- [x] Add Credentials, Settings and Help screens
-- [ ] Complete dedicated agent builder and agent testing UI
-- [ ] Add real workflow list, create/save/import/export and version history UI
-- [ ] Add integration detail pages and OAuth connection UX
-- [ ] Add execution detail timeline, logs and retry UX
-- [ ] Add responsive QA, accessibility checks and production build verification
-- [ ] Only after frontend sign-off: connect authentication, persistence, credentials and execution APIs
-
-## Architecture principles
-1. Keep deterministic workflow execution separate from AI agent reasoning.
-2. Validate workflow graphs before execution.
-3. Persist node state transitions so runs can recover after worker restarts.
-4. Use idempotency keys for external side effects where supported.
-5. Keep credentials out of workflow definitions and source control.
-
-## Security note
-The current frontend is a prototype. Credentials are not securely stored, user identity is not authenticated, and execution data is mock content. Do not enter real secrets or treat demo controls as production automation.
-
-## Contributing
-Issues and pull requests are welcome. See docs/architecture.md before proposing architectural changes.
-
-## License
-MIT — see LICENSE.
-
-## Portfolio
-
-Project overview, architecture notes and current implementation status: https://srujan-portfolio-dun.vercel.app/projects/autonomiq/
-
-Author: [Srujan](https://srujan-portfolio-dun.vercel.app/srujan/)
-
-## Live deployment
-
-- **Website:** https://autonomiq-nu.vercel.app/
+- **Application:** https://autonomiq-nu.vercel.app/
 - **Portfolio overview:** https://srujan-portfolio-dun.vercel.app/projects/autonomiq/
 
-The repository describes a frontend-first prototype. Backend persistence, connected integrations, secure credential storage and real workflow execution must be completed before treating it as a production automation service.
+## Security and current limitations
+
+- The current frontend is a prototype; authentication and workflow persistence are not connected.
+- Credential UI is not a secure vault. Never enter real secrets.
+- Sample executions and metrics are illustrative.
+- Real execution requires server-side validation, durable job state, retries, idempotency, audit trails and secure credential handling.
+
+## Roadmap
+
+1. Complete agent builder and agent testing experience.
+2. Add workflow save, import/export and version history.
+3. Implement OAuth connections and integration adapters.
+4. Build execution engine, durable queue and execution logs.
+5. Add secure credentials, authentication and persistence.
+6. Add workflow validation, retries, observability and tests.
+
+## Author
+
+**Srujan** · [GitHub](https://github.com/Srujan3208)
