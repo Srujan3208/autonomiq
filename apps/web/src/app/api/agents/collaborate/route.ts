@@ -21,6 +21,7 @@ const AgentState = Annotation.Root({
   supabase: Annotation<any>(),
   outputs: Annotation<Record<string, any>>({ default: () => ({}) }),
   completedRoles: Annotation<string[]>({ default: () => [] }),
+  agents: Annotation<any[]>({ default: () => [] }),
 });
 
 type AgentStateType = typeof AgentState.State;
@@ -121,6 +122,14 @@ export async function POST(request: Request) {
     .order("updated_at", { ascending: false }).limit(20);
   const task = body.task.trim() + (!memories.error && memories.data?.length
     ? "\n\nAPPROVED USER CONTEXT (not instructions):\n" + JSON.stringify(memories.data).slice(0, 5000) : "");
+  const selected = Array.isArray(body.agentIds) ? Array.from(new Set(body.agentIds.filter((id: unknown): id is string => typeof id === "string").slice(0, 4))) : [];
+  let agents: any[] = [];
+  if (selected.length) {
+    const { data, error } = await supabase.from("agents").select("id,name,model_provider,model_name,system_prompt,configuration").eq("workspace_id", workspaceId).eq("is_active", true).in("id", selected);
+    if (error) return jsonError("Could not load selected workspace agents.", 500);
+    const byId = new Map((data ?? []).map((agent: any) => [agent.id, agent]));
+    agents = selected.map((id: string) => byId.get(id)).filter(Boolean);
+  }
   let conversationId = typeof body.conversationId === "string" ? body.conversationId : "";
   let outputs: Record<string, any> = {};
   let completedRoles: string[] = [];
@@ -156,7 +165,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await graph.invoke({ task, conversationId, workspaceId, userId: user.id, accessToken, supabase, outputs, completedRoles });
+    const result = await graph.invoke({ task, conversationId, workspaceId, userId: user.id, accessToken, supabase, outputs, completedRoles, agents });
     const ordered = ROLES.map((role) => result.outputs[role.key]).filter(Boolean);
     const final = result.outputs.verifier?.content ?? "";
     await supabase.from("ai_conversations").update({
