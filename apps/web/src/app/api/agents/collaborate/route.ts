@@ -134,8 +134,8 @@ export async function POST(request: Request) {
     agents = selected.map((id: string) => byId.get(id)).filter(Boolean);
   }
   let conversationId = typeof body.conversationId === "string" ? body.conversationId : "";
-  let outputs: Record<string, any> = {};
-  let completedRoles: string[] = [];
+  const outputs: Record<string, any> = {};
+  const completedRoles: string[] = [];
 
   if (conversationId) {
     const { data: conversation, error } = await supabase.from("ai_conversations").select("id,metadata")
