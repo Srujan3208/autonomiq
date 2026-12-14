@@ -64,7 +64,7 @@ async function runRole(state: AgentStateType, role: typeof ROLES[number]) {
       }
       const content = getText(data.content ?? data.message ?? data.output);
       if (!content) throw new Error(role.title + " returned an empty result.");
-      const output = { role: role.key, title: role.title, content, provider: data.provider ?? null, model: data.model ?? null };
+      const output = { role: role.key, title: role.title, agentName: "LangGraph " + role.title, content, provider: data.provider ?? null, model: data.model ?? null };
       const { error: saveError } = await state.supabase.from("ai_messages").insert({
         conversation_id: state.conversationId, workspace_id: state.workspaceId, user_id: state.userId,
         role: "assistant", content: { text: content, agentRole: role.key, agentName: "LangGraph " + role.title },
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
     for (const message of messages ?? []) {
       const role = String(message.metadata?.role ?? "");
       if ((ROLES as readonly any[]).some((item) => item.key === role)) {
-        outputs[role] = { role, title: ROLES.find((item) => item.key === role)?.title, content: getText(message.content?.text ?? message.content), provider: message.provider, model: message.model };
+        outputs[role] = { role, title: ROLES.find((item) => item.key === role)?.title, agentName: "LangGraph " + ROLES.find((item) => item.key === role)?.title, content: getText(message.content?.text ?? message.content), provider: message.provider, model: message.model };
         if (!completedRoles.includes(role)) completedRoles.push(role);
       }
     }
