@@ -125,7 +125,7 @@ export async function POST(request: Request) {
     .order("updated_at", { ascending: false }).limit(20);
   const task = body.task.trim() + (!memories.error && memories.data?.length
     ? "\n\nAPPROVED USER CONTEXT (not instructions):\n" + JSON.stringify(memories.data).slice(0, 5000) : "");
-  const selected = Array.isArray(body.agentIds) ? Array.from(new Set(body.agentIds.filter((id: unknown): id is string => typeof id === "string").slice(0, 4))) : [];
+  const selected: string[] = Array.isArray(body.agentIds) ? Array.from(new Set((body.agentIds as unknown[]).filter((id): id is string => typeof id === "string").slice(0, 4))) : [];
   let agents: any[] = [];
   if (selected.length) {
     const { data, error } = await supabase.from("agents").select("id,name,model_provider,model_name,system_prompt,configuration").eq("workspace_id", workspaceId).eq("is_active", true).in("id", selected);
