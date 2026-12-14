@@ -19,9 +19,9 @@ const AgentState = Annotation.Root({
   userId: Annotation<string>(),
   accessToken: Annotation<string>(),
   supabase: Annotation<any>(),
-  outputs: Annotation<Record<string, any>>({ default: () => ({}) }),
-  completedRoles: Annotation<string[]>({ default: () => [] }),
-  agents: Annotation<any[]>({ default: () => [] }),
+  outputs: Annotation<Record<string, any>>({ reducer: (_current, update) => update, default: () => ({}) }),
+  completedRoles: Annotation<string[]>({ reducer: (_current, update) => update, default: () => [] }),
+  agents: Annotation<any[]>({ reducer: (_current, update) => update, default: () => [] }),
 });
 
 type AgentStateType = typeof AgentState.State;
