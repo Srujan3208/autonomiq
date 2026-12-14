@@ -34,6 +34,7 @@ function getText(content: any): string {
 
 async function runRole(state: AgentStateType, role: typeof ROLES[number]) {
   if (state.completedRoles.includes(role.key)) return {};
+  const agent = state.agents[ROLES.findIndex((item) => item.key === role.key)] ?? null;
   const previous = ROLES.filter((item) => state.outputs[item.key])
     .map((item) => "### " + item.title + "\n" + state.outputs[item.key].content).join("\n\n");
   const system = [
@@ -49,8 +50,10 @@ async function runRole(state: AgentStateType, role: typeof ROLES[number]) {
       const { data, error } = await state.supabase.functions.invoke("model-gateway", {
         body: {
           workspaceId: state.workspaceId, userId: state.userId,
+          ...(agent?.model_provider ? { provider: agent.model_provider } : {}),
+          ...(agent?.model_name ? { model: agent.model_name } : {}),
           messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
-          task: "chat", mode: "auto", temperature: 0.2, maxTokens: role.key === "verifier" ? 2200 : 1600,
+          task: "chat", mode: "auto", temperature: Number(agent?.configuration?.temperature ?? 0.2), maxTokens: Math.min(3000, Math.max(300, Number(agent?.configuration?.maxTokens ?? (role.key === "verifier" ? 2200 : 1600)))),
         },
         headers: { Authorization: "Bearer " + state.accessToken },
       });
@@ -65,7 +68,7 @@ async function runRole(state: AgentStateType, role: typeof ROLES[number]) {
       }
       const content = getText(data.content ?? data.message ?? data.output);
       if (!content) throw new Error(role.title + " returned an empty result.");
-      const output = { role: role.key, title: role.title, agentName: "LangGraph " + role.title, content, provider: data.provider ?? null, model: data.model ?? null };
+      const output = { role: role.key, title: role.title, agentName: agent?.name ?? ("Built-in " + role.title), content, provider: data.provider ?? null, model: data.model ?? null };
       const { error: saveError } = await state.supabase.from("ai_messages").insert({
         conversation_id: state.conversationId, workspace_id: state.workspaceId, user_id: state.userId,
         role: "assistant", content: { text: content, agentRole: role.key, agentName: "LangGraph " + role.title },
