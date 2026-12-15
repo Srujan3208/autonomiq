@@ -24,6 +24,22 @@ function createNonce() {
 }
 
 function buildContentSecurityPolicy(nonce: string) {
+  // The Supabase SDK uses NEXT_PUBLIC_SUPABASE_URL for Auth, REST, Storage,
+  // Functions and Realtime. Keep the browser policy aligned with that same
+  // configured origin so production traffic can pass through the Cloudflare
+  // edge proxy without opening connect-src to arbitrary hosts.
+  let supabaseHttpsOrigin = "https://bfcqbiewvpngscjybosp.supabase.co";
+  let supabaseWssOrigin = "wss://bfcqbiewvpngscjybosp.supabase.co";
+  try {
+    const configuredBackend = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || supabaseHttpsOrigin);
+    if (configuredBackend.protocol === "https:") {
+      supabaseHttpsOrigin = configuredBackend.origin;
+      supabaseWssOrigin = `wss://${configuredBackend.host}`;
+    }
+  } catch {
+    // Retain the known Supabase origin if configuration is malformed.
+  }
+
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,
@@ -32,10 +48,10 @@ function buildContentSecurityPolicy(nonce: string) {
     `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
     `style-src-elem 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
     "style-src-attr 'unsafe-inline'",
-    "img-src 'self' data: blob: https://bfcqbiewvpngscjybosp.supabase.co https://avatars.githubusercontent.com https://lh3.googleusercontent.com",
+    \`img-src 'self' data: blob: ${supabaseHttpsOrigin} https://avatars.githubusercontent.com https://lh3.googleusercontent.com\`,
     "font-src 'self' data: https://fonts.gstatic.com",
-    "connect-src 'self' https://bfcqbiewvpngscjybosp.supabase.co wss://bfcqbiewvpngscjybosp.supabase.co https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com",
-    "frame-src 'self' https://accounts.google.com https://bfcqbiewvpngscjybosp.supabase.co",
+    \`connect-src 'self' ${supabaseHttpsOrigin} ${supabaseWssOrigin} https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com\`,
+    \`frame-src 'self' https://accounts.google.com ${supabaseHttpsOrigin}\`,
     "frame-ancestors 'self'",
     "object-src 'none'",
     "base-uri 'self'",
