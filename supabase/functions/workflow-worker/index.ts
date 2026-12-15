@@ -94,7 +94,8 @@ function deduplicateSourceLinks(content:string){
  return {body,removed};
 }
 function assertFinalEmailContent(content:string,label:string){
- const text=String(content??"").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;/g,"'").replace(/\s+/g," ").trim();
+ // Validate text without decoding arbitrary HTML entities; a second decode can reactivate escaped markup downstream.
+ const text=String(content??"").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\s+/g," ").trim();
  if(!text)throw new Error(label+" is empty; no email was sent.");
  if(/(?:preview\s+only|this\s+is\s+not\s+the\s+final\s+(?:message|email|content)|final\s+(?:email\s+)?content\s+will\s+be\s+generated|will\s+be\s+generated\s+from\s+.*(?:results|evidence).*(?:when|after)\s+this\s+workflow\s+runs|will\s+insert\s+the\s+result|insert(?:ed)?\s+here|placeholder\s+content|\bTODO\b|\bTBD\b|lorem ipsum|\{\{\s*[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+\s*\}\})/i.test(text)){
   throw new Error(label+" contains preview text or unresolved workflow output; incomplete emails are blocked before delivery.");
