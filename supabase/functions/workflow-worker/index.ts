@@ -312,6 +312,17 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
   }, usage: { provider: result.provider, model: result.model, requestId: result.requestId,
     usageRecorded: result.usageRecorded, usageFinalized: result.usageFinalized, fallbackCount: result.fallbackCount } };
 }
+async function resolveArtifactReference(value:any,workspaceId:string){
+ if(!value||typeof value!=="object")return null;
+ const bucket=String(value.bucket||"autonomiq-artifacts"),path=String(value.path||"");
+ if(path){if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Artifact is not private to this workspace");return {...value,bucket,path};}
+ const artifactId=String(value.artifactId||value.id||"");
+ if(!/^[0-9a-f-]{36}$/i.test(artifactId))return null;
+ const {data,error}=await admin.from("workspace_artifacts").select("id,storage_path,file_name,mime_type,status").eq("id",artifactId).eq("workspace_id",workspaceId).maybeSingle();
+ if(error||!data||data.status!=="ready"||!data.storage_path)throw new Error("Requested artifact is not ready or is not available in this workspace");
+ if(!data.storage_path.startsWith(workspaceId+"/artifacts/"))throw new Error("Artifact storage path is outside this workspace");
+ return {bucket:"autonomiq-artifacts",path:data.storage_path,fileName:data.file_name,mimeType:data.mime_type};
+}
 async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:string,requestedBy?:string|null,requestPlanId?:string|null){
  const cfg=node.data?.config||{};let integrationId=String(cfg.integrationId||"");const action=String(cfg.action||"");
  let {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
@@ -633,7 +644,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    const base64Bytes=(bytes:Uint8Array)=>{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
   const base64Text=(value:string)=>base64Bytes(new TextEncoder().encode(value));
   const crlf=String.fromCharCode(13,10),encodedSubject="=?UTF-8?B?"+base64Text(subject)+"?=",html=buildHtmlEmail(body,subject);
-  const collectedArtifacts=Object.values(workflowOutputs).flatMap((value:any)=>value?.artifact?[value.artifact]:(Array.isArray(value?.artifacts)?value.artifacts:[]));const explicitAttachments=Array.isArray(payload.attachments)?payload.attachments:(payload.artifact?[payload.artifact]:(incoming?.artifact?[incoming.artifact]:[]));const validExplicitAttachments=explicitAttachments.filter((item:any)=>item?.bucket&&item?.path);const attachments:any[]=(validExplicitAttachments.length?validExplicitAttachments:collectedArtifacts).filter((item:any,index:number,all:any[])=>item?.bucket&&item?.path&&all.findIndex((other:any)=>other?.bucket===item.bucket&&other?.path===item.path)===index);if(explicitAttachments.length&&!attachments.length)throw new Error("The requested email attachment was not generated; refusing to send without it");
+  const collectedArtifacts=Object.values(workflowOutputs).flatMap((value:any)=>value?.artifact?[value.artifact]:(Array.isArray(value?.artifacts)?value.artifacts:[]));const explicitAttachments=Array.isArray(payload.attachments)?payload.attachments:(payload.artifact?[payload.artifact]:(incoming?.artifact?[incoming.artifact]:[]));const resolvedExplicitAttachments=await Promise.all(explicitAttachments.map((item:any)=>resolveArtifactReference(item,workspaceId)));const validExplicitAttachments=resolvedExplicitAttachments.filter((item:any)=>item?.bucket&&item?.path);const attachments:any[]=(validExplicitAttachments.length?validExplicitAttachments:collectedArtifacts).filter((item:any,index:number,all:any[])=>item?.bucket&&item?.path&&all.findIndex((other:any)=>other?.bucket===item.bucket&&other?.path===item.path)===index);if(explicitAttachments.length&&!attachments.length)throw new Error("The requested email attachment was not generated; refusing to send without it");
   if(attachments.length>5)throw new Error("Gmail supports at most five workflow attachments");
   const alternativeBoundary="AUTONOMIQ_ALT_"+crypto.randomUUID().replaceAll("-","");
   const alternativeParts=["--"+alternativeBoundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+alternativeBoundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(html).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+alternativeBoundary+"--"];
@@ -660,7 +671,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw};method="POST";
 }
   if(action==="drive.upload"){
-   const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   const rawArtifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   const artifact=await resolveArtifactReference(rawArtifact,workspaceId);
    if(!artifact)throw new Error("Google Drive upload requires a generated AUTONOMIQ artifact");
    const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
    if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Drive upload artifact is not owned by this workspace");
@@ -696,7 +708,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  if(action==="telegram.sendPhoto"||action==="telegram.sendDocument"){
   const chatId=String(payload.chatId??payload.chat_id??"").trim();
-  const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+  const rawArtifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+  const artifact=await resolveArtifactReference(rawArtifact,workspaceId);
   if(!chatId||!artifact)throw new Error("Telegram media send requires chatId and a generated artifact");
   const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
   if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Telegram media artifact is not owned by this workspace");
