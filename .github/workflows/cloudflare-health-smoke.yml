@@ -1,0 +1,32 @@
+name: AUTONOMIQ Cloudflare Worker health check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check production Cloudflare Worker health
+        shell: bash
+        run: |
+          response=$(mktemp)
+          status=$(curl --silent --show-error --max-time 15 --output "$response" --write-out "%{http_code}" "https://autonomiq-edge.trean-ai-edge.workers.dev/health")
+          echo "Cloudflare Worker health HTTP $status"
+          cat "$response"
+          if [ "$status" = "200" ]; then
+            grep -q '"ok":true' "$response"
+            grep -q '"service":"autonomiq-edge"' "$response"
+            echo "Cloudflare Worker is healthy."
+            exit 0
+          fi
+          if [ "$status" = "429" ] && grep -q '1027' "$response"; then
+            echo "::error::Workers Free daily request allowance is exhausted (Cloudflare Error 1027). Upgrade the Workers plan before restoring this Worker as the production Supabase URL."
+            exit 1
+          fi
+          echo "::error::Unexpected Cloudflare Worker health response."
+          exit 1

@@ -1,0 +1,134 @@
+name: AUTONOMIQ distributed capacity test
+
+on:
+  pull_request:
+    branches: [feature/autonomiq-universal-agent]
+    paths:
+      - "tests/load/**"
+      - ".github/workflows/load-test.yml"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Exact dedicated AUTONOMIQ capacity preview URL"
+        required: true
+        type: string
+      total_vus:
+        description: "Total concurrent virtual users across 10 runners"
+        required: true
+        default: "10000"
+        type: choice
+        options: ["1000", "5000", "10000"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autonomiq-capacity-test
+  cancel-in-progress: true
+
+jobs:
+  k6-capacity-test:
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Resolve and validate isolated preview target
+        id: target
+        env:
+          INPUT_URL: ${{ inputs.base_url }}
+          TOTAL_VUS_INPUT: ${{ inputs.total_vus }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="$INPUT_URL"
+            TOTAL_VUS="$TOTAL_VUS_INPUT"
+          else
+            TARGET="https://autonomiq-git-capacity-next16-16434f-srujan3208-2877s-projects.vercel.app"
+            TOTAL_VUS="10000"
+          fi
+          case "$TOTAL_VUS" in 1000|5000|10000) ;; *) echo "Unsupported total VU count"; exit 1 ;; esac
+          VUS_PER_SHARD=$((TOTAL_VUS / 10))
+          case "$VUS_PER_SHARD" in 100|500|1000) ;; *) echo "Invalid per-runner VU count"; exit 1 ;; esac
+          node -e 'const u=new URL(process.argv[1]); if(u.protocol!=="https:" || u.hostname!=="autonomiq-git-capacity-next16-16434f-srujan3208-2877s-projects.vercel.app" || u.username || u.password) { console.error("Only the dedicated AUTONOMIQ preview host is allowed."); process.exit(1); } console.log("Validated preview:",u.origin)' "$TARGET"
+          echo "base_url=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "total_vus=$TOTAL_VUS" >> "$GITHUB_OUTPUT"
+          echo "vus_per_shard=$VUS_PER_SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for preview deployment
+        env:
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+        run: |
+          for attempt in $(seq 1 30); do
+            status=$(curl -sS -o /dev/null -w "%{http_code}" "$BASE_URL/login" || true)
+            if [ "$status" = "200" ]; then echo "Preview is ready"; exit 0; fi
+            echo "Preview not ready yet (HTTP $status); retry $attempt/30"
+            sleep 10
+          done
+          echo "Preview did not become ready in 5 minutes"; exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Record runner egress identity
+        env:
+          SHARD_ID: ${{ matrix.shard }}
+        run: |
+          IP=$(curl -fsS https://api.ipify.org || echo unknown)
+          echo "$IP" > "runner-egress-$SHARD_ID.txt"
+          echo "Capacity shard $SHARD_ID egress IP: $IP"
+
+      - name: Run this distributed capacity shard
+        id: k6
+        continue-on-error: true
+        env:
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+          MAX_VUS: ${{ steps.target.outputs.vus_per_shard }}
+          SHARD_ID: ${{ matrix.shard }}
+        run: k6 run --summary-export="load-test-summary-${SHARD_ID}.json" tests/load/autonomiq-capacity.js
+
+      - name: Upload shard evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomiq-capacity-shard-${{ matrix.shard }}
+          path: |
+            load-test-summary-${{ matrix.shard }}.json
+            runner-egress-${{ matrix.shard }}.txt
+          if-no-files-found: ignore
+
+  aggregate:
+    needs: k6-capacity-test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all shard evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: autonomiq-capacity-shard-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Aggregate and enforce 10k acceptance criteria
+        env:
+          TOTAL_VUS: ${{ github.event_name == 'workflow_dispatch' && inputs.total_vus || '10000' }}
+        run: node tests/load/aggregate-summaries.mjs artifacts "$TOTAL_VUS"
+
+      - name: Upload aggregate capacity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomiq-capacity-aggregate-report
+          path: |
+            capacity-aggregate.json
+            capacity-aggregate.md
+          if-no-files-found: ignore

@@ -18,11 +18,13 @@ The Worker only proxies these Supabase API prefixes: `/auth/v1/`, `/rest/v1/`, `
 
 It forwards Supabase authorization and API-key headers, preserves request methods and streaming response bodies, and does not cache private API traffic. The Worker does not hold a service-role key.
 
-## Important rollout status
+## Production integration status
 
-The Worker is deployed to workers.dev, but AUTONOMIQ production traffic has **not** been switched to it. The Cloudflare account currently has no managed DNS zone for an AUTONOMIQ domain. Do not change the production Supabase URL until a custom API hostname (recommended: `api.autonomiq.<your-domain>`) is added and verified, and the frontend/server-side Supabase clients plus Realtime/WebSocket behavior have passed staging tests.
+The Vercel **production** environment variable `NEXT_PUBLIC_SUPABASE_URL` now points directly to `https://bfcqbiewvpngscjybosp.supabase.co` as a temporary recovery measure. The Cloudflare Worker origin is preserved separately in `NEXT_PUBLIC_SUPABASE_EDGE_URL` and is not currently in the active application request path.
 
-For production, use a custom hostname under a Cloudflare-managed zone rather than relying on the account's workers.dev hostname. Add the actual production and preview origins to the Worker allowlist only when those origins are known and controlled.
+The Worker health endpoint returned HTTP 429 / Error 1027 because the Workers Free daily request allowance was exhausted. Do not restore the Worker as the primary Supabase URL until the account is on Workers Paid, the Worker health check returns HTTP 200, and Auth, RLS-protected REST, Storage uploads/downloads, Edge Functions, Realtime/WebSocket behavior, CORS and rollback have passed staging tests.
+
+The Worker still uses its `workers.dev` hostname. A custom API hostname under a Cloudflare-managed AUTONOMIQ DNS zone remains recommended before the Worker is restored.
 
 ## Deployment configuration
 
