@@ -34,9 +34,24 @@ It intentionally does not need a service-role key or a stored user credential. C
 
 ## Capacity and performance validation
 
-Use `tests/load/cloudflare-edge.k6.js` with k6. Begin with the health endpoint to measure the edge itself. Then run an authenticated upstream check with a dedicated short-lived test user token and a safe read-only path. Do not use write endpoints, send email, execute workflows, or trigger paid model calls in load tests.
+Use `tests/load/cloudflare-edge.k6.js`. The script intentionally has no implicit target URL and refuses to start unless an authenticated, read-only Supabase REST query passes its preflight.
 
-Suggested staged VU targets: 100, 500, 1,000, 2,500, 5,000, then 10,000. Review p50/p95/p99 latency, error rate, Cloudflare Worker errors/CPU, Supabase connection/compute pressure, and any rate-limit responses. A 10,000-VU run is not a capacity guarantee unless the complete authenticated application path is tested and meets agreed SLOs.
+Required environment variables:
+
+- `EDGE_BASE_URL`: explicit HTTPS URL of the test Worker or staging hostname. Do not point it at production without a separately approved maintenance/load-test window.
+- `SUPABASE_ANON_KEY`: public/anon key for the test Supabase environment.
+- `TEST_ACCESS_TOKENS`: JSON array of dedicated test-user access tokens. Use distinct test users where possible; never use a real customer's token.
+- `UPSTREAM_READ_PATH`: explicit read-only `/rest/v1/<table>?select=<column>&limit=1` query against a table that test users may read under normal RLS.
+
+Example (use test-environment values only):
+
+```bash
+k6 run tests/load/cloudflare-edge.k6.js
+```
+
+Set the variables in the shell or CI secret store before running. Never commit tokens or API keys. The script checks edge health plus an authenticated read-only REST request; it does not send email, execute workflows, write rows or invoke paid model providers.
+
+Suggested staged VU targets: 100, 500, 1,000, 2,500, 5,000, then 10,000. Review p50/p95/p99 latency, error rate, Cloudflare Worker errors/CPU, Supabase connection/compute pressure, and rate-limit responses. A 10,000-VU test of this read-only path is **not** proof that 10,000 users can concurrently run AI workflows; workflow capacity needs a separate representative test with controlled provider mocks/quotas and queue/worker observability.
 
 ## Security notes
 
@@ -45,4 +60,4 @@ Suggested staged VU targets: 100, 500, 1,000, 2,500, 5,000, then 10,000. Review 
 - Preserve JWT verification and Row Level Security in Supabase.
 - Restrict CORS to known AUTONOMIQ origins.
 - Add a custom domain and origin policy before production cutover.
-- Load-test only with a dedicated test account and read-only requests.
+- Load-test only with dedicated test accounts and read-only requests.
