@@ -54,7 +54,7 @@ export default {
         service: "autonomiq-edge",
         upstream: "supabase",
         cache: "disabled"
-      }, { headers: corsHeaders });
+      }, { headers: { ...Object.fromEntries(corsHeaders), "Cache-Control": "no-store" } });
     }
 
     if (origin && !ALLOWED_ORIGINS.has(origin)) {
@@ -108,6 +108,16 @@ export default {
       });
 
       const upstreamResponse = await fetch(upstreamRequest);
+
+      // Realtime uses WebSocket upgrades; preserve the upgraded socket instead
+      // of wrapping it in a normal streaming Response.
+      if (upstreamResponse.webSocket) {
+        return new Response(null, {
+          status: 101,
+          webSocket: upstreamResponse.webSocket
+        });
+      }
+
       const responseHeaders = new Headers(upstreamResponse.headers);
 
       for (const [key, value] of corsHeaders.entries()) {
