@@ -79,9 +79,8 @@ const base = (__ENV.BASE_URL || "").replace(/\/$/, "");
 if (!base) throw new Error("BASE_URL is required.");
 if (!allowedVus.includes(maxVus)) throw new Error("MAX_VUS must be one of: " + allowedVus.join(", "));
 
-const target = new URL(base);
-const allowedHost = "autonomiq-git-test-autonomiq-load-200-srujan3208-2877s-projects.vercel.app";
-if (target.protocol !== "https:" || target.hostname !== allowedHost || target.username || target.password) {
+const allowedBase = "https://autonomiq-git-test-autonomiq-load-200-srujan3208-2877s-projects.vercel.app";
+if (base !== allowedBase) {
   throw new Error("Only the dedicated AUTONOMIQ load-test preview host is permitted.");
 }
 
