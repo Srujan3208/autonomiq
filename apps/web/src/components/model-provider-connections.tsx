@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2, Activity, CircleAlert, CreditCard, Clock3, KeyRound, Cpu, RotateCcw } from "lucide-react";
+import { Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2, Activity, CreditCard, Clock3, KeyRound, Cpu, RotateCcw } from "lucide-react";
 
 type Provider = { id: string; provider: string; display_name: string; base_url: string; enabled: boolean; default_model?: string | null; configuration?: Record<string, unknown> };
 type ProviderIssue = { model: string; code: string; status?: number; message: string; action: string; severity: "error" | "warning" | "info"; nextStep: "credential" | "billing" | "quota" | "model" | "retry" | "none"; occurredAt: string };
