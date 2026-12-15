@@ -18,11 +18,19 @@ Deno.serve(async(req)=>{
  const role=members?.[0]?.role;if(!ws&&!["owner","admin","editor"].includes(String(role)))return json({error:"Workspace editor permission or above is required to add a private provider key"},403);
  const base=presets[provider].url;let modelList:any[]=[];
  try{
-  const endpoint=base+"/models";
-  const headers:Record<string,string>=provider==="gemini"?{"x-goog-api-key":apiKey}:{Authorization:`Bearer ${apiKey}`};
-  const r=await fetch(endpoint,{headers,signal:AbortSignal.timeout(12000)});
-  const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Provider credential validation failed",providerStatus:r.status},400);
-  modelList=d.data??d.models??d.web?.results??[];
+  if(provider==="brave"){
+   const r=await fetch("https://api.search.brave.com/res/v1/images/search?q=AUTONOMIQ%20credential%20check&count=1&safesearch=strict",{headers:{"X-Subscription-Token":apiKey,Accept:"application/json"},signal:AbortSignal.timeout(12000)});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)return json({error:r.status===401||r.status===403?"Brave API key was rejected. Check that it is active and has Image Search access.":r.status===429?"Brave API quota or rate limit reached. Check your Brave plan.":"Brave Image Search validation failed.",providerStatus:r.status},400);
+   if(!Array.isArray(d.results))return json({error:"Brave returned an unexpected image-search response."},502);
+   modelList=d.results;
+  }else{
+   const endpoint=base+"/models";
+   const headers:Record<string,string>=provider==="gemini"?{"x-goog-api-key":apiKey}:{Authorization:`Bearer ${apiKey}`};
+   const r=await fetch(endpoint,{headers,signal:AbortSignal.timeout(12000)});
+   const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Provider credential validation failed",providerStatus:r.status},400);
+   modelList=d.data??d.models??d.web?.results??[];
+  }
  }catch{return json({error:"Could not reach provider for credential validation"},502);}
  const secretName=`autonomiq_${workspaceId}_${provider}_${crypto.randomUUID().slice(0,8)}`;
  const {data:secretId,error:secretError}=await admin.rpc("store_provider_secret",{p_secret:apiKey,p_name:secretName,p_description:`AUTONOMIQ ${provider} API credential for workspace ${workspaceId}`});
