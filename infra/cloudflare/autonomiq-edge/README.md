@@ -20,11 +20,11 @@ It forwards Supabase authorization and API-key headers, preserves request method
 
 ## Production integration status
 
-The Vercel **production** environment variable `NEXT_PUBLIC_SUPABASE_URL` is configured to `https://autonomiq-edge.trean-ai-edge.workers.dev`. Both the browser and server Supabase clients read this variable, so the Worker is in the production request path for Auth, REST, Storage, Realtime and Edge Functions. The production origin `https://autonomiq-nu.vercel.app` is included in the Worker CORS allowlist.
+The Vercel **production** environment variable `NEXT_PUBLIC_SUPABASE_URL` now points directly to `https://bfcqbiewvpngscjybosp.supabase.co` as a temporary recovery measure. The Cloudflare Worker origin is preserved separately in `NEXT_PUBLIC_SUPABASE_EDGE_URL` and is not currently in the active application request path.
 
-The Worker currently uses its `workers.dev` hostname. The Cloudflare account does not have a managed AUTONOMIQ DNS zone configured, so a custom API hostname (recommended: `api.autonomiq.<your-domain>`) is still a production-hardening task. Do not change the active URL until a custom hostname is verified and Auth, RLS-protected REST, Storage uploads/downloads, Edge Functions, Realtime/WebSocket behavior, CORS and rollback have passed staging tests.
+The Worker health endpoint returned HTTP 429 / Error 1027 because the Workers Free daily request allowance was exhausted. Do not restore the Worker as the primary Supabase URL until the account is on Workers Paid, the Worker health check returns HTTP 200, and Auth, RLS-protected REST, Storage uploads/downloads, Edge Functions, Realtime/WebSocket behavior, CORS and rollback have passed staging tests.
 
-The Vercel preview `NEXT_PUBLIC_SUPABASE_URL` is encrypted in project settings and was not independently verified during this inspection. Do not assume preview and production use the same upstream until the preview value is checked.
+The Worker still uses its `workers.dev` hostname. A custom API hostname under a Cloudflare-managed AUTONOMIQ DNS zone remains recommended before the Worker is restored.
 
 ## Deployment configuration
 
