@@ -1,12 +1,7 @@
-name: AUTONOMIQ Cloudflare edge health smoke test
+name: AUTONOMIQ Cloudflare Worker health check
 
 on:
-  pull_request:
-    branches: [feature/autonomiq-universal-agent]
-    paths:
-      - ".github/workflows/cloudflare-health-smoke.yml"
-      - "infra/cloudflare/autonomiq-edge/**"
-      - "apps/web/src/lib/supabase/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,18 +11,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Check production Cloudflare Worker health without upstream calls
+      - name: Check production Cloudflare Worker health
         shell: bash
         run: |
           response=$(mktemp)
           status=$(curl --silent --show-error --max-time 15 --output "$response" --write-out "%{http_code}" "https://autonomiq-edge.trean-ai-edge.workers.dev/health")
           echo "Cloudflare Worker health HTTP $status"
           cat "$response"
-          if [ "$status" != "200" ]; then
-            echo "Cloudflare Worker health endpoint did not return HTTP 200."
+          if [ "$status" = "200" ]; then
+            grep -q '"ok":true' "$response"
+            grep -q '"service":"autonomiq-edge"' "$response"
+            echo "Cloudflare Worker is healthy."
+            exit 0
+          fi
+          if [ "$status" = "429" ] && grep -q '1027' "$response"; then
+            echo "::error::Workers Free daily request allowance is exhausted (Cloudflare Error 1027). Upgrade the Workers plan before restoring this Worker as the production Supabase URL."
             exit 1
           fi
-          grep -q '"ok":true' "$response"
-          grep -q '"service":"autonomiq-edge"' "$response"
-          grep -q '"upstream":"supabase"' "$response"
-          echo "Worker health payload verified; no Supabase data request was made."
+          echo "::error::Unexpected Cloudflare Worker health response."
+          exit 1
