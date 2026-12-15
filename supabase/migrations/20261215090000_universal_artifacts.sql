@@ -24,21 +24,21 @@ create index if not exists workspace_artifacts_provider_job_idx
 alter table public.workspace_artifacts enable row level security;
 drop policy if exists workspace_artifacts_select on public.workspace_artifacts;
 create policy workspace_artifacts_select on public.workspace_artifacts for select to authenticated
-using (exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid()));
+using (exists (select 1 from public.workspaces w where w.id = workspace_artifacts.workspace_id and w.owner_id = auth.uid()) or exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid() and wm.accepted_at is not null));
 drop policy if exists workspace_artifacts_insert on public.workspace_artifacts;
 create policy workspace_artifacts_insert on public.workspace_artifacts for insert to authenticated
-with check (created_by = auth.uid() and exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid()));
+with check (created_by = auth.uid() and (exists (select 1 from public.workspaces w where w.id = workspace_artifacts.workspace_id and w.owner_id = auth.uid()) or exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid() and wm.accepted_at is not null)));
 drop policy if exists workspace_artifacts_update on public.workspace_artifacts;
 create policy workspace_artifacts_update on public.workspace_artifacts for update to authenticated
-using (exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid()))
-with check (exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid()));
+using (exists (select 1 from public.workspaces w where w.id = workspace_artifacts.workspace_id and w.owner_id = auth.uid()) or exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid() and wm.accepted_at is not null))
+with check (exists (select 1 from public.workspaces w where w.id = workspace_artifacts.workspace_id and w.owner_id = auth.uid()) or exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_artifacts.workspace_id and wm.user_id = auth.uid() and wm.accepted_at is not null));
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('autonomiq-artifacts','autonomiq-artifacts',false,52428800,
   array['image/jpeg','image/png','image/webp','image/gif','image/avif','video/mp4','video/webm','video/quicktime','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.presentationml.presentation','text/plain','text/csv','application/json'])
 on conflict (id) do update set public=false, file_size_limit=52428800;
 drop policy if exists autonomiq_artifacts_read on storage.objects;
 create policy autonomiq_artifacts_read on storage.objects for select to authenticated
-using (bucket_id='autonomiq-artifacts' and (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid()));
+using (bucket_id='autonomiq-artifacts' and ((storage.foldername(name))[1] in (select w.id::text from public.workspaces w where w.owner_id=auth.uid()) or (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid() and wm.accepted_at is not null)));
 drop policy if exists autonomiq_artifacts_insert on storage.objects;
 create policy autonomiq_artifacts_insert on storage.objects for insert to authenticated
 with check (bucket_id='autonomiq-artifacts' and (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid()));
