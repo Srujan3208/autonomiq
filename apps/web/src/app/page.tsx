@@ -1,6 +1,8 @@
  "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, addEdge, useEdgesState, useNodesState, type Connection, type Edge, type Node, type NodeProps, BackgroundVariant } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { createClient } from "@/lib/supabase/client";
@@ -12,7 +14,7 @@ import MarketplacePanel from "@/components/marketplace-panel";
 import WorkflowSimulationPanel from "@/components/workflow-simulation-panel";
 import MultiAgentPanel from "@/components/multi-agent-panel";
 import RecoveryPolicyPanel from "@/components/recovery-policy-panel";
-import { CalendarClock, Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, Sparkle, LockKeyhole, Palette, LogOut } from "lucide-react";
+import { CalendarClock, Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, LockKeyhole, Palette, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string; config?: Record<string, unknown> };
 type FlowNode = Node<FlowData>;
@@ -52,6 +54,8 @@ const navGroups: { title: string; items: [string, React.ComponentType<{ size?: n
 ];
 
 export default function Home() {
+  const router = useRouter();
+  const nodeIdCounter = useRef(0);
   const [nodes,setNodes,onNodesChange] = useNodesState<FlowNode>(starterNodes);
   const [edges,setEdges,onEdgesChange] = useEdgesState(starterEdges);
   const [selectedNode,setSelectedNode] = useState<FlowNode|null>(null);
@@ -103,19 +107,13 @@ export default function Home() {
   const [showProviderForm,setShowProviderForm] = useState(false);
   const [providerName,setProviderName] = useState("openrouter");
   const [providerLabel,setProviderLabel] = useState("OpenRouter");
-  const [providerModel,setProviderModel] = useState("gpt-4o-mini");
-  const [providerBaseUrl,setProviderBaseUrl] = useState("https://openrouter.ai/api/v1");
   const [providerApiKey,setProviderApiKey] = useState("");
   const [providerConsent,setProviderConsent] = useState(false);
   const [versions,setVersions] = useState<WorkflowVersion[]>([]);
   const [editingName,setEditingName] = useState(false);
-  const [notice,setNotice] = useState("Connect your workspace to save workflows");
   const [running,setRunning] = useState(false);
-  const [runFilter,setRunFilter] = useState("All");
-  const [agentTab,setAgentTab] = useState("Overview");
   const [templateCategory,setTemplateCategory] = useState("All");
   const [query,setQuery] = useState("");
-  const [connections,setConnections] = useState<string[]>([]);
   const [showNewWorkflow,setShowNewWorkflow] = useState(false);
   const [newWorkflowName,setNewWorkflowName] = useState("");
   const [settingsTab,setSettingsTab] = useState("General");
@@ -131,7 +129,6 @@ export default function Home() {
   const [confirmPassword,setConfirmPassword] = useState("");
   const [passwordSaving,setPasswordSaving] = useState(false);
   const [passwordMessage,setPasswordMessage] = useState("");
-  const [savedCredentials,setSavedCredentials] = useState<string[]>([]);
   const [templates,setTemplates] = useState<TemplateRecord[]>([]);
   const [templatesLoading,setTemplatesLoading] = useState(false);
   const [creatingTemplate,setCreatingTemplate] = useState("");
@@ -261,7 +258,7 @@ export default function Home() {
     } catch { flash("Unable to open full-screen mode in this browser"); }
   };
 
-  const flash = (message:string) => { setNotice(message); setToast(message); window.setTimeout(()=>setToast(""),2600); };
+  function flash(message:string) { setToast(message); window.setTimeout(()=>setToast(""),2600); }
   const deleteWorkflow=async(item:WorkflowRecord)=>{
     if(!window.confirm('Delete "'+item.name+'" and its saved versions? This cannot be undone.'))return;
     setDeletingWorkflowId(item.id);
@@ -294,8 +291,10 @@ export default function Home() {
   const saveAgent=async()=>{if(!agentForm.name.trim()||!agentForm.systemPrompt.trim())return;setAgentSaving(true);try{const r=await fetch("/api/agents",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:agentForm.id||undefined,name:agentForm.name.trim(),description:agentForm.description,provider:agentForm.provider,model:agentForm.model.trim(),systemPrompt:agentForm.systemPrompt,configuration:{temperature:Math.min(1,Math.max(0,Number(agentForm.temperature)||0)),maxTokens:Math.min(4000,Math.max(64,Number(agentForm.maxTokens)||1200))},isActive:agentForm.isActive})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save agent");setAgents(current=>[d.agent,...current.filter(item=>item.id!==d.agent.id)]);setShowAgentEditor(false);flash(agentForm.id?"Agent updated":"AI agent created");}catch(e){flash(e instanceof Error?e.message:"Could not save agent");}finally{setAgentSaving(false);}};
   const onConnect = useCallback((connection:Connection)=>{setEdges((eds)=>addEdge({...connection,animated:true},eds));flash("Connection added to canvas");},[setEdges]);
   const addNode = (item:typeof palette[number]) => {
-    const id=String(Date.now());
-    const next:FlowNode={id,type:"workflow",position:{x:250+Math.round(Math.random()*60),y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,categoryLabel:item.categoryLabel,icon:item.icon,accent:item.accent,config:item.category==="agent"?{systemPrompt:"You are an AUTONOMIQ workflow agent. Use only the task context and connected tools supplied by the workflow. Never claim an action was completed unless a tool result confirms it.",temperature:0.2,maxTokens:1200}:item.category==="condition"?{operator:"equals",path:"value",value:true}:item.category==="database"?{mapping:{}}:{}}};
+    const nodeNumber = ++nodeIdCounter.current;
+    const id = String(nodeNumber);
+    const positionOffset = (nodeNumber * 7) % 60;
+    const next:FlowNode={id,type:"workflow",position:{x:250+positionOffset,y:800+nodes.length*35},data:{title:item.label,subtitle:item.subtitle,category:item.category,categoryLabel:item.categoryLabel,icon:item.icon,accent:item.accent,config:item.category==="agent"?{systemPrompt:"You are an AUTONOMIQ workflow agent. Use only the task context and connected tools supplied by the workflow. Never claim an action was completed unless a tool result confirms it.",temperature:0.2,maxTokens:1200}:item.category==="condition"?{operator:"equals",path:"value",value:true}:item.category==="database"?{mapping:{}}:{}}};
     setNodes(current=>[...current,next]);setShowPalette(false);setSelectedNode(next);flash(item.label+" added");
   };
   const runWorkflow = async () => { let id=workflowId; if(!id) id=await saveWorkflow(); else await saveWorkflow(); if(!id)return; setRunning(true); try { const response=await fetch("/api/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({workflowId:id,triggerType:"manual",input:{}})}); const result=await response.json(); if(!response.ok)throw new Error(result.error||"Could not queue run"); flash("Execution queued · "+result.run.id.slice(0,8)); setActiveTab("Runs"); } catch(e){flash(e instanceof Error?e.message:"Execution could not start");} finally{setRunning(false);} };
@@ -327,15 +326,14 @@ export default function Home() {
   };
   const pageTitle = activeView==="Workflows"?"Workflows":activeView;
   const filteredTemplates=templates.filter(t=>(templateCategory==="All"||t.category===templateCategory)&&(t.name+" "+t.description+" "+t.tags.join(" ")).toLowerCase().includes(query.toLowerCase()));
-  const filteredRuns=runs.filter(r=>runFilter==="All"||r.status===runFilter);
   const filteredSchedules=schedules.filter(schedule=>scheduleFilter==="All"||(scheduleFilter==="Active"?schedule.enabled:!schedule.enabled));
 
   return <main className="app-shell">
     {sidebarOpen&&<button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={()=>setSidebarOpen(false)}/>}
     {sidebarOpen&&<aside className="sidebar">
-      <div className="brand-row"><div className="brand-symbol"><img src="/autonomiq-mark.svg" alt="AUTONOMIQ logo" width="34" height="34"/></div><div className="brand-wordmark"><b>AUTONOMIQ</b><span>WORKFLOW STUDIO</span></div><button className="sidebar-collapse" onClick={()=>setSidebarOpen(false)} aria-label="Collapse sidebar"><PanelLeftClose size={17}/></button></div>
+      <div className="brand-row"><div className="brand-symbol"><Image src="/autonomiq-mark.svg" alt="AUTONOMIQ logo" width={34} height={34}/></div><div className="brand-wordmark"><b>AUTONOMIQ</b><span>WORKFLOW STUDIO</span></div><button className="sidebar-collapse" onClick={()=>setSidebarOpen(false)} aria-label="Collapse sidebar"><PanelLeftClose size={17}/></button></div>
       <div className="workspace-select workspace-select-static"><span className="workspace-avatar">W</span><span className="workspace-meta"><b>Workspace</b><small>Account workspace</small></span></div>
-      {navGroups.map(group=><div key={group.title}><div className="side-caption">{group.title}</div><nav className="side-nav">{group.items.map(([label,Icon])=><button key={label} onClick={()=>{if(label==="AI Builder"){window.location.assign("/ai-builder");return;}if(label==="Website Lab"){window.location.assign("/website-audits");return;}setActiveView(label);if(label==="Workflows"){setShowWorkflowEditor(false);setSelectedNode(null);}}} className={activeView===label?"side-link active":"side-link"}><Icon size={17}/><span>{label}</span></button>)}</nav></div>)}
+      {navGroups.map(group=><div key={group.title}><div className="side-caption">{group.title}</div><nav className="side-nav">{group.items.map(([label,Icon])=><button key={label} onClick={()=>{if(label==="AI Builder"){router.push("/ai-builder");return;}if(label==="Website Lab"){router.push("/website-audits");return;}setActiveView(label);if(label==="Workflows"){setShowWorkflowEditor(false);setSelectedNode(null);}}} className={activeView===label?"side-link active":"side-link"}><Icon size={17}/><span>{label}</span></button>)}</nav></div>)}
       <div className="sidebar-spacer"/>
       <button type="button" className="user-profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}} aria-label="Open account profile">
         <span className="user-avatar">{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</span>
@@ -344,9 +342,9 @@ export default function Home() {
       </button>
     </aside>}
     <section className="workspace-main">
-      <header className="top-header"><div className="header-left">{!sidebarOpen&&<button className="header-icon" onClick={()=>setSidebarOpen(true)} aria-label="Expand sidebar"><PanelLeftOpen size={18}/></button>}<div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong>{activeView==="Workflows"&&<><b>/</b><strong>{workflowName}</strong></>}</div></div><div className="header-right"><button className="header-icon" aria-label="Notifications" onClick={()=>flash("You're all caught up")}><Bell size={17}/></button><button className="header-icon" aria-label="Help" onClick={()=>setActiveView("Help & docs")}><CircleHelp size={17}/></button><button className="header-icon" aria-label="Sign out" title="Sign out" onClick={async()=>{try{const supabase=createClient();const {error}=await supabase.auth.signOut();if(error)throw error;window.location.assign("/login");}catch(e){flash(e instanceof Error?e.message:"Unable to sign out. Please retry.");}}}><LogOut size={17}/></button><button type="button" className="header-avatar" aria-label="Open your profile" title="Your profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}}>{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</button></div></header>
+      <header className="top-header"><div className="header-left">{!sidebarOpen&&<button className="header-icon" onClick={()=>setSidebarOpen(true)} aria-label="Expand sidebar"><PanelLeftOpen size={18}/></button>}<div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong>{activeView==="Workflows"&&<><b>/</b><strong>{workflowName}</strong></>}</div></div><div className="header-right"><button className="header-icon" aria-label="Notifications" onClick={()=>flash("You're all caught up")}><Bell size={17}/></button><button className="header-icon" aria-label="Help" onClick={()=>setActiveView("Help & docs")}><CircleHelp size={17}/></button><button className="header-icon" aria-label="Sign out" title="Sign out" onClick={async()=>{try{const supabase=createClient();const {error}=await supabase.auth.signOut();if(error)throw error;router.push("/login");}catch(e){flash(e instanceof Error?e.message:"Unable to sign out. Please retry.");}}}><LogOut size={17}/></button><button type="button" className="header-avatar" aria-label="Open your profile" title="Your profile" onClick={()=>{setActiveView("Settings");setSettingsTab("Profile");setSelectedNode(null);}}>{profileName.trim().charAt(0).toUpperCase()||profileEmail.trim().charAt(0).toUpperCase()||"U"}</button></div></header>
       <div className="page-content">
-        {activeView==="Home"&&<><PageHeading eyebrow="WORKSPACE OVERVIEW" title="Welcome to AUTONOMIQ" description="Build, manage, and run intelligent automations from one workspace." action={<><button className="button-primary" onClick={()=>{setActiveView("Workflows");setShowNewWorkflow(true);}}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={()=>window.location.assign("/ai-builder")}><Sparkles size={14}/> AI Builder</button></>}/><div className="notice-panel"><Workflow size={18}/><div><b>Your workspace is ready</b><p>Your saved workflows, drafts, and projects are available on the Workflows page.</p><button className="button-quiet small-button" onClick={()=>{setActiveView("Workflows");setShowWorkflowEditor(false);}}>View workflows <ArrowRight size={13}/></button></div></div>
+        {activeView==="Home"&&<><PageHeading eyebrow="WORKSPACE OVERVIEW" title="Welcome to AUTONOMIQ" description="Build, manage, and run intelligent automations from one workspace." action={<><button className="button-primary" onClick={()=>{setActiveView("Workflows");setShowNewWorkflow(true);}}><Plus size={14}/> New workflow</button><button className="button-quiet" onClick={()=>router.push("/ai-builder")}><Sparkles size={14}/> AI Builder</button></>}/><div className="notice-panel"><Workflow size={18}/><div><b>Your workspace is ready</b><p>Your saved workflows, drafts, and projects are available on the Workflows page.</p><button className="button-quiet small-button" onClick={()=>{setActiveView("Workflows");setShowWorkflowEditor(false);}}>View workflows <ArrowRight size={13}/></button></div></div>
           <section className="home-overview-grid">
             <div className="home-demo-card">
               <div className="home-demo-head">
@@ -459,9 +457,6 @@ export default function Home() {
 
 function PageHeading({eyebrow,title,description,action}:{eyebrow:string;title:string;description:string;action?:React.ReactNode}) {
   return <section className="workflow-heading page-heading-generic"><div className="heading-main"><div className="eyebrow"><i/>{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action&&<div className="heading-buttons">{action}</div>}</section>;
-}
-function StatCard({icon,label,value,color}:{icon:React.ReactNode;label:string;value:string;color:string}) {
-  return <div className="stat-card"><span className={`stat-icon ${color}`}>{icon}</span><div><small>{label}</small><b>{value}</b></div></div>;
 }
 function AgentCard({name,desc,model,tools,duplicateCount=1,onOpen,onDelete}:{name:string;desc:string;model:string;tools:string;duplicateCount?:number;onOpen:()=>void;onDelete:()=>void}) {
   return <div className="agent-card"><div className="agent-card-top"><span><Bot size={19}/></span><i>{duplicateCount>1?duplicateCount+" identical records":"Workspace agent"}</i></div><h3>{name}</h3><p>{desc}</p><div className="agent-meta"><span><Sparkles size={12}/>{model}</span><span><Boxes size={12}/>{tools}</span></div><div className="agent-card-actions"><button onClick={onOpen}>Agent details <ArrowRight size={13}/></button><button className="agent-delete" onClick={onDelete} aria-label={"Delete "+name}><Trash2 size={14}/></button></div></div>;

@@ -78,5 +78,7 @@ jobs:
         run: npm ci
       - name: Verify patched PostCSS resolution
         run: npm ls postcss
+      - name: Lint frontend
+        run: npm run lint
       - name: Build frontend
         run: npm run build
