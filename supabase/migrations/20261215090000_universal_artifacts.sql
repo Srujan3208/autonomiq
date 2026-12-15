@@ -52,3 +52,38 @@ drop policy if exists autonomiq_artifacts_update on storage.objects;
 create policy autonomiq_artifacts_update on storage.objects for update to authenticated
 using (bucket_id='autonomiq-artifacts' and ((storage.foldername(name))[1] in (select w.id::text from public.workspaces w where w.owner_id=auth.uid()) or (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid() and wm.accepted_at is not null)))
 with check (bucket_id='autonomiq-artifacts' and ((storage.foldername(name))[1] in (select w.id::text from public.workspaces w where w.owner_id=auth.uid()) or (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid() and wm.accepted_at is not null)));
+
+-- Atomic per-user/workspace media rate limiter (service-role only).
+create table if not exists public.media_studio_rate_limits (
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  action text not null,
+  window_started_at timestamptz not null default now(),
+  request_count integer not null default 0,
+  primary key (workspace_id,user_id,action)
+);
+alter table public.media_studio_rate_limits enable row level security;
+revoke all on public.media_studio_rate_limits from anon, authenticated;
+grant select,insert,update,delete on public.media_studio_rate_limits to service_role;
+create or replace function public.consume_media_studio_rate_limit(
+  p_workspace_id uuid,p_user_id uuid,p_action text,p_limit integer,p_window_seconds integer
+) returns jsonb
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare current_row public.media_studio_rate_limits%rowtype;
+begin
+  insert into public.media_studio_rate_limits(workspace_id,user_id,action,window_started_at,request_count)
+  values(p_workspace_id,p_user_id,p_action,now(),1)
+  on conflict(workspace_id,user_id,action) do update
+    set window_started_at=case when media_studio_rate_limits.window_started_at <= now()-make_interval(secs=>greatest(1,p_window_seconds)) then now() else media_studio_rate_limits.window_started_at end,
+        request_count=case when media_studio_rate_limits.window_started_at <= now()-make_interval(secs=>greatest(1,p_window_seconds)) then 1 else media_studio_rate_limits.request_count+1 end
+  returning * into current_row;
+  return jsonb_build_object(
+    'allowed',current_row.request_count <= greatest(1,p_limit),
+    'request_count',current_row.request_count,
+    'limit',greatest(1,p_limit),
+    'reset_at',current_row.window_started_at+make_interval(secs=>greatest(1,p_window_seconds))
+  );
+end;
+$$;
+revoke all on function public.consume_media_studio_rate_limit(uuid,uuid,text,integer,integer) from public,anon,authenticated;
+grant execute on function public.consume_media_studio_rate_limit(uuid,uuid,text,integer,integer) to service_role;
