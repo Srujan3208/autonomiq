@@ -41,10 +41,10 @@ create policy autonomiq_artifacts_read on storage.objects for select to authenti
 using (bucket_id='autonomiq-artifacts' and ((storage.foldername(name))[1] in (select w.id::text from public.workspaces w where w.owner_id=auth.uid()) or (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid() and wm.accepted_at is not null)));
 drop policy if exists autonomiq_artifacts_insert on storage.objects;
 create policy autonomiq_artifacts_insert on storage.objects for insert to authenticated
-with check (bucket_id='autonomiq-artifacts' and (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid()));
+with check (bucket_id='autonomiq-artifacts' and ((storage.foldername(name))[1] in (select w.id::text from public.workspaces w where w.owner_id=auth.uid()) or (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid() and wm.accepted_at is not null)));
 drop policy if exists autonomiq_artifacts_delete on storage.objects;
 create policy autonomiq_artifacts_delete on storage.objects for delete to authenticated
-using (bucket_id='autonomiq-artifacts' and (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid()));
+using (bucket_id='autonomiq-artifacts' and ((storage.foldername(name))[1] in (select w.id::text from public.workspaces w where w.owner_id=auth.uid()) or (storage.foldername(name))[1] in (select wm.workspace_id::text from public.workspace_members wm where wm.user_id=auth.uid() and wm.accepted_at is not null)));
 
 -- New public-schema tables are not automatically exposed through the Data API.
 grant select, insert, update on public.workspace_artifacts to authenticated;
