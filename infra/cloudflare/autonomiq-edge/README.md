@@ -61,3 +61,14 @@ Suggested staged VU targets: 100, 500, 1,000, 2,500, 5,000, then 10,000. Review 
 - Restrict CORS to known AUTONOMIQ origins.
 - Add a custom domain and origin policy before production cutover.
 - Load-test only with dedicated test accounts and read-only requests.
+
+
+## Quota-exhaustion fallback
+
+The Worker remains the primary Supabase API origin. The AUTONOMIQ browser and server Supabase clients also receive `NEXT_PUBLIC_SUPABASE_DIRECT_URL` as a failover origin. They retry directly against Supabase **only** when the Worker returns HTTP 429 with Cloudflare error code `1027` (Workers Free daily request allowance exhausted). Generic Supabase 429 responses, 5xx responses and network failures are not retried, preventing accidental duplicate writes.
+
+The direct fallback still uses the same Supabase publishable key, user JWT, Auth, RLS policies and upstream API paths; it does not use or expose a service-role key. Requests routed through the fallback bypass Cloudflare Worker-level controls, so this is a resilience path while the Worker quota is exhausted, not a substitute for a Workers Paid plan at 10k-user scale.
+
+Observed on 2026-12-15: the production Worker health endpoint returned HTTP 429 / error code 1027. Cloudflare documents the Workers Free daily request limit and Paid plan request pricing at:
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://developers.cloudflare.com/workers/platform/pricing/
