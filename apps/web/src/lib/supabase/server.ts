@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { createSupabaseFetch } from "./fetch";
 
 export async function createClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -8,6 +9,12 @@ export async function createClient() {
   const cookieStore = await cookies();
 
   return createServerClient(url, key, {
+    global: {
+      fetch: createSupabaseFetch({
+        edgeUrl: url,
+        directUrl: process.env.NEXT_PUBLIC_SUPABASE_DIRECT_URL,
+      }),
+    },
     cookies: {
       getAll() {
         return cookieStore.getAll();
