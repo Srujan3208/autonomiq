@@ -61,8 +61,8 @@ const checks = {
   pageErrorRateBelowOnePercent: pageErrorRate < 0.01,
   authBoundaryErrorRateBelowOnePercent: apiErrorRate < 0.01,
   overallErrorRateBelowOnePercent: overallErrorRate < 0.01,
-  worstShardP95Below2500ms: overallP95 !== null && overallP95 < 2500 && pageP95 < 2500 && apiP95 < 2500,
-  worstShardP99Below5000ms: overallP99 !== null && overallP99 < 5000 && pageP99 < 5000 && apiP99 < 5000,
+  worstShardP95Below2500ms: overallP95 !== null && pageP95 !== null && apiP95 !== null && overallP95 < 2500 && pageP95 < 2500 && apiP95 < 2500,
+  worstShardP99Below5000ms: overallP99 !== null && pageP99 !== null && apiP99 !== null && overallP99 < 5000 && pageP99 < 5000 && apiP99 < 5000,
   zeroDroppedIterations: droppedIterations === 0,
 };
 
