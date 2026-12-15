@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 export const runtime="nodejs";
 const enc=new TextEncoder(), u16=(n:number)=>[n&255,(n>>>8)&255],u32=(n:number)=>[n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255];
@@ -15,12 +16,18 @@ function xlsx(rows:unknown[][]){const sheet=rows.map((row,r)=>`<row r="${r+1}">$
 ]);}
 function csv(rows:unknown[][]){return "\uFEFF"+rows.map(row=>row.map(v=>{const s=String(v??"");return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(",")).join("\r\n");}
 export async function POST(req:Request){
- const {user,workspaceId}=await getRequestContext();if(!user||!workspaceId)return jsonError("Unauthorized",401);
+ const {supabase,user,workspaceId}=await getRequestContext();if(!user||!workspaceId)return jsonError("Unauthorized",401);
  const body=await req.json().catch(()=>null);const format=body?.format;
  if(!["xlsx","csv"].includes(format))return jsonError("Choose XLSX or CSV.",400);
  const rows=body?.rows;if(!Array.isArray(rows)||rows.length<1||rows.length>10000||rows.some((r:unknown)=>!Array.isArray(r)||r.length>100))return jsonError("Provide 1–10,000 rows with at most 100 columns each.",400);
  const normalized=rows.map((row:unknown[])=>row.map(v=>typeof v==="string"||typeof v==="number"||typeof v==="boolean"?v:String(v??"").slice(0,20000)));
  const title=typeof body?.title==="string"?body.title.slice(0,100):"autonomiq-data";const name=title.replace(/[^a-zA-Z0-9-_]+/g,"-").replace(/^-+|-+$/g,"")||"autonomiq-data";
  const data=format==="xlsx"?xlsx(normalized):enc.encode(csv(normalized));
- return new Response(data,{headers:{"Content-Type":format==="xlsx"?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/csv; charset=utf-8","Content-Disposition":`attachment; filename="${name}.${format}"`,"Cache-Control":"no-store"}});
+ const id=randomUUID(),mime=format==="xlsx"?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/csv";
+ const path=`${workspaceId}/${user.id}/${id}-${name}.${format}`;
+ const {error:uploadError}=await supabase.storage.from("autonomiq-artifacts").upload(path,data,{contentType:mime,upsert:false});
+ if(uploadError)return jsonError("Spreadsheet generated but private artifact storage is unavailable. Apply the artifact migration first.",503);
+ const {error:recordError}=await supabase.from("workspace_artifacts").insert({id,workspace_id:workspaceId,created_by:user.id,kind:"generated",file_name:name+"."+format,mime_type:mime,storage_path:path,byte_size:data.length,status:"ready",provider:"autonomiq",metadata:{format,rows:normalized.length,columns:Math.max(...normalized.map(row=>row.length))}});
+ if(recordError){await supabase.storage.from("autonomiq-artifacts").remove([path]);return jsonError("Spreadsheet generated but artifact history could not be saved.",500);}
+ return new Response(data,{headers:{"Content-Type":mime,"Content-Disposition":`attachment; filename="${name}.${format}"`,"Cache-Control":"no-store","X-AUTONOMIQ-Artifact-Id":id}});
 }
