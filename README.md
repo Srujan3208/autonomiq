@@ -114,3 +114,12 @@ MIT — see [LICENSE](LICENSE).
 - Website Lab refreshes runner health independently and displays an explicit offline/setup state instead of claiming a queued audit is live without a recent heartbeat.
 - The live panel displays refreshed Chromium screenshots and an event timeline, not a continuous video stream. Clicks are counted only when Playwright confirms the interaction; purchases, messages, form submissions and destructive actions remain blocked or approval-gated.
 - The Render deployment manifest was removed. The Project2 claim RPC now requires the `github-actions` runner identity; the previous no-argument worker claim is no longer authorized. Any already-provisioned Render service must still be removed from its provider dashboard by the account owner; no Render service was accessed or deprovisioned here.
+
+
+## Frontend runtime and checks
+
+- Node.js: `>=20.9.0 <27` (the Vercel project currently runs Node 26.x).
+- Framework: Next.js 16.5.1 with the `src/proxy.ts` request entrypoint.
+- Linting: ESLint 10 with the native flat configuration in `apps/web/eslint.config.mjs`.
+- Run frontend checks from `apps/web`: `npm run lint` and `npm run build`.
+- The existing effect-driven data-loading patterns are currently reported as lint warnings while they are migrated incrementally; they are not hidden from the lint output.
