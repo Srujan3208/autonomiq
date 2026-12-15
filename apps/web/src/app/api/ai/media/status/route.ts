@@ -19,7 +19,7 @@ export async function GET(req:Request){
     if(file?.ok){
      const bytes=Buffer.from(await file.arrayBuffer());
      if(bytes.length<=50*1024*1024){
-      const path=artifact.storage_path||`${workspaceId}/${user.id}/${artifact.id}-video.mp4`;
+      const path=artifact.storage_path||`${workspaceId}/artifacts/${user.id}/${artifact.id}-video.mp4`;
       const {error:up}=await supabase.storage.from("autonomiq-artifacts").upload(path,bytes,{contentType:"video/mp4",upsert:true});
       if(!up){const {data:row}=await supabase.from("workspace_artifacts").update({storage_path:path,byte_size:bytes.length,status:"ready",metadata:{...artifact.metadata,providerStatus:"succeeded"}}).eq("id",id).eq("workspace_id",workspaceId).select().single();if(row)updated=row;}
      }
