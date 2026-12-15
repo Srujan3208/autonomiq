@@ -59,7 +59,7 @@ export default function FeaturesPage() {
       </section>
 
       <section id="security" className="marketing-security">
-        <div><span>BUILT WITH SAFETY IN MIND</span><h2>Automation with visibility and control.</h2><p>Review execution history, inspect website-test evidence and apply account protections including rate-limited sign-in and breached-password checks.</p></div>
+        <div><span>BUILT WITH SAFETY IN MIND</span><h2>Automation with visibility and control.</h2><p>Review execution history, inspect website-test evidence and apply account protections including rate-limited sign-in and account-level access controls.</p></div>
         <ul><li>Workspace-scoped data access</li><li>Rate-limited authentication flows</li><li>Account security controls</li><li>Session activity audit records</li><li>Responsive website test evidence</li></ul>
       </section>
 
