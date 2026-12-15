@@ -470,7 +470,7 @@ export default function AIBuilderPage() {
   async function submit(e?: FormEvent) {
     e?.preventDefault();
     const baseText = prompt.trim();
-    const attachmentContext = attachedArtifacts.length ? "\\n\\nUploaded files available in this workspace: " + attachedArtifacts.map(file => `${file.file_name} (artifact id: ${file.id}; type: ${file.mime_type})`).join("; ") + ". Use these uploaded files as inputs where the workflow runtime supports file extraction." : "";
+    const attachmentContext = attachedArtifacts.length ? "\n\nUploaded files available in this workspace: " + attachedArtifacts.map(file => `${file.file_name} (artifact id: ${file.id}; type: ${file.mime_type})`).join("; ") + ". Use these uploaded files as inputs where the workflow runtime supports file extraction." : "";
     const text = baseText + attachmentContext;
     if (!text || busy || submitLockRef.current) return;
     const websiteAuditIntent = /\b(?:test|audit|check|scan|inspect)\b[\s\S]{0,80}\b(?:website|web site|site|web app|web application)\b/i.test(text) || /\b(?:website|web site|site|web app|web application)\b[\s\S]{0,80}\b(?:test|audit|check|scan|inspect)\b/i.test(text);
