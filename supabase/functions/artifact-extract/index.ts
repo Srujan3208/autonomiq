@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2";
+import {Buffer} from "node:buffer";
 import {getDocument} from "npm:pdfjs-dist@4.10.38/legacy/build/pdf.mjs";
 import mammoth from "npm:mammoth@1.9.0";
 import * as XLSX from "npm:xlsx@0.18.5";
