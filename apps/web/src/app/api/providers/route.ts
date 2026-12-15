@@ -88,7 +88,7 @@ export async function GET() {
     ["fireworks", "Fireworks AI", "Fireworks AI API key"], ["cerebras", "Cerebras", "Cerebras API key"],
     ["sambanova", "SambaNova", "SambaNova API key"], ["cohere", "Cohere", "Cohere API key"],
     ["deepinfra", "DeepInfra", "DeepInfra API key"], ["qwen", "Qwen / DashScope", "Qwen / DashScope API key"],
-    ["moonshot", "Moonshot AI", "Moonshot API key"],
+    ["moonshot", "Moonshot AI", "Moonshot API key"],\n    ["replicate", "Replicate", "Replicate API token"], ["brave", "Brave Search", "Brave Search API key"],
   ] as const;
   return Response.json({
     providers: providers.map(({ credential_secret_id: _secretId, ...safe }) => safe),
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body.provider !== "string" || typeof body.apiKey !== "string") return jsonError("Provider and API key are required");
   const provider = body.provider.toLowerCase().trim();
-  const supported = ["openrouter","groq","gemini","nvidia","coarena","openai","xai","deepseek","mistral","together","fireworks","cerebras","sambanova","cohere","deepinfra","qwen","moonshot"];
+  const supported = ["openrouter","groq","gemini","nvidia","coarena","openai","xai","deepseek","mistral","together","fireworks","cerebras","sambanova","cohere","deepinfra","qwen","moonshot","replicate","brave"];
   if (!supported.includes(provider)) return jsonError("Choose a supported model provider");
   if (provider === "coarena" && body.coarenaConsent !== true) return jsonError("Review and acknowledge Coarena's data-use terms before connecting this provider", 400);
   if (body.apiKey.length < 12 || body.apiKey.length > 512) return jsonError("Invalid API key length");
