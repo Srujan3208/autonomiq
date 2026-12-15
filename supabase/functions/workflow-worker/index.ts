@@ -331,7 +331,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   if(provider){const replacement=provider==="browserless"?await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("workspace_id",workspaceId).eq("provider",provider).eq("status","connected").order("created_at",{ascending:false}).limit(1).maybeSingle():await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("workspace_id",workspaceId).eq("provider",provider).eq("status","connected").eq("connected_by",requestedBy).order("created_at",{ascending:false}).limit(1).maybeSingle();if(!replacement.error&&replacement.data){integration=replacement.data;ie=null;integrationId=String(replacement.data.id);}}
  }
  if(ie||!integration||integration.status!=="connected")throw new Error("No active "+(action.startsWith("gmail.")?"Gmail":action.split(".")[0])+" connection is available for the user who started this workflow. Reconnect the integration in this account.");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","youtube.search","youtube.comment"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"],tavily:["web.search"],browserless:["browser.open","browser.inspect"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","youtube.search","youtube.comment"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send","whatsapp.sendMedia"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"],tavily:["web.search"],browserless:["browser.open","browser.inspect"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  let cred:any=null;let ce:any=null;
  if(requestedBy){
@@ -763,7 +763,23 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  let response:Response,result:any={};
  try{
-  if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
+  if(action==="whatsapp.sendMedia"){
+   const to=String(payload.to||"").trim(),rawArtifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   if(!/^\\+[1-9]\\d{7,14}$/.test(to))throw new Error("WhatsApp media recipient must be in E.164 format");
+   const artifact=await resolveArtifactReference(rawArtifact,workspaceId);if(!artifact)throw new Error("WhatsApp media delivery requires a ready workspace artifact");
+   const mime=String(artifact.mimeType||"application/octet-stream"),fileName=String(artifact.fileName||"AUTONOMIQ-file");
+   const mediaType=mime.startsWith("image/")?"image":mime.startsWith("video/")?"video":mime.startsWith("audio/")?"audio":"document";
+   if(!["image","video","audio","document"].includes(mediaType))throw new Error("This file type cannot be sent through WhatsApp media");
+   const downloaded=await admin.storage.from("autonomiq-artifacts").download(String(artifact.path));if(downloaded.error||!downloaded.data)throw new Error("Could not read the artifact for WhatsApp delivery");
+   const bytes=new Uint8Array(await downloaded.data.arrayBuffer());const limit=mediaType==="image"?5*1024*1024:16*1024*1024;if(bytes.length>limit)throw new Error("WhatsApp "+mediaType+" attachments are limited to "+Math.round(limit/1024/1024)+" MB in this workflow");
+   const phoneId=String(token.phone_number_id||"");if(!/^\\d{5,20}$/.test(phoneId)||!token.access_token)throw new Error("WhatsApp Phone Number ID or access token is missing");
+   const form=new FormData();form.set("messaging_product","whatsapp");form.set("file",new Blob([bytes],{type:mime}),fileName);
+   const upload=await fetch("https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/media",{method:"POST",headers:{Authorization:"Bearer "+String(token.access_token)},body:form,signal:AbortSignal.timeout(30000)});
+   const uploaded=await upload.json().catch(()=>({}));if(!upload.ok||!uploaded.id)throw new Error("WhatsApp media upload failed: "+String(uploaded.error?.message||upload.status).slice(0,160));
+   const mediaPayload:any={id:String(uploaded.id)};if(payload.caption&&["image","video","document"].includes(mediaType))mediaPayload.caption=String(payload.caption).slice(0,1024);
+   endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";method="POST";
+   requestBody={messaging_product:"whatsapp",to,type:mediaType,[mediaType]:mediaPayload};
+  }else if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
    else if(action==="web.search"){
     const primaryQuery=String(requestBody.query??"");
     const missingDateBounds=!String(requestBody.dateFrom??requestBody.start_date??"").trim()||!String(requestBody.dateTo??requestBody.end_date??"").trim();
