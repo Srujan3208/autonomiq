@@ -1,0 +1,59 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import {createClient} from "npm:@supabase/supabase-js@2";
+const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
+const cors={"Access-Control-Allow-Origin":Deno.env.get("APP_ORIGIN")??"https://autonomiq-nu.vercel.app","Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin"};
+const json=(x:unknown,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
+async function authenticate(req:Request){const token=(req.headers.get("Authorization")??"").replace(/^Bearer\s+/i,"");if(!token)return null;const client=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});const {data:{user},error}=await client.auth.getUser(token);return error||!user?null:user;}
+async function workspaceAccess(workspaceId:string,userId:string){const {data:ws,error}=await admin.from("workspaces").select("id,owner_id").eq("id",workspaceId).maybeSingle();if(error||!ws)return false;if(ws.owner_id===userId)return true;const {data:member,error:me}=await admin.from("workspace_members").select("role").eq("workspace_id",workspaceId).eq("user_id",userId).not("accepted_at","is",null).maybeSingle();return !me&&["owner","admin","editor","member","viewer"].includes(String(member?.role));}
+async function providerKey(workspaceId:string,userId:string,provider:string){const {data:row,error}=await admin.from("model_providers").select("credential_secret_id,owner_user_id,sharing_scope,enabled").eq("workspace_id",workspaceId).eq("provider",provider).eq("enabled",true).or("owner_user_id.eq."+userId+",sharing_scope.eq.workspace").order("created_at",{ascending:false}).limit(1).maybeSingle();if(error||!row?.credential_secret_id)return null;const {data:secret,error:secretError}=await admin.rpc("read_vault_secret",{p_secret_id:row.credential_secret_id});return secretError||typeof secret!=="string"?null:secret;}
+const id=()=>crypto.randomUUID();
+async function saveArtifact(workspaceId:string,userId:string,kind:string,fileName:string,mime:string,bytes:Uint8Array,provider:string,metadata:Record<string,unknown>,sourceUrl?:string){const artifactId=id(),path=workspaceId+"/artifacts/"+userId+"/"+artifactId+"-"+fileName;const {error:uploadError}=await admin.storage.from("autonomiq-artifacts").upload(path,bytes,{contentType:mime,upsert:false});if(uploadError)throw new Error("Generated media could not be saved to private workspace storage.");const {data,error}=await admin.from("workspace_artifacts").insert({id:artifactId,workspace_id:workspaceId,created_by:userId,kind,file_name:fileName,mime_type:mime,storage_path:path,byte_size:bytes.length,status:"ready",provider,source_url:sourceUrl??null,metadata}).select("id,file_name,mime_type,byte_size,status,source_url,created_at").single();if(error){await admin.storage.from("autonomiq-artifacts").remove([path]);throw new Error("Generated media could not be added to artifact history.");}const {data:signed}=await admin.storage.from("autonomiq-artifacts").createSignedUrl(path,3600);return {...data,downloadUrl:signed?.signedUrl??null};}
+Deno.serve(async(req)=>{
+ if(req.method==="OPTIONS")return new Response("ok",{headers:cors});if(req.method!=="POST")return json({error:"POST required"},405);
+ const user=await authenticate(req);if(!user)return json({error:"Unauthorized"},401);
+ const body=await req.json().catch(()=>({})),workspaceId=String(body.workspaceId??""),action=String(body.action??"");
+ if(!workspaceId||!await workspaceAccess(workspaceId,user.id))return json({error:"Workspace access denied"},403);
+ if(action==="generate_image"){
+  const prompt=String(body.prompt??"").trim();if(!prompt||prompt.length>4000)return json({error:"Image prompt must contain 1–4,000 characters"},400);
+  const key=await providerKey(workspaceId,user.id,"openai");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"OpenAI API key is required. Open Integrations → Model Providers → OpenAI and add your API key securely."},requiredProvider:"openai",requiredCredential:"OpenAI API key",setupUrl:"/integrations"},424);
+  const r=await fetch("https://api.openai.com/v1/images/generations",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:Deno.env.get("OPENAI_IMAGE_MODEL")??"gpt-image-1",prompt,size:"1024x1024",quality:"medium",n:1,output_format:"png"}),signal:AbortSignal.timeout(120000)}).catch(()=>null);
+  if(!r)return json({error:"Image provider timed out. Retry later."},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:{code:"IMAGE_PROVIDER_FAILED",message:String(d?.error?.message??"Image generation failed").slice(0,300)}},r.status);
+  const encoded=d.data?.[0]?.b64_json;if(!encoded)return json({error:"Image provider returned no image bytes"},502);
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));if(bytes.length>20*1024*1024)return json({error:"Generated image exceeds 20 MB"},413);
+  const name=String(body.title??"autonomiq-image").replace(/[^a-zA-Z0-9-_]+/g,"-").slice(0,70)||"autonomiq-image";
+  try{return json({artifact:await saveArtifact(workspaceId,user.id,"generated",name+".png","image/png",bytes,"openai",{prompt,model:Deno.env.get("OPENAI_IMAGE_MODEL")??"gpt-image-1"})},201);}catch(e){return json({error:e instanceof Error?e.message:"Artifact storage failed"},503);}
+ }
+ if(action==="generate_video"){
+  const prompt=String(body.prompt??"").trim();if(!prompt||prompt.length>4000)return json({error:"Video prompt must contain 1–4,000 characters"},400);
+  const key=await providerKey(workspaceId,user.id,"replicate");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Replicate API token is required. Open Integrations → Model Providers → Replicate and add your API token securely."},requiredProvider:"replicate",requiredCredential:"Replicate API token",setupUrl:"/integrations"},424);
+  const version=Deno.env.get("REPLICATE_VIDEO_MODEL_VERSION");if(!version)return json({error:{code:"VIDEO_MODEL_REQUIRED",message:"Set REPLICATE_VIDEO_MODEL_VERSION to the approved Replicate model version in the server environment."},requiredCredential:"Replicate video model version"},424);
+  const r=await fetch("https://api.replicate.com/v1/predictions",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Prefer":"wait=1"},body:JSON.stringify({version,input:{prompt}}),signal:AbortSignal.timeout(120000)}).catch(()=>null);
+  if(!r)return json({error:"Video provider request timed out"},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:{code:"VIDEO_PROVIDER_FAILED",message:String(d?.detail??d?.title??"Video generation failed").slice(0,300)}},r.status);
+  const artifactId=id(),name=String(body.title??"autonomiq-video").replace(/[^a-zA-Z0-9-_]+/g,"-").slice(0,70)||"autonomiq-video";
+  const {data:artifact,error}=await admin.from("workspace_artifacts").insert({id:artifactId,workspace_id:workspaceId,created_by:user.id,kind:"video",file_name:name+".mp4",mime_type:"video/mp4",status:"processing",provider:"replicate",provider_job_id:d.id,metadata:{prompt,modelVersion:version,providerStatus:d.status}}).select("id,file_name,status,provider_job_id,created_at").single();
+  if(error)return json({error:"Video job started but could not be registered in history"},500);
+  return json({artifact,prediction:{id:d.id,status:d.status}},202);
+ }
+ if(action==="video_status"){
+  const artifactId=String(body.artifactId??"");if(!artifactId)return json({error:"artifactId required"},400);
+  const {data:a,error}=await admin.from("workspace_artifacts").select("*").eq("id",artifactId).eq("workspace_id",workspaceId).eq("created_by",user.id).maybeSingle();if(error||!a)return json({error:"Artifact not found"},404);
+  if(a.provider==="replicate"&&a.provider_job_id&&a.status==="processing"){
+   const key=await providerKey(workspaceId,user.id,"replicate");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Replicate API token is required. Connect it in Integrations."},requiredProvider:"replicate"},424);
+   const r=await fetch("https://api.replicate.com/v1/predictions/"+encodeURIComponent(a.provider_job_id),{headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(20000)}).catch(()=>null);if(!r)return json({error:"Could not reach video status endpoint"},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Video status lookup failed"},r.status);
+   if(d.status==="succeeded"){
+    const output=Array.isArray(d.output)?d.output[0]:d.output;
+    if(typeof output==="string"){const file=await fetch(output,{signal:AbortSignal.timeout(60000)}).catch(()=>null);if(file?.ok){const size=Number(file.headers.get("content-length")||0);if(size>50*1024*1024)return json({error:"Generated video exceeds 50 MB"},413);const bytes=new Uint8Array(await file.arrayBuffer());if(bytes.length<=50*1024*1024){const path=workspaceId+"/artifacts/"+user.id+"/"+a.id+"-video.mp4";const {error:up}=await admin.storage.from("autonomiq-artifacts").upload(path,bytes,{contentType:"video/mp4",upsert:false});if(!up){await admin.from("workspace_artifacts").update({storage_path:path,byte_size:bytes.length,status:"ready",metadata:{...a.metadata,providerStatus:"succeeded"}}).eq("id",a.id).eq("workspace_id",workspaceId);}}}}
+   }else if(["failed","canceled"].includes(d.status)){await admin.from("workspace_artifacts").update({status:"failed",error_message:String(d.error??"Video generation failed").slice(0,500),metadata:{...a.metadata,providerStatus:d.status}}).eq("id",a.id).eq("workspace_id",workspaceId);}
+  }
+  const {data:updated}=await admin.from("workspace_artifacts").select("id,file_name,mime_type,status,error_message,created_at,storage_path").eq("id",artifactId).eq("workspace_id",workspaceId).single();let downloadUrl:string|null=null;if(updated?.storage_path){const {data:signed}=await admin.storage.from("autonomiq-artifacts").createSignedUrl(updated.storage_path,3600);downloadUrl=signed?.signedUrl??null;}return json({artifact:updated?{...updated,storage_path:undefined}:a,downloadUrl});
+ }
+ if(action==="search_images"){
+  const q=String(body.query??"").trim();if(q.length<2||q.length>300)return json({error:"Image search query must contain 2–300 characters"},400);
+  const key=await providerKey(workspaceId,user.id,"brave");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Brave Search API key is required. Open Integrations → Model Providers → Brave Search and add your API key securely."},requiredProvider:"brave",requiredCredential:"Brave Search API key",setupUrl:"/integrations"},424);
+  const r=await fetch("https://api.search.brave.com/res/v1/images/search?q="+encodeURIComponent(q)+"&count=20&safesearch=strict",{headers:{"X-Subscription-Token":key,Accept:"application/json"},signal:AbortSignal.timeout(20000)}).catch(()=>null);if(!r)return json({error:"Image search timed out"},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Brave Image Search failed"},r.status);
+  const results=(d.results??[]).slice(0,20).map((x:any)=>({title:String(x.title??"Web image").slice(0,180),imageUrl:x.properties?.url??x.thumbnail?.src??null,thumbnailUrl:x.thumbnail?.src??null,sourceUrl:x.url??null,sourceDomain:x.meta_url?.hostname??null,width:x.properties?.width??null,height:x.properties?.height??null})).filter((x:any)=>x.imageUrl&&x.sourceUrl);
+  return json({query:q,results});
+ }
+ return json({error:"Unsupported media studio action"},400);
+});
