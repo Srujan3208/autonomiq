@@ -22,6 +22,7 @@ The workflow records each runner's public egress IP and per-status HTTP counters
 
 - At least the requested total concurrent VUs across all shards.
 - At least five distinct runner egress IPs for the distributed profile.
+- All ten shard starts within 45 seconds, ensuring a meaningful simultaneous 10,000-user hold.
 - Public page HTTP 200 error rate below 1%.
 - Protected API HTTP 401 boundary error rate below 1%.
 - Overall unexpected HTTP status rate below 1%.
