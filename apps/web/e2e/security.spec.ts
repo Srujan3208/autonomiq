@@ -43,11 +43,13 @@ test("each HTML response has a fresh nonce-based restrictive CSP and baseline se
   expect(csp1).toContain("base-uri 'self'");
   expect(csp1).not.toContain("script-src 'self' 'unsafe-inline'");
   expect(csp1).not.toContain("'unsafe-eval'");
-  expect(csp1).toContain("connect-src 'self' https://bfcqbiewvpngscjybosp.supabase.co wss://bfcqbiewvpngscjybosp.supabase.co");
+  const edgeOrigin = "https://autonomiq-edge.trean-ai-edge.workers.dev";
+  expect(csp1).toContain("connect-src 'self' " + edgeOrigin + " wss://autonomiq-edge.trean-ai-edge.workers.dev");
+  expect(csp1).toContain("frame-src 'self' https://accounts.google.com " + edgeOrigin);
   expect(csp1).not.toContain("connect-src 'self' https: wss:");
   expect(csp1).not.toContain("https://*.supabase.co");
   const imgSrc = csp1.split(";").find((directive) => directive.trim().startsWith("img-src")) || "";
-  expect(imgSrc).toContain("https://bfcqbiewvpngscjybosp.supabase.co");
+  expect(imgSrc).toContain(edgeOrigin);
   expect(imgSrc).not.toMatch(/[ ]https:(?:[ ]|$)/);
 
   const headers = first.headers();
