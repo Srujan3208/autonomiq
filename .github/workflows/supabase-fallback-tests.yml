@@ -1,0 +1,30 @@
+name: Supabase Cloudflare quota fallback tests
+
+on:
+  pull_request:
+    branches: [feature/autonomiq-universal-agent]
+    paths:
+      - "apps/web/src/lib/supabase/**"
+      - "tests/supabase-fallback.test.ts"
+      - ".github/workflows/supabase-fallback-tests.yml"
+  push:
+    branches: [feature/autonomiq-universal-agent]
+    paths:
+      - "apps/web/src/lib/supabase/**"
+      - "tests/supabase-fallback.test.ts"
+      - ".github/workflows/supabase-fallback-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  fallback-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check and test quota-specific fallback behavior
+        run: deno test tests/supabase-fallback.test.ts
