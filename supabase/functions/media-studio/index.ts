@@ -28,6 +28,22 @@ Deno.serve(async(req)=>{
   const name=String(body.title??"autonomiq-image").replace(/[^a-zA-Z0-9-_]+/g,"-").slice(0,70)||"autonomiq-image";
   try{return json({artifact:await saveArtifact(workspaceId,user.id,"generated",name+".png","image/png",bytes,"openai",{prompt,model:Deno.env.get("OPENAI_IMAGE_MODEL")??"gpt-image-1"})},201);}catch(e){return json({error:e instanceof Error?e.message:"Artifact storage failed"},503);}
  }
+ if(action==="edit_image"){
+  const prompt=String(body.prompt??"").trim(),artifactId=String(body.artifactId??"");
+  if(!prompt||prompt.length>4000||!artifactId)return json({error:"Image edit requires a source image and an edit prompt up to 4,000 characters."},400);
+  const key=await providerKey(workspaceId,user.id,"openai");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"OpenAI API key is required. Open Integrations → Model Providers → OpenAI and add your API key securely."},requiredProvider:"openai",requiredCredential:"OpenAI API key",setupUrl:"/integrations"},424);
+  const {data:source,error:sourceError}=await admin.from("workspace_artifacts").select("storage_path,file_name,mime_type,status").eq("id",artifactId).eq("workspace_id",workspaceId).maybeSingle();
+  if(sourceError||!source||source.status!=="ready"||!source.storage_path||!String(source.mime_type).startsWith("image/"))return json({error:"Select a ready image uploaded to this workspace."},404);
+  const {data:file,error:downloadError}=await admin.storage.from("autonomiq-artifacts").download(source.storage_path);if(downloadError||!file)return json({error:"Could not read the source image."},503);
+  const bytes=new Uint8Array(await file.arrayBuffer());if(bytes.length>15*1024*1024)return json({error:"Source image exceeds the 15 MB editing limit."},413);
+  const ext=source.mime_type==="image/jpeg"?"jpg":source.mime_type==="image/webp"?"webp":source.mime_type==="image/png"?"png":"png";
+  const form=new FormData();form.set("model",Deno.env.get("OPENAI_IMAGE_MODEL")??"gpt-image-1");form.set("prompt",prompt);form.set("image",new Blob([bytes],{type:source.mime_type}),"reference."+ext);form.set("size","1024x1024");form.set("quality","medium");form.set("n","1");form.set("output_format","png");
+  const r=await fetch("https://api.openai.com/v1/images/edits",{method:"POST",headers:{Authorization:"Bearer "+key},body:form,signal:AbortSignal.timeout(120000)}).catch(()=>null);
+  if(!r)return json({error:"Image editing provider timed out."},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:{code:"IMAGE_EDIT_FAILED",message:String(d?.error?.message??"Image editing failed").slice(0,300)}},r.status);
+  const encoded=d.data?.[0]?.b64_json;if(!encoded)return json({error:"Image editing provider returned no image data."},502);
+  const output=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));const name=String(body.title??"autonomiq-edited-image").replace(/[^a-zA-Z0-9-_]+/g,"-").slice(0,70)||"autonomiq-edited-image";
+  try{return json({artifact:await saveArtifact(workspaceId,user.id,"generated",name+".png","image/png",output,"openai",{prompt,sourceArtifactId:artifactId,operation:"image_edit",model:Deno.env.get("OPENAI_IMAGE_MODEL")??"gpt-image-1"})},201);}catch(e){return json({error:e instanceof Error?e.message:"Edited image storage failed"},503);}
+ }
  if(action==="generate_video"){
   const prompt=String(body.prompt??"").trim();if(!prompt||prompt.length>4000)return json({error:"Video prompt must contain 1–4,000 characters"},400);
   const key=await providerKey(workspaceId,user.id,"replicate");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Replicate API token is required. Open Integrations → Model Providers → Replicate and add your API token securely."},requiredProvider:"replicate",requiredCredential:"Replicate API token",setupUrl:"/integrations"},424);
