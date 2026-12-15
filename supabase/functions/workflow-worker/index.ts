@@ -779,6 +779,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    const mediaPayload:any={id:String(uploaded.id)};if(payload.caption&&["image","video","document"].includes(mediaType))mediaPayload.caption=String(payload.caption).slice(0,1024);
    endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";method="POST";
    requestBody={messaging_product:"whatsapp",to,type:mediaType,[mediaType]:mediaPayload};
+   response=await fetch(endpoint,{method:"POST",headers:{Authorization:"Bearer "+String(token.access_token),"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(requestBody),signal:AbortSignal.timeout(30000)});
+   result=await response.json().catch(()=>({}));
   }else if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
    else if(action==="web.search"){
     const primaryQuery=String(requestBody.query??"");
@@ -837,7 +839,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
     workflowOutput={eventId:event.id,subject:event.subject??null,start:event.start??null,end:event.end??null,webLink:event.webLink??null,creationVerified:true};
    }
    if(action==="mail.send")workflowOutput={acceptedByProvider:true,deliveryStatus:"accepted_by_microsoft_graph",messageId:result.id??null,deliveryConfirmed:false};
-   if(action==="whatsapp.send")workflowOutput={acceptedByProvider:true,deliveryStatus:"pending_meta_delivery_webhook",messageId:result.messages?.[0]?.id??null,deliveryConfirmed:false};
+   if(action==="whatsapp.send"||action==="whatsapp.sendMedia")workflowOutput={acceptedByProvider:true,deliveryStatus:"pending_meta_delivery_webhook",messageId:result.messages?.[0]?.id??null,deliveryConfirmed:false};
    if(action==="twilio.sendSms")workflowOutput={acceptedByProvider:true,deliveryStatus:String(result.status||"queued"),messageId:result.sid??null,deliveryConfirmed:false};
    if(integration.provider==="telegram")workflowOutput=result.result??result;
   if(integration.provider==="discord")workflowOutput={ok:true,channelId:token.channel_id??null,guildId:token.guild_id??null};
