@@ -1,0 +1,33 @@
+name: AUTONOMIQ Cloudflare edge health smoke test
+
+on:
+  pull_request:
+    branches: [feature/autonomiq-universal-agent]
+    paths:
+      - ".github/workflows/cloudflare-health-smoke.yml"
+      - "infra/cloudflare/autonomiq-edge/**"
+      - "apps/web/src/lib/supabase/**"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check production Cloudflare Worker health without upstream calls
+        shell: bash
+        run: |
+          response=$(mktemp)
+          status=$(curl --silent --show-error --max-time 15 --output "$response" --write-out "%{http_code}" "https://autonomiq-edge.trean-ai-edge.workers.dev/health")
+          echo "Cloudflare Worker health HTTP $status"
+          cat "$response"
+          if [ "$status" != "200" ]; then
+            echo "Cloudflare Worker health endpoint did not return HTTP 200."
+            exit 1
+          fi
+          grep -q '"ok":true' "$response"
+          grep -q '"service":"autonomiq-edge"' "$response"
+          grep -q '"upstream":"supabase"' "$response"
+          echo "Worker health payload verified; no Supabase data request was made."
