@@ -4,6 +4,8 @@ import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import "./ai-builder.css";
+import UniversalStudio from "@/components/ai-builder/universal-studio";
+import "@/components/ai-builder/universal-studio.css";
 import {
   Activity, ArrowDown, Bot, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Clock3, Globe2, Layers3, LayoutDashboard, Loader2, Menu,
@@ -232,6 +234,7 @@ export default function AIBuilderPage() {
   const [transcribing, setTranscribing] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [artifactBusy, setArtifactBusy] = useState(false);
+  const [attachedArtifacts, setAttachedArtifacts] = useState<{id:string;file_name:string;mime_type:string;status:string}[]>([]);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -452,7 +455,9 @@ export default function AIBuilderPage() {
   }
   async function submit(e?: FormEvent) {
     e?.preventDefault();
-    const text = prompt.trim();
+    const baseText = prompt.trim();
+    const attachmentContext = attachedArtifacts.length ? "\\n\\nUploaded files available in this workspace: " + attachedArtifacts.map(file => `${file.file_name} (artifact id: ${file.id}; type: ${file.mime_type})`).join("; ") + ". Use these uploaded files as inputs where the workflow runtime supports file extraction." : "";
+    const text = baseText + attachmentContext;
     if (!text || busy || submitLockRef.current) return;
     const websiteAuditIntent = /\b(?:test|audit|check|scan|inspect)\b[\s\S]{0,80}\b(?:website|web site|site|web app|web application)\b/i.test(text) || /\b(?:website|web site|site|web app|web application)\b[\s\S]{0,80}\b(?:test|audit|check|scan|inspect)\b/i.test(text);
     if (websiteAuditIntent) { setPrompt(""); router.push("/website-audits?prompt=" + encodeURIComponent(text)); return; }
@@ -855,7 +860,7 @@ export default function AIBuilderPage() {
               </div>}
             </div>
 
-            <div className="builder-composer-wrap">
+            <div className="builder-composer-wrap">\n              <UniversalStudio onAttach={setAttachedArtifacts}/>
               <form className="builder-composer" onSubmit={submit}>
                 <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={onComposerKey} placeholder="Describe any task or automation. You can also use your voice…" aria-label="Describe an automation" />
                 <div className="builder-composer-actions">
