@@ -12,7 +12,7 @@ import MarketplacePanel from "@/components/marketplace-panel";
 import WorkflowSimulationPanel from "@/components/workflow-simulation-panel";
 import MultiAgentPanel from "@/components/multi-agent-panel";
 import RecoveryPolicyPanel from "@/components/recovery-policy-panel";
-import { CalendarClock, Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, Sparkle, LockKeyhole, Palette, LogOut } from "lucide-react";
+import { CalendarClock, Activity, ArrowRight, Home as HomeIcon, Bot, Brain, Users, Boxes, Braces, Check, CircleHelp, Code2, Command, Copy, Database, GitBranch, Globe2, LayoutGrid, Store, MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Webhook, Workflow, Zap, X, PanelLeftClose, PanelLeftOpen, Trash2, Save, Bell, KeyRound, BookOpen, CircleUserRound, Gauge, RefreshCw, ExternalLink, LockKeyhole, Palette, LogOut } from "lucide-react";
 
 type FlowData = { title: string; subtitle: string; category: string; categoryLabel?: string; icon: string; accent: string; config?: Record<string, unknown> };
 type FlowNode = Node<FlowData>;
@@ -103,7 +103,6 @@ export default function Home() {
   const [showProviderForm,setShowProviderForm] = useState(false);
   const [providerName,setProviderName] = useState("openrouter");
   const [providerLabel,setProviderLabel] = useState("OpenRouter");
-  const [providerModel,setProviderModel] = useState("gpt-4o-mini");
   const [providerBaseUrl,setProviderBaseUrl] = useState("https://openrouter.ai/api/v1");
   const [providerApiKey,setProviderApiKey] = useState("");
   const [providerConsent,setProviderConsent] = useState(false);
