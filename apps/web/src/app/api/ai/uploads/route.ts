@@ -23,7 +23,7 @@ export async function POST(request:Request) {
  if(!allowed.has(file.type))return jsonError("This file type is not supported. Upload an image, video, PDF, DOCX, XLSX, PPTX, CSV, TXT or JSON file.",415);
  const fileName=safeName(file.name);
  const kind=file.type.startsWith("video/")?"video":"upload";
- const path=workspaceId+"/"+user.id+"/"+randomUUID()+"-"+fileName;
+ const path=workspaceId+"/artifacts/"+user.id+"/"+randomUUID()+"-"+fileName;
  const {error:uploadError}=await supabase.storage.from("autonomiq-artifacts").upload(path,file,{contentType:file.type,upsert:false});
  if(uploadError)return jsonError("Secure upload failed. Apply the AUTONOMIQ artifact storage migration and retry.",503);
  const {data:record,error:recordError}=await supabase.from("workspace_artifacts").insert({
