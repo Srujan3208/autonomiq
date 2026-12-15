@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getRequestContext, jsonError } from "@/lib/supabase/request-context";
 
 export const runtime = "nodejs";
@@ -68,7 +69,7 @@ function makeDocx(title: string, content: string) {
 function toArrayBuffer(value: Uint8Array): ArrayBuffer { const copy = new Uint8Array(value.byteLength); copy.set(value); return copy.buffer as ArrayBuffer; }
 
 export async function POST(request: Request) {
-  const { user, workspaceId } = await getRequestContext();
+  const { supabase, user, workspaceId } = await getRequestContext();
   if (!user || !workspaceId) return jsonError("Unauthorized", 401);
   const body=await request.json().catch(()=>null),format=body?.format;
   const title=typeof body?.title==="string"?body.title.slice(0,140):"AUTONOMIQ report";
@@ -76,6 +77,12 @@ export async function POST(request: Request) {
   if (!["pdf","docx"].includes(format)) return jsonError("Choose PDF or DOCX.",400);
   if (!content.trim()||content.length>100000) return jsonError("Document content must contain 1–100,000 characters.",400);
   const safe=title.replace(/[^a-zA-Z0-9-_]+/g,"-").replace(/^-+|-+$/g,"").slice(0,70)||"autonomiq-report";
-  if(format==="pdf") return new Response(toArrayBuffer(makePdf(title,content)),{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="${safe}.pdf"`,"Cache-Control":"no-store"}});
-  return new Response(toArrayBuffer(makeDocx(title,content)),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","Content-Disposition":`attachment; filename="${safe}.docx"`,"Cache-Control":"no-store"}});
+  const id=randomUUID(), mime=format==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.wordprocessingml.document", extension=format==="pdf"?"pdf":"docx";
+  const artifactBytes=format==="pdf"?makePdf(title,content):makeDocx(title,content);
+  const path=`${workspaceId}/${user.id}/${id}-${safe}.${extension}`;
+  const {error:uploadError}=await supabase.storage.from("autonomiq-artifacts").upload(path,artifactBytes,{contentType:mime,upsert:false});
+  if(uploadError)return jsonError("Document generated but private artifact storage is unavailable. Apply the artifact migration first.",503);
+  const {error:recordError}=await supabase.from("workspace_artifacts").insert({id,workspace_id:workspaceId,created_by:user.id,kind:"generated",file_name:safe+"."+extension,mime_type:mime,storage_path:path,byte_size:artifactBytes.length,status:"ready",provider:"autonomiq",metadata:{title,format}}); 
+  if(recordError){await supabase.storage.from("autonomiq-artifacts").remove([path]);return jsonError("Document generated but artifact history could not be saved.",500);}
+  return new Response(toArrayBuffer(artifactBytes),{headers:{"Content-Type":mime,"Content-Disposition":`attachment; filename="${safe}.${extension}"`,"Cache-Control":"no-store","X-AUTONOMIQ-Artifact-Id":id}});
 }
