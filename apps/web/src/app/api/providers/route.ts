@@ -88,7 +88,8 @@ export async function GET() {
     ["fireworks", "Fireworks AI", "Fireworks AI API key"], ["cerebras", "Cerebras", "Cerebras API key"],
     ["sambanova", "SambaNova", "SambaNova API key"], ["cohere", "Cohere", "Cohere API key"],
     ["deepinfra", "DeepInfra", "DeepInfra API key"], ["qwen", "Qwen / DashScope", "Qwen / DashScope API key"],
-    ["moonshot", "Moonshot AI", "Moonshot API key"],\n    ["replicate", "Replicate", "Replicate API token"], ["brave", "Brave Search", "Brave Search API key"],
+    ["moonshot", "Moonshot AI", "Moonshot API key"],
+    ["replicate", "Replicate", "Replicate API token"], ["brave", "Brave Search", "Brave Search API key"],
   ] as const;
   return Response.json({
     providers: providers.map(({ credential_secret_id: _secretId, ...safe }) => safe),
