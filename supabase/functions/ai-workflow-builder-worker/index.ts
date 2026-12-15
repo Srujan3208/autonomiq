@@ -290,12 +290,16 @@ function buildWeeklyEmailReport(integrationId:string,recipient:string,prompt:str
   {id:"gmail-digest",type:"workflow",position:{x:220,y:120},data:{title:"Read emails from the last 7 days",subtitle:"Retrieve matching Gmail messages and content",category:"integration",icon:"mail",config:{integrationId,action:"gmail.digest",payload:{query:/\b(?:sent|outgoing|outbound)\b/i.test(prompt)&&/\b(?:mail|email|messages?)\b/i.test(prompt)?"in:sent newer_than:7d":"newer_than:7d",maxResults:200}}}},
   {id:"agent-1",type:"workflow",position:{x:440,y:120},data:{title:"Analyze and summarize emails",subtitle:"Group topics, flag important messages and pending actions",category:"agent",icon:"bot",config:{agentId:"autonomiq-default",temperature:0.2,maxTokens:1200,systemPrompt:"You are AUTONOMIQ's email analyst. Analyze only the Gmail evidence supplied to you. Create a concise professional weekly report organized by topic. Cite sender, subject and date where available. Report numeric counts only when explicitly present in the supplied evidence; never infer totals or percentages from partial top-sender/top-subject lists. Do not claim an email is unanswered, unread, urgent or a confirmed risk unless the supplied message/thread evidence proves it. If the source says extractive fallback or contains metadata only, state that limitation clearly and do not invent message contents, decisions or deadlines."}}}
  ];
- const edges:any[]=[{id:"e-start-search",source:"start",target:"web_research"}];
- for(const node of browserNodes)edges.push({id:"e-search-"+node.id,source:"web_research",target:node.id},{id:"e-"+node.id+"-summary",source:node.id,target:"summarize"});
- if(!browserNodes.length)edges.push({id:"e-search-summary",source:"web_research",target:"summarize"});
- if(deepResearch)edges.push({id:"e-summary-factcheck",source:"summarize",target:"fact_check"});
- if(documentNodes.length)edges.push(...documentEdges);else edges.push({id:deepResearch?"e-factcheck-email":"e-summary-email",source:deepResearch?"fact_check":"summarize",target:"send_email"});
- return {name:quoteIntent?"Daily Quote Email":schedule.charAt(0).toUpperCase()+schedule.slice(1)+" Web Research Email",description:"Search the web, prepare a source-grounded update and email it "+schedule+" at "+String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")+" Asia/Kolkata.",definition:{nodes,edges},requirements:[],questions:[],emailDraft:{to:recipient,subject,body:"The update will be researched and prepared from live search results before each scheduled email.",schedule,date:"",time:String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0"),timezone:"Asia/Kolkata"}};
+ const edges:any[]=[
+  {id:"e-start-gmail",source:"manual-trigger",target:"gmail-digest"},
+  {id:"e-gmail-agent",source:"gmail-digest",target:"agent-1"}
+ ];
+ formats.forEach((format,index)=>{
+  const id="document-"+format;
+  nodes.push({id,type:"workflow",position:{x:660,y:120+index*140},data:{title:"Create "+format.toUpperCase()+" weekly report",subtitle:"Generate the analyzed weekly summary as "+format.toUpperCase(),category:"document",icon:"file-text",config:{format,title:"Weekly Email Summary",content:"{{agent-1.text}}"}}});
+  edges.push({id:"e-agent-"+format,source:"agent-1",target:id});
+ });
+ return {name:"Weekly Email Summary and Action Report",description:"Read the last seven days of Gmail, analyze messages, and create the requested report files.",definition:{nodes,edges},requirements:[],questions:[]};
 }
 function parseResearchRecurrence(prompt:string,clarification:string){
  const text=String(prompt??"")+" "+String(clarification??"");
