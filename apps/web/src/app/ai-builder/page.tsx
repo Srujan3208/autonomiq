@@ -875,7 +875,7 @@ export default function AIBuilderPage() {
             </div>
 
             <div className="builder-composer-wrap">
-              <UniversalStudio onAttach={setAttachedArtifacts}/>
+              <UniversalStudio onAttach={setAttachedArtifacts} onProviderRequired={(provider,credential)=>{const text=provider==="brave"?"I need a Brave Image Search integration. Please provide your Brave Search API key using the secure password field in Files & media studio below. AUTONOMIQ will validate it and store it in Supabase Vault; do not send the key as an ordinary chat message.":`I need a ${provider} integration. Please provide the ${credential} in the secure provider field below.`;setMessages(old=>[...old,{id:Date.now(),role:"assistant",text,time:initialTime()}]);if(conversationId)void saveMessage(conversationId,"assistant",text).catch(()=>{});}}/>
               <form className="builder-composer" onSubmit={submit}>
                 <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={onComposerKey} placeholder="Describe any task or automation. You can also use your voice…" aria-label="Describe an automation" />
                 <div className="builder-composer-actions">
