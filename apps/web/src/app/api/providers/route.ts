@@ -60,7 +60,11 @@ export async function GET() {
 
   const diagnostics = providers.map(provider => {
     const providerHealth = health.get(provider.id);
-    const issue = lastIssues.get(provider.provider);
+    const latestRecordedIssue = lastIssues.get(provider.provider);
+    const issue = latestRecordedIssue && (
+      !providerHealth?.last_checked_at ||
+      new Date(latestRecordedIssue.occurredAt).getTime() >= new Date(providerHealth.last_checked_at).getTime()
+    ) ? latestRecordedIssue : null;
     const credentialConfigured = Boolean(provider.credential_secret_id);
     const credentialValidated = provider.configuration?.credential_validated === true;
     const coolingDown = Boolean(providerHealth?.cooldown_until && new Date(providerHealth.cooldown_until).getTime() > Date.now());
@@ -78,7 +82,13 @@ export async function GET() {
   const missingIntegrations = [
     ["openrouter", "OpenRouter", "OpenRouter API key"], ["groq", "Groq", "Groq API key"],
     ["gemini", "Google Gemini", "Google AI Studio API key"], ["nvidia", "NVIDIA NIM", "NVIDIA NIM API key"],
-    ["coarena", "Coarena", "Coarena API key"],
+    ["coarena", "Coarena", "Coarena API key"], ["openai", "OpenAI", "OpenAI API key"],
+    ["xai", "xAI", "xAI API key"], ["deepseek", "DeepSeek", "DeepSeek API key"],
+    ["mistral", "Mistral AI", "Mistral API key"], ["together", "Together AI", "Together AI API key"],
+    ["fireworks", "Fireworks AI", "Fireworks AI API key"], ["cerebras", "Cerebras", "Cerebras API key"],
+    ["sambanova", "SambaNova", "SambaNova API key"], ["cohere", "Cohere", "Cohere API key"],
+    ["deepinfra", "DeepInfra", "DeepInfra API key"], ["qwen", "Qwen / DashScope", "Qwen / DashScope API key"],
+    ["moonshot", "Moonshot AI", "Moonshot API key"],
   ] as const;
   return Response.json({
     providers: providers.map(({ credential_secret_id: _secretId, ...safe }) => safe),
