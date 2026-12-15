@@ -843,27 +843,21 @@ Deno.serve(async(req)=>{
  const claim=workspaceIds.length?await admin.rpc("claim_ai_builder_jobs_scoped",{p_worker_id:workerId,p_limit:limit,p_workspace_ids:workspaceIds}):await admin.rpc("claim_ai_builder_jobs",{p_worker_id:workerId,p_limit:limit});
  const {data:jobs,error}=claim;
  if(error)return json({error:{code:"JOB_CLAIM_FAILED",message:"Could not claim AI Builder jobs"}},500);
- const results=[];
- // Keep the existing three-job claim cap; run independent jobs concurrently.
- const processClaimedJob=async(job:any)=>{
-
-  try{await process(job,workerId);results.push({jobId:job.id,status:"processed"});}
-  catch(e:any){
-   const code=String(e?.code??"AI_BUILDER_WORKER_FAILED").slice(0,80),message=String(e?.message??"AI Builder worker failed").slice(0,240);
-   console.error("AI_BUILDER_JOB_FAILED",{jobId:job.id,workspaceId:job.workspace_id,code,message});
-   const terminal=Number(job.attempts)>=Number(job.max_attempts)||code==="JOB_LEASE_LOST";
-   await admin.from("ai_builder_jobs").update({status:terminal?"failed":"queued",stage:terminal?"failed":"retry_wait",progress:Math.min(Number(job.progress??0),90),error:{code,message,...(e?.details?{details:redact(e.details)}:{})},available_at:new Date(Date.now()+Math.min(60000,5000*Math.max(1,Number(job.attempts)))).toISOString(),locked_by:null,locked_at:null,lease_expires_at:null,finished_at:terminal?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq("id",job.id).eq("locked_by",workerId);
-   results.push({jobId:job.id,status:terminal?"failed":"retry_queued",code});
-  }
- };
+ const results:any[]=[];
+ // Preserve the three-job claim limit while running independent jobs concurrently.
  const pendingJobs=[...(jobs??[])];
  const runners=Array.from({length:Math.min(3,pendingJobs.length)},async()=>{
   while(pendingJobs.length){
    const job=pendingJobs.shift()!;
-   try{await processClaimedJob(job);}
-   catch(error:any){
-    console.error("AI_BUILDER_JOB_HANDLER_FAILED",{jobId:job.id,code:String(error?.code??"HANDLER_FAILED").slice(0,80)});
-    results.push({jobId:job.id,status:"handler_error"});
+   try{
+    await process(job,workerId);
+    results.push({jobId:job.id,status:"processed"});
+   }catch(e:any){
+    const code=String(e?.code??"AI_BUILDER_WORKER_FAILED").slice(0,80),message=String(e?.message??"AI Builder worker failed").slice(0,240);
+    console.error("AI_BUILDER_JOB_FAILED",{jobId:job.id,workspaceId:job.workspace_id,code,message});
+    const terminal=Number(job.attempts)>=Number(job.max_attempts)||code==="JOB_LEASE_LOST";
+    await admin.from("ai_builder_jobs").update({status:terminal?"failed":"queued",stage:terminal?"failed":"retry_wait",progress:Math.min(Number(job.progress??0),90),error:{code,message,...(e?.details?{details:redact(e.details)}:{})},available_at:new Date(Date.now()+Math.min(60000,5000*Math.max(1,Number(job.attempts)))).toISOString(),locked_by:null,locked_at:null,lease_expires_at:null,finished_at:terminal?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq("id",job.id).eq("locked_by",workerId);
+    results.push({jobId:job.id,status:terminal?"failed":"retry_queued",code});
    }
   }
  });
