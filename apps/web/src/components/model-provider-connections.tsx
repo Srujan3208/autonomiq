@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { Plus, RefreshCw, ShieldCheck, CheckCircle2, AlertCircle, Loader2, Activity, CreditCard, Clock3, KeyRound, Cpu, RotateCcw } from "lucide-react";
 
 type Provider = { id: string; provider: string; display_name: string; base_url: string; enabled: boolean; default_model?: string | null; configuration?: Record<string, unknown> };
+type ProviderIssue = { model: string; code: string; status?: number; message: string; action: string; severity: "error" | "warning" | "info"; nextStep: "credential" | "billing" | "quota" | "model" | "retry" | "none"; occurredAt: string };
+type ProviderDiagnostic = { provider: string; displayName: string; enabled: boolean; defaultModel: string | null; credentialConfigured: boolean; credentialValidated: boolean; status: "healthy" | "degraded" | "down" | "not_configured" | "unknown"; consecutiveFailures: number; lastCheckedAt: string | null; latencyMs: number | null; cooldownUntil: string | null; issue: ProviderIssue | null };
+
 const catalog = [
   { id: "openrouter", name: "OpenRouter", hint: "One API for a broad model catalogue" },
   { id: "groq", name: "Groq", hint: "Fast inference for supported open models" },
@@ -49,6 +52,8 @@ const providerMarks:Record<string,{label:string;color:string;background:string}>
 };
 export default function ModelProviderConnections() {
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [diagnostics, setDiagnostics] = useState<ProviderDiagnostic[]>([]);
+  const [missingIntegrations, setMissingIntegrations] = useState<{ provider: string; displayName: string; requiredCredential: string; status: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState("openrouter");
@@ -64,6 +69,8 @@ export default function ModelProviderConnections() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load model providers");
       setProviders(Array.isArray(data.providers) ? data.providers : []);
+      setDiagnostics(Array.isArray(data.diagnostics) ? data.diagnostics : []);
+      setMissingIntegrations(Array.isArray(data.missingIntegrations) ? data.missingIntegrations : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load model providers");
     } finally {
@@ -97,6 +104,30 @@ export default function ModelProviderConnections() {
     }
   }
 
+
+  const statusLabel: Record<ProviderDiagnostic["status"], string> = {
+    healthy: "Healthy", degraded: "Needs attention", down: "Unavailable",
+    not_configured: "Not configured", unknown: "Awaiting first test",
+  };
+  const issueIcon = (step: ProviderIssue["nextStep"]) => {
+    if (step === "credential") return <KeyRound size={15}/>;
+    if (step === "billing") return <CreditCard size={15}/>;
+    if (step === "quota") return <Clock3 size={15}/>;
+    if (step === "model") return <Cpu size={15}/>;
+    if (step === "retry") return <RotateCcw size={15}/>;
+    return <Activity size={15}/>;
+  };
+  const issueTitle = (issue: ProviderIssue) => ({
+    CREDENTIAL_MISSING: "Credential missing",
+    INVALID_CREDENTIAL: "API key rejected",
+    CREDITS_REQUIRED: "Insufficient provider credits",
+    QUOTA_EXCEEDED: "Provider quota exceeded",
+    RATE_LIMITED: "Rate limit reached",
+    MODEL_UNAVAILABLE: "Model unavailable",
+    PROVIDER_MAINTENANCE: "Provider maintenance",
+    PROVIDER_TIMEOUT: "Provider timeout",
+  } as Record<string, string>)[issue.code] || issue.code.replaceAll("_", " ");
+
   return <section className="workspace-connections" style={{ marginTop: 24 }}>
     <div className="workspace-connections-head">
       <div><span className="integrations-kicker">AI MODEL ACCESS</span><h3>Connect your own AI API keys</h3></div>
@@ -107,6 +138,33 @@ export default function ModelProviderConnections() {
     </p>
     {message && <p role="status" className="integrations-alert success"><CheckCircle2 size={16}/>{message}</p>}
     {error && <p role="alert" className="integrations-alert error"><AlertCircle size={16}/>{error}</p>}
+    <div style={{ border: "1px solid var(--border, rgba(255,255,255,.12))", borderRadius: 14, padding: 16, marginBottom: 18 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <div><span className="integrations-kicker">LIVE PROVIDER DIAGNOSTICS</span><h3 style={{ margin: "6px 0 0" }}>What needs fixing?</h3><p style={{ fontSize: 12, margin: "5px 0 0", color: "var(--text-muted, #9aa4b2)" }}>Separates API-key problems from credits, quotas, model availability and provider outages.</p></div>
+        <button type="button" className="integration-connect" onClick={() => void load()} disabled={loading}>{loading ? <Loader2 size={14} className="spin"/> : <RefreshCw size={14}/>} Run diagnostics</button>
+      </div>
+      {loading && <p style={{ fontSize: 12, marginTop: 12 }}>Checking provider configuration and recent routing failures…</p>}
+      {!loading && diagnostics.length === 0 && missingIntegrations.length === 0 && <p style={{ fontSize: 12, marginTop: 12 }}>No AI provider is connected yet. Select a provider below to see the exact API key name and setup page.</p>}
+      {!loading && missingIntegrations.map(item => <div key={item.provider} style={{ marginTop: 12, border: "1px solid rgba(245,158,11,.35)", borderRadius: 10, padding: 12 }}>
+        <b>{item.displayName} · Not configured</b><p style={{ margin: "5px 0", fontSize: 12 }}>Required credential: <b>{item.requiredCredential}</b>. Select {item.displayName} below to enter its API key.</p>
+        <button type="button" className="integration-connect" onClick={() => { setSelected(item.provider); setError(""); setMessage(""); document.getElementById("model-provider-key")?.focus(); }}>Configure {item.displayName}</button>
+      </div>)}
+      {diagnostics.map(item => <div key={item.provider} style={{ marginTop: 12, border: "1px solid var(--border, rgba(255,255,255,.12))", borderRadius: 10, padding: 13 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 9 }}><span className="model-provider-mark" style={{ background: providerMarks[item.provider]?.background || "#475569", color: providerMarks[item.provider]?.color || "#fff" }}>{providerMarks[item.provider]?.label || item.displayName.slice(0,2)}</span><div><b>{item.displayName}</b><div style={{ fontSize: 11, color: "var(--text-muted, #9aa4b2)" }}>{item.defaultModel ? "Default model: " + item.defaultModel : "Model selected automatically from catalogue"}</div></div></div>
+          <span className={"integration-status " + (item.status === "healthy" ? "connected" : "")}><i/>{statusLabel[item.status]}</span>
+        </div>
+        <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11, color: "var(--text-muted, #9aa4b2)" }}><span>{item.credentialConfigured ? "Credential saved in Vault" : "No saved API credential"}</span><span>·</span><span>{item.credentialValidated ? "Key passed initial validation" : "Key not validated"}</span>{item.latencyMs !== null && <><span>·</span><span>Last latency: {item.latencyMs} ms</span></>}</div>
+        {item.issue && <div style={{ marginTop: 12, border: "1px solid " + (item.issue.severity === "error" ? "rgba(248,113,113,.38)" : "rgba(245,158,11,.35)"), background: item.issue.severity === "error" ? "rgba(248,113,113,.06)" : "rgba(245,158,11,.06)", borderRadius: 9, padding: 11 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 700 }}>{issueIcon(item.issue.nextStep)}{issueTitle(item.issue)}{item.issue.status && <span style={{ opacity: .7 }}>· HTTP {item.issue.status}</span>}</div>
+          <p style={{ fontSize: 12, margin: "7px 0" }}><b>Required model:</b> {item.issue.model}</p>
+          <p style={{ fontSize: 12, margin: "5px 0" }}>{item.issue.message}</p>
+          <p style={{ fontSize: 12, margin: "5px 0" }}><b>Action:</b> {item.issue.action}</p>
+          {item.issue.nextStep === "credential" && <button type="button" className="integration-connect" onClick={() => { setSelected(item.provider); setError(""); document.getElementById("model-provider-key")?.focus(); }}>Replace {item.displayName} API key</button>}
+          {item.issue.nextStep === "billing" && <a href={keyGuides[item.provider]?.url || "#"} target="_blank" rel="noreferrer" style={{ fontSize: 12, textDecoration: "underline" }}>Open {item.displayName} dashboard to manage credits</a>}
+        </div>}
+      </div>)}
+    </div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10, marginBottom: 16 }}>
       {catalog.map(item => {
         const active = providers.find(p => p.provider === item.id && p.enabled);
@@ -129,7 +187,7 @@ export default function ModelProviderConnections() {
         </select>
       </label>
       <label style={{ display: "grid", gap: 6, fontSize: 12 }}>{keyGuides[selected]?.label || "API key"}
-        <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={"Paste " + (keyGuides[selected]?.label || "provider API key")} style={{ minHeight: 42, minWidth: 0, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}/>
+        <input id="model-provider-key" type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={"Paste " + (keyGuides[selected]?.label || "provider API key")} style={{ minHeight: 42, minWidth: 0, borderRadius: 9, padding: "8px 10px", background: "var(--surface, #171923)", color: "inherit", border: "1px solid var(--border, #343746)" }}/>
       </label>
       <button type="button" className="integration-connect" disabled={saving || apiKey.trim().length < 12 || (selected === "coarena" && !coarenaConsent)} onClick={() => void connect()}>{saving ? <Loader2 size={15} className="spin"/> : <Plus size={15}/>} Verify & save</button>
     </div>
