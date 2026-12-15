@@ -15,6 +15,9 @@ Deno.serve(async(req)=>{
  const user=await authenticate(req);if(!user)return json({error:"Unauthorized"},401);
  const body=await req.json().catch(()=>({})),workspaceId=String(body.workspaceId??""),action=String(body.action??"");
  if(!workspaceId||!await workspaceAccess(workspaceId,user.id))return json({error:"Workspace access denied"},403);
+ const rateLimit=action==="video_status"?30:action==="search_images"?20:8;
+ const {data:rate,error:rateError}=await admin.rpc("consume_api_rate_limit",{p_workspace_id:workspaceId,p_user_id:user.id,p_route_key:"media-studio:"+action,p_limit:rateLimit,p_window_seconds:60});
+ if(rateError||!rate?.allowed)return json({error:{code:"RATE_LIMITED",message:"Media Studio request limit reached. Wait briefly and retry.",retryAt:rate?.reset_at??null}},429);
  if(action==="generate_image"){
   const prompt=String(body.prompt??"").trim();if(!prompt||prompt.length>4000)return json({error:"Image prompt must contain 1–4,000 characters"},400);
   const key=await providerKey(workspaceId,user.id,"openai");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"OpenAI API key is required. Open Integrations → Model Providers → OpenAI and add your API key securely."},requiredProvider:"openai",requiredCredential:"OpenAI API key",setupUrl:"/integrations"},424);
