@@ -1,10 +1,10 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {FileUp,ImagePlus,Video,Search,Download,Loader2,Link2,Image as ImageIcon,FileText,X,Paperclip} from "lucide-react";
-type Artifact={id:string;file_name:string;mime_type:string;status:string;kind?:string;downloadUrl?:string|null;previewUrl?:string|null;source_url?:string|null;byte_size?:number};
+type Artifact={id:string;file_name:string;mime_type:string;status:string;kind?:string;downloadUrl?:string|null;previewUrl?:string|null;source_url?:string|null;byte_size?:number;provider?:string;error_message?:string|null};
 type SearchItem={title:string;imageUrl:string;thumbnailUrl:string|null;sourceUrl:string;sourceDomain:string|null;width:number|null;height:number|null};
 export default function UniversalStudio({onAttach}:{onAttach:(items:Artifact[])=>void}){
- const [open,setOpen]=useState(false),[files,setFiles]=useState<Artifact[]>([]),[query,setQuery]=useState(""),[mediaPrompt,setMediaPrompt]=useState(""),[kind,setKind]=useState<"image"|"video">("image"),[results,setResults]=useState<SearchItem[]>([]),[selected,setSelected]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(""),[error,setError]=useState(""),[history,setHistory]=useState<Artifact[]>([]);
+ const [open,setOpen]=useState(false),[files,setFiles]=useState<Artifact[]>([]),[query,setQuery]=useState(""),[mediaPrompt,setMediaPrompt]=useState(""),[kind,setKind]=useState<"image"|"video">("image"),[results,setResults]=useState<SearchItem[]>([]),[selected,setSelected]=useState<Set<string>>(new Set()),[busy,setBusy]=useState(""),[error,setError]=useState(""),[history,setHistory]=useState<Artifact[]>([]),[sourceArtifactId,setSourceArtifactId]=useState(""),[requiredProvider,setRequiredProvider]=useState(""),[requiredCredential,setRequiredCredential]=useState(""),[apiKey,setApiKey]=useState("");
  const input=useRef<HTMLInputElement>(null);
  async function refresh(){try{const r=await fetch("/api/ai/artifacts/history",{cache:"no-store"});if(r.ok){const d=await r.json();setHistory(d.artifacts||[]);}}catch{}}
  useEffect(()=>{void refresh();},[]);
