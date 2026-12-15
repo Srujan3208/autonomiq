@@ -46,13 +46,13 @@ jobs:
             TARGET="$INPUT_URL"
             TOTAL_VUS="$TOTAL_VUS_INPUT"
           else
-            TARGET="https://autonomiq-git-capacity-autonom-71f6c7-srujan3208-2877s-projects.vercel.app"
+            TARGET="https://autonomiq-git-capacity-next16-16434f-srujan3208-2877s-projects.vercel.app"
             TOTAL_VUS="10000"
           fi
           case "$TOTAL_VUS" in 1000|5000|10000) ;; *) echo "Unsupported total VU count"; exit 1 ;; esac
           VUS_PER_SHARD=$((TOTAL_VUS / 10))
           case "$VUS_PER_SHARD" in 100|500|1000) ;; *) echo "Invalid per-runner VU count"; exit 1 ;; esac
-          node -e 'const u=new URL(process.argv[1]); if(u.protocol!=="https:" || u.hostname!=="autonomiq-git-capacity-autonom-71f6c7-srujan3208-2877s-projects.vercel.app" || u.username || u.password) { console.error("Only the dedicated AUTONOMIQ preview host is allowed."); process.exit(1); } console.log("Validated preview:",u.origin)' "$TARGET"
+          node -e 'const u=new URL(process.argv[1]); if(u.protocol!=="https:" || u.hostname!=="autonomiq-git-capacity-next16-16434f-srujan3208-2877s-projects.vercel.app" || u.username || u.password) { console.error("Only the dedicated AUTONOMIQ preview host is allowed."); process.exit(1); } console.log("Validated preview:",u.origin)' "$TARGET"
           echo "base_url=$TARGET" >> "$GITHUB_OUTPUT"
           echo "total_vus=$TOTAL_VUS" >> "$GITHUB_OUTPUT"
           echo "vus_per_shard=$VUS_PER_SHARD" >> "$GITHUB_OUTPUT"
