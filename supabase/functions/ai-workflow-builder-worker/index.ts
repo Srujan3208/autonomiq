@@ -844,7 +844,7 @@ Deno.serve(async(req)=>{
  const {data:jobs,error}=claim;
  if(error)return json({error:{code:"JOB_CLAIM_FAILED",message:"Could not claim AI Builder jobs"}},500);
  const results:any[]=[];
- // Preserve the three-job claim limit while running independent jobs concurrently.
+ // Preserve the existing three-job claim cap while processing independent jobs concurrently.
  const pendingJobs=[...(jobs??[])];
  const runners=Array.from({length:Math.min(3,pendingJobs.length)},async()=>{
   while(pendingJobs.length){
