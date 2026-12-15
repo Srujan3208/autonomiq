@@ -6,9 +6,10 @@ const targetVus = Number(process.argv[3] || "10000");
 const files = fs.readdirSync(dir).filter((name) => /^load-test-summary-\d+\.json$/.test(name));
 const ipFiles = fs.readdirSync(dir).filter((name) => /^runner-egress-\d+\.txt$/.test(name));
 
-const sum = (summaries, metric) => summaries.reduce((total, item) => total + Number(item.metrics?.[metric]?.values?.count || 0), 0);
+const metricValues = (item, metric) => item.metrics?.[metric]?.values ?? item.metrics?.[metric] ?? {};
+const sum = (summaries, metric) => summaries.reduce((total, item) => total + Number(metricValues(item, metric).count || 0), 0);
 const worst = (summaries, metric, percentile) => {
-  const values = summaries.map((item) => Number(item.metrics?.[metric]?.values?.[percentile] ?? NaN));
+  const values = summaries.map((item) => Number(metricValues(item, metric)[percentile] ?? NaN));
   return values.every(Number.isFinite) ? Math.max(...values) : null;
 };
 const read = (metric) => sum(summaries, metric);
@@ -23,7 +24,7 @@ const startTimes = summaries.map((item) => Date.parse(item.setup_data?.startedAt
 const startSpreadSeconds = startTimes.length === 10 ? (Math.max(...startTimes) - Math.min(...startTimes)) / 1000 : null;
 
 const totalVus = summaries.reduce((n, item) => n + Number(item.metrics?.vus_max?.values?.max || 0), 0);
-const totalRequests = summaries.reduce((n, item) => n + Number(item.metrics?.http_reqs?.values?.count || 0), 0);
+const totalRequests = summaries.reduce((n, item) => n + Number(metricValues(item, "http_reqs").count || 0), 0);
 const totalRps = summaries.reduce((n, item) => n + Number(item.metrics?.http_reqs?.values?.rate || 0), 0);
 const droppedIterations = sum(summaries, "dropped_iterations");
 
@@ -45,9 +46,10 @@ const api5xx = read("api_status_5xx");
 const apiOther = read("api_status_other");
 const apiTotal = api401 + api2xx + api3xx + api4xx + api429 + api5xx + apiOther;
 
+const workloadRequests = pageTotal + apiTotal;
 const pageErrorRate = pageTotal ? (pageTotal - page200) / pageTotal : 1;
 const apiErrorRate = apiTotal ? (apiTotal - api401) / apiTotal : 1;
-const overallErrorRate = totalRequests ? (totalRequests - page200 - api401) / totalRequests : 1;
+const overallErrorRate = workloadRequests ? ((pageTotal - page200) + (apiTotal - api401)) / workloadRequests : 1;
 
 const pageP95 = worst(summaries, "page_latency", "p(95)");
 const pageP99 = worst(summaries, "page_latency", "p(99)");
@@ -78,7 +80,8 @@ const report = {
   shards: files.length,
   distinctRunnerEgressIps: ips.size,
   shardStartSpreadSeconds: startSpreadSeconds,
-  totalRequests,
+  totalRequests: workloadRequests,
+  totalHttpRequestsIncludingPreflight: totalRequests,
   totalRequestsPerSecond: Number(totalRps.toFixed(2)),
   droppedIterations,
   page: { requests: pageTotal, http200: page200, errorRate: Number(pageErrorRate.toFixed(5)), worstShardP95Ms: pageP95, worstShardP99Ms: pageP99 },
@@ -97,7 +100,7 @@ const md = [
   "",
   `- Target / observed concurrent VUs: ${targetVus} / ${totalVus}`,
   `- Parallel shards: ${files.length}; distinct runner egress IPs: ${ips.size}; shard start spread: ${startSpreadSeconds?.toFixed(1) ?? "n/a"}s`,
-  `- Requests: ${totalRequests}; aggregate request rate: ${report.totalRequestsPerSecond} req/s`,
+  `- Workload requests: ${workloadRequests}; HTTP requests including preflight: ${totalRequests}; aggregate request rate: ${report.totalRequestsPerSecond} req/s`,
   `- Overall error rate: ${(overallErrorRate * 100).toFixed(2)}%`,
   `- Page error rate: ${(pageErrorRate * 100).toFixed(2)}%; API-boundary error rate: ${(apiErrorRate * 100).toFixed(2)}%`,
   `- Worst-shard p95 / p99: ${overallP95?.toFixed(1) ?? "n/a"} ms / ${overallP99?.toFixed(1) ?? "n/a"} ms`,
