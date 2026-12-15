@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import {createClient} from "npm:@supabase/supabase-js@2";
+import {createClient} from "npm:@supabase/supabase-js@2";\nimport PptxGenJS from "npm:pptxgenjs@3.12.0";
 const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const cors={"Access-Control-Allow-Origin":Deno.env.get("APP_ORIGIN")??"https://autonomiq-nu.vercel.app","Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin"};
@@ -47,6 +47,16 @@ Deno.serve(async(req)=>{
    }else if(["failed","canceled"].includes(d.status)){await admin.from("workspace_artifacts").update({status:"failed",error_message:String(d.error??"Video generation failed").slice(0,500),metadata:{...a.metadata,providerStatus:d.status}}).eq("id",a.id).eq("workspace_id",workspaceId);}
   }
   const {data:updated}=await admin.from("workspace_artifacts").select("id,file_name,mime_type,status,error_message,created_at,storage_path").eq("id",artifactId).eq("workspace_id",workspaceId).single();let downloadUrl:string|null=null;if(updated?.storage_path){const {data:signed}=await admin.storage.from("autonomiq-artifacts").createSignedUrl(updated.storage_path,3600);downloadUrl=signed?.signedUrl??null;}return json({artifact:updated?{...updated,storage_path:undefined}:a,downloadUrl});
+ }
+ if(action==="generate_pptx"){
+  const title=String(body.title??"AUTONOMIQ presentation").slice(0,140);
+  const slides=Array.isArray(body.slides)?body.slides:[];
+  if(!slides.length||slides.length>100||slides.some((s:any)=>!s||typeof s!=="object"||String(s.title??"").length>200))return json({error:"Provide 1–100 valid slide objects."},400);
+  const Constructor=PptxGenJS as unknown as {new():any};const pptx=new Constructor();pptx.layout="LAYOUT_WIDE";pptx.author="AUTONOMIQ";pptx.subject="AI-generated presentation";pptx.title=title;
+  for(const item of slides){const slide=pptx.addSlide();slide.background={color:"F7F8FC"};slide.addText(String(item.title??"AUTONOMIQ").slice(0,200),{x:0.6,y:0.45,w:12,h:0.8,fontSize:28,bold:true,color:"283BFF",margin:0.05});const lines=Array.isArray(item.body)?item.body:[String(item.body??"")];slide.addText(lines.map((v:any)=>String(v).slice(0,1200)).join("\\n"),{x:0.8,y:1.55,w:11.5,h:5.2,fontSize:17,color:"202B3D",breakLine:false,bullet:{indent:16},paraSpaceAfterPt:8,margin:0.08});slide.addText("AUTONOMIQ  ·  AI GENERATED",{x:0.7,y:7.05,w:11.8,h:0.2,fontSize:8,color:"8993AD",charSpacing:1});}
+  const buffer=await pptx.write({outputType:"uint8array"} as any);const bytes=new Uint8Array(buffer as ArrayBuffer);if(bytes.length>20*1024*1024)return json({error:"Presentation exceeds 20 MB."},413);
+  const name=String(body.fileName??"autonomiq-presentation").replace(/[^a-zA-Z0-9-_]+/g,"-").slice(0,70)||"autonomiq-presentation";
+  try{return json({artifact:await saveArtifact(workspaceId,user.id,"generated",name+".pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation",bytes,"autonomiq",{title,slides:slides.length,format:"pptx"})},201);}catch(e){return json({error:e instanceof Error?e.message:"Presentation storage failed"},503);}
  }
  if(action==="search_images"){
   const q=String(body.query??"").trim();if(q.length<2||q.length>300)return json({error:"Image search query must contain 2–300 characters"},400);
