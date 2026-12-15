@@ -238,7 +238,7 @@ function resolveWorkflowTemplate(template:string,outputs:any,currentInput:any={}
 async function runAgent(node: GraphNode, input: any, workspaceId: string, requestedBy?: string | null, requestPlanId?: string | null) {
   const cfg = node.data?.config || {};
   const agentId = node.data?.agentId || cfg.agentId;
-  const workflowOutputs=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
+  const workflowOutputs:Record<string,any>=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
   const agentInput={...(input&&typeof input==="object"?input:{value:input})};
   delete agentInput.__workflowOutputs;
   let modelInput:any=agentInput;
@@ -835,7 +835,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  return {ok:true,provider:integration.provider,action,result:workflowOutput??safeResult};
 }
 
-async function generateDocument(node:GraphNode,input:any,workspaceId:string){
+async function generateDocument(node:GraphNode,input:any,workspaceId:string,runId:string){
  const cfg=node.data?.config||{};
  const format=String(cfg.format||"pdf").toLowerCase();
  if(!["pdf","docx","xlsx","pptx"].includes(format))throw new Error("Document format must be PDF, DOCX, XLSX or PPTX");
@@ -1136,7 +1136,7 @@ async function executeNode(node: GraphNode, input: any, workspaceId: string, run
     case "code": return await runIsolatedCode(node, input);
     case "agent": return await runAgent(node, input, workspaceId, requestedBy, requestPlanId);
     case "integration": return await runIntegration(node,input,workspaceId,runId,requestedBy,requestPlanId);
-    case "document": return await generateDocument(node,input,workspaceId);
+    case "document": return await generateDocument(node,input,workspaceId,runId);
     case "condition": {
       const pass = evalCondition(cfg, input);
       return { ...(input && typeof input === "object" ? input : { value: input }), condition: pass };
