@@ -55,10 +55,31 @@ Deno.serve(async(req)=>{
   if(error)return json({error:"Video job started but could not be registered in history"},500);
   return json({artifact,prediction:{id:d.id,status:d.status}},202);
  }
+ if(action==="analyze_video"){
+  const artifactId=String(body.artifactId??""),prompt=String(body.prompt??"Summarize this video, identify key scenes, spoken content and important events.").slice(0,2000);
+  const key=await providerKey(workspaceId,user.id,"replicate");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Replicate API token is required. Open Integrations → Model Providers → Replicate and add your API token securely."},requiredProvider:"replicate",requiredCredential:"Replicate API token",setupUrl:"/integrations"},424);
+  const version=Deno.env.get("REPLICATE_VIDEO_ANALYSIS_MODEL_VERSION");if(!version)return json({error:{code:"VIDEO_ANALYSIS_MODEL_REQUIRED",message:"Configure REPLICATE_VIDEO_ANALYSIS_MODEL_VERSION with a Replicate model that accepts a video URL and returns text analysis."},requiredCredential:"Replicate video analysis model version"},424);
+  const {data:source,error:sourceError}=await admin.from("workspace_artifacts").select("id,file_name,mime_type,storage_path,status").eq("id",artifactId).eq("workspace_id",workspaceId).maybeSingle();
+  if(sourceError||!source||source.status!=="ready"||!source.storage_path||!String(source.mime_type).startsWith("video/"))return json({error:"Select a ready video uploaded to this workspace."},404);
+  const {data:signed,error:signedError}=await admin.storage.from("autonomiq-artifacts").createSignedUrl(source.storage_path,3600);if(signedError||!signed?.signedUrl)return json({error:"Could not create a private video reference URL."},503);
+  const r=await fetch("https://api.replicate.com/v1/predictions",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json","Prefer":"wait=1"},body:JSON.stringify({version,input:{video:signed.signedUrl,prompt}}),signal:AbortSignal.timeout(120000)}).catch(()=>null);
+  if(!r)return json({error:"Video analysis provider timed out."},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:{code:"VIDEO_ANALYSIS_FAILED",message:String(d?.detail??d?.title??"Video analysis failed").slice(0,300)}},r.status);
+  const id=crypto.randomUUID();const {data:record,error}=await admin.from("workspace_artifacts").insert({id,workspace_id:workspaceId,created_by:user.id,kind:"video",file_name:source.file_name+" analysis",mime_type:"application/json",status:"processing",provider:"replicate",provider_job_id:d.id,metadata:{operation:"video_analysis",sourceArtifactId:artifactId,modelVersion:version,prompt,providerStatus:d.status}}).select("id,file_name,status,provider_job_id,created_at").single();
+  if(error)return json({error:"Video analysis job started but could not be registered."},500);
+  if(d.status==="succeeded"){const analysis=typeof d.output==="string"?d.output:JSON.stringify(d.output??{});const {data:updated}=await admin.from("workspace_artifacts").update({status:"ready",metadata:{operation:"video_analysis",sourceArtifactId:artifactId,modelVersion:version,prompt,analysis:analysis.slice(0,60000),providerStatus:"succeeded"}}).eq("id",id).select("id,file_name,status,metadata").single();return json({artifact:updated},201);}
+  return json({artifact:record,message:"Video analysis queued. Check the job status for its transcript and scene summary."},202);
+ }
  if(action==="video_status"){
   const artifactId=String(body.artifactId??"");if(!artifactId)return json({error:"artifactId required"},400);
   const {data:a,error}=await admin.from("workspace_artifacts").select("*").eq("id",artifactId).eq("workspace_id",workspaceId).eq("created_by",user.id).maybeSingle();if(error||!a)return json({error:"Artifact not found"},404);
-  if(a.provider==="replicate"&&a.provider_job_id&&a.status==="processing"){
+  if(a.provider==="replicate"&&a.provider_job_id&&a.status==="processing"){   if(a.metadata?.operation==="video_analysis"){
+    const key=await providerKey(workspaceId,user.id,"replicate");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Replicate API token is required. Connect it in Integrations."},requiredProvider:"replicate"},424);
+    const r=await fetch("https://api.replicate.com/v1/predictions/"+encodeURIComponent(a.provider_job_id),{headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(20000)}).catch(()=>null);if(!r)return json({error:"Could not reach video analysis status endpoint"},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Video analysis status lookup failed"},r.status);
+    if(d.status==="succeeded"){const analysis=typeof d.output==="string"?d.output:JSON.stringify(d.output??{});await admin.from("workspace_artifacts").update({status:"ready",metadata:{...a.metadata,providerStatus:"succeeded",analysis:analysis.slice(0,60000)}}).eq("id",a.id).eq("workspace_id",workspaceId);}
+    else if(["failed","canceled"].includes(d.status)){await admin.from("workspace_artifacts").update({status:"failed",error_message:String(d.error??"Video analysis failed").slice(0,500),metadata:{...a.metadata,providerStatus:d.status}}).eq("id",a.id).eq("workspace_id",workspaceId);}
+    const {data:updated}=await admin.from("workspace_artifacts").select("id,file_name,mime_type,status,error_message,metadata,created_at").eq("id",a.id).eq("workspace_id",workspaceId).single();return json({artifact:updated});
+   }
+
    const key=await providerKey(workspaceId,user.id,"replicate");if(!key)return json({error:{code:"PROVIDER_KEY_REQUIRED",message:"Replicate API token is required. Connect it in Integrations."},requiredProvider:"replicate"},424);
    const r=await fetch("https://api.replicate.com/v1/predictions/"+encodeURIComponent(a.provider_job_id),{headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(20000)}).catch(()=>null);if(!r)return json({error:"Could not reach video status endpoint"},504);const d=await r.json().catch(()=>({}));if(!r.ok)return json({error:"Video status lookup failed"},r.status);
    if(d.status==="succeeded"){
