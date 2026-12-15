@@ -19,6 +19,8 @@ if (files.length !== 10) {
 
 const summaries = files.map((name) => JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")));
 const ips = new Set(ipFiles.map((name) => fs.readFileSync(path.join(dir, name), "utf8").trim()).filter((ip) => ip && ip !== "unknown"));
+const startTimes = summaries.map((item) => Date.parse(item.setup_data?.startedAt)).filter(Number.isFinite);
+const startSpreadSeconds = startTimes.length === 10 ? (Math.max(...startTimes) - Math.min(...startTimes)) / 1000 : null;
 
 const totalVus = summaries.reduce((n, item) => n + Number(item.metrics?.vus_max?.values?.max || 0), 0);
 const totalRequests = summaries.reduce((n, item) => n + Number(item.metrics?.http_reqs?.values?.count || 0), 0);
@@ -58,6 +60,7 @@ const checks = {
   tenConcurrentThousandUsers: totalVus >= targetVus,
   tenIndependentShards: files.length === 10,
   distributedEgress: ips.size >= 5,
+  synchronizedShardStarts: startSpreadSeconds !== null && startSpreadSeconds <= 45,
   pageErrorRateBelowOnePercent: pageErrorRate < 0.01,
   authBoundaryErrorRateBelowOnePercent: apiErrorRate < 0.01,
   overallErrorRateBelowOnePercent: overallErrorRate < 0.01,
@@ -74,6 +77,7 @@ const report = {
   observedConcurrentUsers: totalVus,
   shards: files.length,
   distinctRunnerEgressIps: ips.size,
+  shardStartSpreadSeconds: startSpreadSeconds,
   totalRequests,
   totalRequestsPerSecond: Number(totalRps.toFixed(2)),
   droppedIterations,
@@ -92,7 +96,7 @@ const md = [
   `**Result: ${report.status}**`,
   "",
   `- Target / observed concurrent VUs: ${targetVus} / ${totalVus}`,
-  `- Parallel shards: ${files.length}; distinct runner egress IPs: ${ips.size}`,
+  `- Parallel shards: ${files.length}; distinct runner egress IPs: ${ips.size}; shard start spread: ${startSpreadSeconds?.toFixed(1) ?? "n/a"}s`,
   `- Requests: ${totalRequests}; aggregate request rate: ${report.totalRequestsPerSecond} req/s`,
   `- Overall error rate: ${(overallErrorRate * 100).toFixed(2)}%`,
   `- Page error rate: ${(pageErrorRate * 100).toFixed(2)}%; API-boundary error rate: ${(apiErrorRate * 100).toFixed(2)}%`,
