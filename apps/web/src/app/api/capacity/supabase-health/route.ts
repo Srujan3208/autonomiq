@@ -13,7 +13,7 @@ export async function GET() {
   if (!supabaseUrl || !publishableKey) {
     return NextResponse.json(
       { ok: false, reason: "missing_public_supabase_configuration" },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   }
 
@@ -40,8 +40,9 @@ export async function GET() {
       latencyMs: Math.round(performance.now() - startedAt),
       upstream: "direct-supabase",
     };
+    console.info("SUPABASE_DIRECT_HEALTH", result);
     return NextResponse.json(result, {
-      status: result.ok ? 200 : 503,
+      status: 200,
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
