@@ -70,10 +70,13 @@ export const options = {
 };
 
 const base = (__ENV.BASE_URL || "").replace(/\/$/, "");
-const allowedBase = "https://autonomiq-git-capacity-autonom-71f6c7-srujan3208-2877s-projects.vercel.app";
+const allowedBases = new Set([
+  "https://autonomiq-git-capacity-autonom-71f6c7-srujan3208-2877s-projects.vercel.app",
+  "https://autonomiq-git-capacity-next16-16434f-srujan3208-2877s-projects.vercel.app",
+]);
 if (!base) throw new Error("BASE_URL is required.");
 if (![100, 500, 1000].includes(maxVus)) throw new Error("MAX_VUS must be 100, 500 or 1000 per shard.");
-if (base !== allowedBase) throw new Error("Only the dedicated AUTONOMIQ capacity preview host is permitted.");
+if (!allowedBases.has(base)) throw new Error("Only explicitly allowlisted AUTONOMIQ capacity preview hosts are permitted.");
 
 function recordPageStatus(status) {
   if (status === 200) pageStatus200.add(1);
