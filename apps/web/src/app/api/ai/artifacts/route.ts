@@ -79,7 +79,7 @@ export async function POST(request: Request) {
   const safe=title.replace(/[^a-zA-Z0-9-_]+/g,"-").replace(/^-+|-+$/g,"").slice(0,70)||"autonomiq-report";
   const id=randomUUID(), mime=format==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.wordprocessingml.document", extension=format==="pdf"?"pdf":"docx";
   const artifactBytes=format==="pdf"?makePdf(title,content):makeDocx(title,content);
-  const path=`${workspaceId}/${user.id}/${id}-${safe}.${extension}`;
+  const path=`${workspaceId}/artifacts/${user.id}/${id}-${safe}.${extension}`;
   const {error:uploadError}=await supabase.storage.from("autonomiq-artifacts").upload(path,artifactBytes,{contentType:mime,upsert:false});
   if(uploadError)return jsonError("Document generated but private artifact storage is unavailable. Apply the artifact migration first.",503);
   const {error:recordError}=await supabase.from("workspace_artifacts").insert({id,workspace_id:workspaceId,created_by:user.id,kind:"generated",file_name:safe+"."+extension,mime_type:mime,storage_path:path,byte_size:artifactBytes.length,status:"ready",provider:"autonomiq",metadata:{title,format}}); 
