@@ -32,7 +32,8 @@ Provider keys are validated and stored through the existing provider-credentials
 
 ### Additional server configuration
 
-- REPLICATE_VIDEO_MODEL_VERSION: required Replicate video model version ID. Choose a model/version enabled for the connected Replicate account.
+- REPLICATE_VIDEO_MODEL_VERSION: required Replicate video generation model version ID. Choose a model/version enabled for the connected Replicate account.
+- REPLICATE_VIDEO_ANALYSIS_MODEL_VERSION: optional Replicate model version that accepts a video URL and returns text analysis; needed for Analyze video on existing uploads.
 - OPENAI_IMAGE_MODEL: optional; defaults to gpt-image-1.
 - Existing APP_ORIGIN, SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY Edge Function secrets remain required.
 
