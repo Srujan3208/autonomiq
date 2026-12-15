@@ -60,7 +60,7 @@ export default function FeaturesPage() {
 
       <section id="security" className="marketing-security">
         <div><span>BUILT WITH SAFETY IN MIND</span><h2>Automation with visibility and control.</h2><p>Review execution history, inspect website-test evidence and apply account protections including rate-limited sign-in and breached-password checks.</p></div>
-        <ul><li>Workspace-scoped data access</li><li>Rate-limited authentication flows</li><li>Breached-password screening</li><li>Session activity audit records</li><li>Responsive website test evidence</li></ul>
+        <ul><li>Workspace-scoped data access</li><li>Rate-limited authentication flows</li><li>Account security controls</li><li>Session activity audit records</li><li>Responsive website test evidence</li></ul>
       </section>
 
       <footer className="marketing-footer"><Link href="/features" className="marketing-brand"><Image src="/autonomiq-mark.svg" alt="" width={30} height={30}/> AUTONOMIQ</Link><span>AI workflow automation and website quality testing.</span><div><Link href="/login">Sign in</Link><Link href="/signup">Create account</Link></div></footer>
