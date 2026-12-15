@@ -24,7 +24,7 @@ export async function POST(req:Request){
  const title=typeof body?.title==="string"?body.title.slice(0,100):"autonomiq-data";const name=title.replace(/[^a-zA-Z0-9-_]+/g,"-").replace(/^-+|-+$/g,"")||"autonomiq-data";
  const data=format==="xlsx"?xlsx(normalized):enc.encode(csv(normalized));
  const id=randomUUID(),mime=format==="xlsx"?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"text/csv";
- const path=`${workspaceId}/${user.id}/${id}-${name}.${format}`;
+ const path=`${workspaceId}/artifacts/${user.id}/${id}-${name}.${format}`;
  const {error:uploadError}=await supabase.storage.from("autonomiq-artifacts").upload(path,data,{contentType:mime,upsert:false});
  if(uploadError)return jsonError("Spreadsheet generated but private artifact storage is unavailable. Apply the artifact migration first.",503);
  const {error:recordError}=await supabase.from("workspace_artifacts").insert({id,workspace_id:workspaceId,created_by:user.id,kind:"generated",file_name:name+"."+format,mime_type:mime,storage_path:path,byte_size:data.length,status:"ready",provider:"autonomiq",metadata:{format,rows:normalized.length,columns:Math.max(...normalized.map(row=>row.length))}});
