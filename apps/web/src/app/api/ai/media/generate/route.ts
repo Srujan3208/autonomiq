@@ -17,7 +17,7 @@ export async function POST(req:Request){
   const result=await response.json().catch(()=>({}));if(!response.ok)return Response.json({error:{code:"IMAGE_PROVIDER_FAILED",message:String(result?.error?.message||"Image generation failed").slice(0,300)}},{status:response.status});
   const b64=result.data?.[0]?.b64_json;if(!b64)return jsonError("Image provider returned no image data.",502);
   const bytes=Buffer.from(b64,"base64");if(bytes.length>20*1024*1024)return jsonError("Generated image exceeds the 20 MB artifact limit.",413);
-  const path=`${workspaceId}/${user.id}/${id}-${title}.png`;
+  const path=`${workspaceId}/artifacts/${user.id}/${id}-${title}.png`;
   const {error:uploadError}=await supabase.storage.from("autonomiq-artifacts").upload(path,bytes,{contentType:"image/png",upsert:false});
   if(uploadError)return jsonError("Image was generated but private storage upload failed. Check the artifact migration and bucket policies.",503);
   const {data:record,error:recordError}=await supabase.from("workspace_artifacts").insert({id,workspace_id:workspaceId,created_by:user.id,kind:"generated",file_name:title+".png",mime_type:"image/png",storage_path:path,byte_size:bytes.length,status:"ready",provider:"openai",metadata:{prompt,model:process.env.OPENAI_IMAGE_MODEL||"gpt-image-1"}}).select("id,file_name,mime_type,byte_size,status,created_at").single();
