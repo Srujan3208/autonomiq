@@ -25,6 +25,7 @@ const catalog = [
   { id: "deepinfra", name: "DeepInfra", hint: "Connect your own DeepInfra API key" },
   { id: "qwen", name: "Qwen / DashScope", hint: "Connect your own Qwen / DashScope API key" },
   { id: "moonshot", name: "Moonshot AI", hint: "Connect your own Moonshot AI API key" },
+  { id: "brave", name: "Brave Image Search", hint: "Search the web for images with source attribution" },
 ];
 
 const keyGuides:Record<string,{label:string;url:string;source:string}>={
@@ -48,7 +49,7 @@ const keyGuides:Record<string,{label:string;url:string;source:string}>={
 };
 
 const providerMarks:Record<string,{label:string;color:string;background:string}>={
- openrouter:{label:"OR",color:"#fff",background:"#5146d8"},groq:{label:"G",color:"#fff",background:"#ef5b35"},gemini:{label:"✦",color:"#fff",background:"#4285f4"},nvidia:{label:"N",color:"#101820",background:"#76b900"},coarena:{label:"C",color:"#fff",background:"#b7791f"},openai:{label:"AI",color:"#fff",background:"#147d64"},xai:{label:"𝕏",color:"#fff",background:"#171717"},deepseek:{label:"DS",color:"#fff",background:"#2468d8"},mistral:{label:"M",color:"#1b1b1b",background:"#f59e0b"},together:{label:"T",color:"#fff",background:"#d97706"},fireworks:{label:"FW",color:"#fff",background:"#ea580c"},cerebras:{label:"C",color:"#fff",background:"#2563eb"},sambanova:{label:"SN",color:"#fff",background:"#6d28d9"},cohere:{label:"co",color:"#fff",background:"#315a4a"},deepinfra:{label:"DI",color:"#fff",background:"#4f46e5"},qwen:{label:"Q",color:"#fff",background:"#7c3aed"},moonshot:{label:"K",color:"#fff",background:"#1d4ed8"}
+ openrouter:{label:"OR",color:"#fff",background:"#5146d8"},groq:{label:"G",color:"#fff",background:"#ef5b35"},gemini:{label:"✦",color:"#fff",background:"#4285f4"},nvidia:{label:"N",color:"#101820",background:"#76b900"},coarena:{label:"C",color:"#fff",background:"#b7791f"},openai:{label:"AI",color:"#fff",background:"#147d64"},xai:{label:"𝕏",color:"#fff",background:"#171717"},deepseek:{label:"DS",color:"#fff",background:"#2468d8"},mistral:{label:"M",color:"#1b1b1b",background:"#f59e0b"},together:{label:"T",color:"#fff",background:"#d97706"},fireworks:{label:"FW",color:"#fff",background:"#ea580c"},cerebras:{label:"C",color:"#fff",background:"#2563eb"},sambanova:{label:"SN",color:"#fff",background:"#6d28d9"},cohere:{label:"co",color:"#fff",background:"#315a4a"},deepinfra:{label:"DI",color:"#fff",background:"#4f46e5"},qwen:{label:"Q",color:"#fff",background:"#7c3aed"},moonshot:{label:"K",color:"#fff",background:"#1d4ed8"},brave:{label:"B",color:"#fff",background:"#fb542b"}
 };
 export default function ModelProviderConnections() {
   const [providers, setProviders] = useState<Provider[]>([]);
