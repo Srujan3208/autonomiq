@@ -83,3 +83,24 @@ jobs:
           name: autonomiq-350-user-load-metrics
           path: load-test-summary.json
           if-no-files-found: ignore
+
+  staged-load-10000-edge:
+    needs: staged-load-350
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k6
+        uses: grafana/setup-k6-action@v1
+      - name: Run staged 10,000-VU Cloudflare edge capacity test
+        env:
+          EDGE_BASE_URL: https://autonomiq-edge.trean-ai-edge.workers.dev
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: k6 run tests/load/cloudflare-edge.k6.js
+      - name: Upload 10,000-VU edge metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomiq-cloudflare-10000-vu-metrics
+          path: load-test-summary.json
+          if-no-files-found: ignore
