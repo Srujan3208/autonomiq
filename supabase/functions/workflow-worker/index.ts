@@ -843,7 +843,7 @@ async function generateDocument(node:GraphNode,input:any,workspaceId:string,runI
  const source=input?.result&&typeof input.result==="object"?input.result:input;
  const resolvePath=(value:any,path:string)=>resolveWorkflowPath(value,path);
  const configuredContent=typeof cfg.content==="string"?cfg.content:"";
- const workflowOutputs=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
+ const workflowOutputs:Record<string,any>=input?.__workflowOutputs&&typeof input.__workflowOutputs==="object"?input.__workflowOutputs:{};
  const resolvedTemplate=configuredContent.replace(/\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_.-]+)\s*\}\}/g,(_match:string,nodeId:string,path:string)=>{
   const output=workflowOutputs[nodeId];if(output===undefined||output===null)return _match;
   if(path==="output"||path==="text")return typeof output==="string"?output:(typeof output.text==="string"?output.text:(typeof output.summary==="string"?output.summary:(typeof output.result?.summary==="string"?output.result.summary:JSON.stringify(output))));
