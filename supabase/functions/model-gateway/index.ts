@@ -117,7 +117,7 @@ async function callCompat(p:Provider,key:string,m:Model,messages:Msg[],req:Req){
  if(p.provider==="cohere" && endpoint.includes("chat")) { payload.max_tokens=payload.max_tokens; }
  const maxAttempts=1; let last:any;
  for(let i=0;i<maxAttempts;i++){
-  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
   try{
    const res=await fetch(base+endpoint,{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:controller.signal});
    const data=await res.json().catch(()=>({}));
@@ -137,7 +137,7 @@ async function callGemini(p:Provider,key:string,m:Model,messages:Msg[],req:Req){
  const generationConfig:any={temperature:Math.min(2,Math.max(0,Number(req.temperature??0.2))),maxOutputTokens:Math.min(m.max_output_tokens??8192,Math.max(1,Number(req.maxTokens??1200)))};if((req.responseFormat==="json"||req.task==="json")&&m.supports_json)generationConfig.responseMimeType="application/json";const payload:any={contents,generationConfig};
  if(system) payload.systemInstruction={parts:[{text:String(system)}]};
  const endpoint=`${base}/models/${encodeURIComponent(m.model_id)}:generateContent?key=${encodeURIComponent(key)}`;
- const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
+ const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});
  const data=await res.json().catch(()=>({}));
  if(!res.ok) throw Object.assign(new Error(String(data?.error?.message??`Gemini HTTP ${res.status}`).slice(0,240)),{status:res.status,retryable:retryable(res.status)});
  const text=data.candidates?.[0]?.content?.parts?.map((x:any)=>x.text??"").join("")??null;
@@ -203,7 +203,7 @@ Deno.serve(async(req:Request)=>{
  if(pr.error||mr.error) return json({error:{code:"REGISTRY_LOOKUP_FAILED"}},500);
  const providers=(pr.data??[]) as Provider[], models=(mr.data??[]) as Model[];
  const pmap=new Map(providers.map(p=>[p.id,p]));
- let candidates=models.filter(m=>pmap.has(m.provider_id)&&(!body.provider||m.provider===body.provider)&&(!body.model||m.model_id===body.model));
+ let candidates=models.filter(m=>pmap.has(m.provider_id)&&(!body.model||m.model_id===body.model));
  // Realtime language requests exclude batch-only, embedding and non-chat model entries.
  if(["chat","json","coding","reasoning"].includes(task)){
   candidates=candidates.filter(m=>Array.isArray(m.capabilities)&&m.capabilities.includes("chat")&&!m.supports_embeddings);
@@ -237,8 +237,16 @@ Deno.serve(async(req:Request)=>{
  const messages:Msg[]=[...(body.system?[{role:"system" as const,content:body.system}]:[]),...(body.messages??[{role:"user" as const,content:body.prompt??""}])];
  if(!messages.some(x=>x.role==="system")&&body.task==="coding") messages.unshift({role:"system",content:"You are a precise software engineering assistant. Explain assumptions and return robust, secure code."});
  if(!body.model){
+  // A selected provider is a preference, not a single point of failure.
+  // Keep its models first, then allow healthy providers to recover the request.
+  if(body.provider){
+   const preferredProvider=candidates.filter(m=>m.provider===body.provider);
+   const alternateProviders=candidates.filter(m=>m.provider!==body.provider);
+   candidates=[...preferredProvider,...alternateProviders];
+  }
   const preferred=candidates.filter(m=>pmap.get(m.provider_id)?.default_model===m.model_id);
-  if(preferred.length)candidates=[...preferred,...candidates.filter(m=>pmap.get(m.provider_id)?.default_model!==m.model_id)];
+  const nonPreferred=candidates.filter(m=>pmap.get(m.provider_id)?.default_model!==m.model_id);
+  if(preferred.length)candidates=[...preferred,...nonPreferred];
  }
  const routingScore=(m:Model)=>{
   const h=health.get(m.provider_id);
@@ -279,7 +287,7 @@ Deno.serve(async(req:Request)=>{
   return json({error:{code:quotaCode,message:quotaCode==="USER_QUOTA_EXCEEDED"?"Your monthly account usage limit has been reached.":"Workspace monthly usage limit has been reached."},requestId},429);
  }
  const errors:any[]=[]; let fallbackCount=0;
- const candidateLimit=Number.isInteger(body.maxAttempts)?Math.max(1,Math.min(5,Number(body.maxAttempts))):(body.model?1:body.provider?3:5);
+ const candidateLimit=Number.isInteger(body.maxAttempts)?Math.max(1,Math.min(5,Number(body.maxAttempts))):(body.model?1:4);
  for(const m of candidates.slice(0,candidateLimit)){
   const p=pmap.get(m.provider_id); if(!p?.credential_secret_id||!p.base_url){errors.push({provider:m.provider,code:"PROVIDER_INCOMPLETE"});continue;}
   const {data:key,error:keyErr}=await admin.rpc("read_vault_secret",{p_secret_id:p.credential_secret_id});
