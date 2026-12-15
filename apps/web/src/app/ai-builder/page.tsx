@@ -874,14 +874,16 @@ export default function AIBuilderPage() {
               </div>}
             </div>
 
-            <div className="builder-composer-wrap">\n              <UniversalStudio onAttach={setAttachedArtifacts}/>
+            <div className="builder-composer-wrap">
+              <UniversalStudio onAttach={setAttachedArtifacts}/>
               <form className="builder-composer" onSubmit={submit}>
                 <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={onComposerKey} placeholder="Describe any task or automation. You can also use your voice…" aria-label="Describe an automation" />
                 <div className="builder-composer-actions">
                   <span className="builder-composer-hint">Enter to send · Shift + Enter for a new line</span>
                   <div style={{display:"flex",gap:7,alignItems:"center"}}>
                     <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("pdf")} disabled={artifactBusy||messages.length===0} title="Generate PDF" aria-label="Generate PDF"><FileDown size={16}/></button>
-                    <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("docx")} disabled={artifactBusy||messages.length===0} title="Generate Word document" aria-label="Generate DOCX"><FileText size={16}/></button>\n                    <button type="button" className="builder-icon-btn" onClick={()=>void exportSpreadsheet()} disabled={artifactBusy||messages.length===0} title="Generate Excel workbook" aria-label="Generate XLSX"><Table2 size={16}/></button>\n                    <button type="button" className="builder-icon-btn" onClick={()=>void exportPresentation()} disabled={artifactBusy||messages.length===0} title="Generate PowerPoint presentation" aria-label="Generate PPTX"><Presentation size={16}/></button>
+                    <button type="button" className="builder-icon-btn" onClick={()=>void exportArtifact("docx")} disabled={artifactBusy||messages.length===0} title="Generate Word document" aria-label="Generate DOCX"><FileText size={16}/></button>
+                    <button type="button" className="builder-icon-btn" onClick={()=>void exportSpreadsheet()} disabled={artifactBusy||messages.length===0} title="Generate Excel workbook" aria-label="Generate XLSX"><Table2 size={16}/></button>\n                    <button type="button" className="builder-icon-btn" onClick={()=>void exportPresentation()} disabled={artifactBusy||messages.length===0} title="Generate PowerPoint presentation" aria-label="Generate PPTX"><Presentation size={16}/></button>
                     <button type="button" className="builder-icon-btn" onClick={toggleVoiceInput} disabled={transcribing} title={listening?"Stop recording":transcribing?"Transcribing voice":"Start voice recording"} aria-label={listening?"Stop recording":transcribing?"Transcribing voice":"Start voice recording"} style={{color:listening?"#ff7777":"var(--b-mint)"}}>{transcribing?<Loader2 size={16} className="animate-spin"/>:listening?<MicOff size={16}/>:<Mic size={16}/>}</button>
                     <button className="builder-send" type="submit" disabled={!prompt.trim()||busy||listening||transcribing} aria-label="Send message">{busy?<Loader2 size={15} className="animate-spin"/>:<Send size={15}/>}</button>
                   </div>
