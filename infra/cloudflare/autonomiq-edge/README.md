@@ -18,11 +18,13 @@ The Worker only proxies these Supabase API prefixes: `/auth/v1/`, `/rest/v1/`, `
 
 It forwards Supabase authorization and API-key headers, preserves request methods and streaming response bodies, and does not cache private API traffic. The Worker does not hold a service-role key.
 
-## Important rollout status
+## Production integration status
 
-The Worker is deployed to workers.dev, but AUTONOMIQ production traffic has **not** been switched to it. The Cloudflare account currently has no managed DNS zone for an AUTONOMIQ domain. Do not change the production Supabase URL until a custom API hostname (recommended: `api.autonomiq.<your-domain>`) is added and verified, and the frontend/server-side Supabase clients plus Realtime/WebSocket behavior have passed staging tests.
+The Vercel **production** environment variable `NEXT_PUBLIC_SUPABASE_URL` is configured to `https://autonomiq-edge.trean-ai-edge.workers.dev`. Both the browser and server Supabase clients read this variable, so the Worker is in the production request path for Auth, REST, Storage, Realtime and Edge Functions. The production origin `https://autonomiq-nu.vercel.app` is included in the Worker CORS allowlist.
 
-For production, use a custom hostname under a Cloudflare-managed zone rather than relying on the account's workers.dev hostname. Add the actual production and preview origins to the Worker allowlist only when those origins are known and controlled.
+The Worker currently uses its `workers.dev` hostname. The Cloudflare account does not have a managed AUTONOMIQ DNS zone configured, so a custom API hostname (recommended: `api.autonomiq.<your-domain>`) is still a production-hardening task. Do not change the active URL until a custom hostname is verified and Auth, RLS-protected REST, Storage uploads/downloads, Edge Functions, Realtime/WebSocket behavior, CORS and rollback have passed staging tests.
+
+The Vercel preview `NEXT_PUBLIC_SUPABASE_URL` is encrypted in project settings and was not independently verified during this inspection. Do not assume preview and production use the same upstream until the preview value is checked.
 
 ## Deployment configuration
 
