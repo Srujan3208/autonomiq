@@ -15,7 +15,7 @@ This branch adds the first integrated artifact/media layer to AI Builder. It is 
 - Brave image search with source URLs, safe-search and selection/import flow.
 - SSRF-aware web-image import that only downloads public HTTPS URLs and records source attribution.
 - Inline masked provider-key form in AI Builder; API keys are submitted to the authenticated provider credential endpoint and stored in Supabase Vault, never in chat history.
-- Workspace-scoped artifact ID resolution for Gmail attachments, Telegram media delivery and Google Drive upload.
+- Workspace-scoped artifact ID resolution for Gmail attachments, Telegram media delivery, WhatsApp Cloud API media delivery and Google Drive upload.
 - Workspace rate limits for media generation and image search.
 
 ## Provider connections
@@ -62,7 +62,7 @@ Provider keys are validated and stored through the existing provider-credentials
 
 - PDF/DOCX/XLSX/PPTX upload currently stores files and passes artifact references into workflow planning; full extraction/indexing for arbitrary uploaded documents is not yet implemented.
 - Video generation depends on the selected Replicate model/version and needs a real provider account test; existing-video editing/transcoding is not yet implemented.
-- WhatsApp workflow integration currently sends text; media upload/delivery to WhatsApp Cloud API is not yet implemented.
+- WhatsApp Cloud API media delivery is implemented in the workflow worker for approved image, video, audio and document artifacts; it requires a connected WhatsApp integration and obeys per-media size limits.
 - The AI Builder UI currently provides a direct attachment/media panel; final preview and send confirmation for every delivery channel still needs end-to-end QA.
 - The artifact migration and media-studio function are not applied/deployed to the live project.
 - No production deployment has been made from this branch.
