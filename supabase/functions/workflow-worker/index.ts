@@ -312,6 +312,17 @@ async function runAgent(node: GraphNode, input: any, workspaceId: string, reques
   }, usage: { provider: result.provider, model: result.model, requestId: result.requestId,
     usageRecorded: result.usageRecorded, usageFinalized: result.usageFinalized, fallbackCount: result.fallbackCount } };
 }
+async function resolveArtifactReference(value:any,workspaceId:string){
+ if(!value||typeof value!=="object")return null;
+ const bucket=String(value.bucket||"autonomiq-artifacts"),path=String(value.path||"");
+ if(path){if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Artifact is not private to this workspace");return {...value,bucket,path};}
+ const artifactId=String(value.artifactId||value.id||"");
+ if(!/^[0-9a-f-]{36}$/i.test(artifactId))return null;
+ const {data,error}=await admin.from("workspace_artifacts").select("id,storage_path,file_name,mime_type,status").eq("id",artifactId).eq("workspace_id",workspaceId).maybeSingle();
+ if(error||!data||data.status!=="ready"||!data.storage_path)throw new Error("Requested artifact is not ready or is not available in this workspace");
+ if(!data.storage_path.startsWith(workspaceId+"/artifacts/"))throw new Error("Artifact storage path is outside this workspace");
+ return {bucket:"autonomiq-artifacts",path:data.storage_path,fileName:data.file_name,mimeType:data.mime_type};
+}
 async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:string,requestedBy?:string|null,requestPlanId?:string|null){
  const cfg=node.data?.config||{};let integrationId=String(cfg.integrationId||"");const action=String(cfg.action||"");
  let {data:integration,error:ie}=await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("id",integrationId).eq("workspace_id",workspaceId).maybeSingle();
@@ -320,7 +331,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
   if(provider){const replacement=provider==="browserless"?await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("workspace_id",workspaceId).eq("provider",provider).eq("status","connected").order("created_at",{ascending:false}).limit(1).maybeSingle():await admin.from("integrations").select("id,provider,status,connected_by,scopes").eq("workspace_id",workspaceId).eq("provider",provider).eq("status","connected").eq("connected_by",requestedBy).order("created_at",{ascending:false}).limit(1).maybeSingle();if(!replacement.error&&replacement.data){integration=replacement.data;ie=null;integrationId=String(replacement.data.id);}}
  }
  if(ie||!integration||integration.status!=="connected")throw new Error("No active "+(action.startsWith("gmail.")?"Gmail":action.split(".")[0])+" connection is available for the user who started this workflow. Reconnect the integration in this account.");
- const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","youtube.search","youtube.comment"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"],tavily:["web.search"],browserless:["browser.open","browser.inspect"]};
+ const allowed:any={google:["gmail.send","gmail.search","gmail.get","gmail.reply","gmail.digest","sheets.append","drive.search","drive.upload","calendar.list","calendar.create","youtube.search","youtube.comment"],slack:["chat.postMessage"],github:["issues.create"],microsoft:["mail.send","outlook.search","outlook.get","outlook.reply","outlook.calendar.list","outlook.calendar.create","onedrive.search","onedrive.upload"],whatsapp:["whatsapp.send","whatsapp.sendMedia"],telegram:["telegram.sendMessage","telegram.sendPhoto","telegram.sendDocument"],discord:["discord.sendMessage"],twilio:["twilio.sendSms"],tavily:["web.search"],browserless:["browser.open","browser.inspect"]};
  if(!allowed[integration.provider]?.includes(action))throw new Error("Integration action is not allowed for this provider");
  let cred:any=null;let ce:any=null;
  if(requestedBy){
@@ -633,7 +644,7 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
    const base64Bytes=(bytes:Uint8Array)=>{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);};
   const base64Text=(value:string)=>base64Bytes(new TextEncoder().encode(value));
   const crlf=String.fromCharCode(13,10),encodedSubject="=?UTF-8?B?"+base64Text(subject)+"?=",html=buildHtmlEmail(body,subject);
-  const collectedArtifacts=Object.values(workflowOutputs).flatMap((value:any)=>value?.artifact?[value.artifact]:(Array.isArray(value?.artifacts)?value.artifacts:[]));const explicitAttachments=Array.isArray(payload.attachments)?payload.attachments:(payload.artifact?[payload.artifact]:(incoming?.artifact?[incoming.artifact]:[]));const validExplicitAttachments=explicitAttachments.filter((item:any)=>item?.bucket&&item?.path);const attachments:any[]=(validExplicitAttachments.length?validExplicitAttachments:collectedArtifacts).filter((item:any,index:number,all:any[])=>item?.bucket&&item?.path&&all.findIndex((other:any)=>other?.bucket===item.bucket&&other?.path===item.path)===index);if(explicitAttachments.length&&!attachments.length)throw new Error("The requested email attachment was not generated; refusing to send without it");
+  const collectedArtifacts=Object.values(workflowOutputs).flatMap((value:any)=>value?.artifact?[value.artifact]:(Array.isArray(value?.artifacts)?value.artifacts:[]));const explicitAttachments=Array.isArray(payload.attachments)?payload.attachments:(payload.artifact?[payload.artifact]:(incoming?.artifact?[incoming.artifact]:[]));const resolvedExplicitAttachments=await Promise.all(explicitAttachments.map((item:any)=>resolveArtifactReference(item,workspaceId)));const validExplicitAttachments=resolvedExplicitAttachments.filter((item:any)=>item?.bucket&&item?.path);const attachments:any[]=(validExplicitAttachments.length?validExplicitAttachments:collectedArtifacts).filter((item:any,index:number,all:any[])=>item?.bucket&&item?.path&&all.findIndex((other:any)=>other?.bucket===item.bucket&&other?.path===item.path)===index);if(explicitAttachments.length&&!attachments.length)throw new Error("The requested email attachment was not generated; refusing to send without it");
   if(attachments.length>5)throw new Error("Gmail supports at most five workflow attachments");
   const alternativeBoundary="AUTONOMIQ_ALT_"+crypto.randomUUID().replaceAll("-","");
   const alternativeParts=["--"+alternativeBoundary,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(body).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+alternativeBoundary,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",base64Text(html).replace(/.{1,76}/g,(line:string)=>line+crlf),"--"+alternativeBoundary+"--"];
@@ -660,7 +671,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  endpoint="https://gmail.googleapis.com/gmail/v1/users/me/messages/send";requestBody={raw};method="POST";
 }
   if(action==="drive.upload"){
-   const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   const rawArtifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   const artifact=await resolveArtifactReference(rawArtifact,workspaceId);
    if(!artifact)throw new Error("Google Drive upload requires a generated AUTONOMIQ artifact");
    const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
    if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Drive upload artifact is not owned by this workspace");
@@ -696,7 +708,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  if(action==="telegram.sendPhoto"||action==="telegram.sendDocument"){
   const chatId=String(payload.chatId??payload.chat_id??"").trim();
-  const artifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+  const rawArtifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+  const artifact=await resolveArtifactReference(rawArtifact,workspaceId);
   if(!chatId||!artifact)throw new Error("Telegram media send requires chatId and a generated artifact");
   const bucket=String(artifact.bucket||"autonomiq-artifacts"),path=String(artifact.path||"");
   if(bucket!=="autonomiq-artifacts"||!path.startsWith(workspaceId+"/artifacts/"))throw new Error("Telegram media artifact is not owned by this workspace");
@@ -750,7 +763,25 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
  }
  let response:Response,result:any={};
  try{
-  if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
+  if(action==="whatsapp.sendMedia"){
+   const to=String(payload.to||"").trim(),rawArtifact=payload.artifact&&typeof payload.artifact==="object"?payload.artifact:(incoming?.artifact&&typeof incoming.artifact==="object"?incoming.artifact:null);
+   if(!/^\\+[1-9]\\d{7,14}$/.test(to))throw new Error("WhatsApp media recipient must be in E.164 format");
+   const artifact=await resolveArtifactReference(rawArtifact,workspaceId);if(!artifact)throw new Error("WhatsApp media delivery requires a ready workspace artifact");
+   const mime=String(artifact.mimeType||"application/octet-stream"),fileName=String(artifact.fileName||"AUTONOMIQ-file");
+   const mediaType=mime.startsWith("image/")?"image":mime.startsWith("video/")?"video":mime.startsWith("audio/")?"audio":"document";
+   if(!["image","video","audio","document"].includes(mediaType))throw new Error("This file type cannot be sent through WhatsApp media");
+   const downloaded=await admin.storage.from("autonomiq-artifacts").download(String(artifact.path));if(downloaded.error||!downloaded.data)throw new Error("Could not read the artifact for WhatsApp delivery");
+   const bytes=new Uint8Array(await downloaded.data.arrayBuffer());const limit=mediaType==="image"?5*1024*1024:16*1024*1024;if(bytes.length>limit)throw new Error("WhatsApp "+mediaType+" attachments are limited to "+Math.round(limit/1024/1024)+" MB in this workflow");
+   const phoneId=String(token.phone_number_id||"");if(!/^\\d{5,20}$/.test(phoneId)||!token.access_token)throw new Error("WhatsApp Phone Number ID or access token is missing");
+   const form=new FormData();form.set("messaging_product","whatsapp");form.set("file",new Blob([bytes],{type:mime}),fileName);
+   const upload=await fetch("https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/media",{method:"POST",headers:{Authorization:"Bearer "+String(token.access_token)},body:form,signal:AbortSignal.timeout(30000)});
+   const uploaded=await upload.json().catch(()=>({}));if(!upload.ok||!uploaded.id)throw new Error("WhatsApp media upload failed: "+String(uploaded.error?.message||upload.status).slice(0,160));
+   const mediaPayload:any={id:String(uploaded.id)};if(payload.caption&&["image","video","document"].includes(mediaType))mediaPayload.caption=String(payload.caption).slice(0,1024);
+   endpoint="https://graph.facebook.com/v23.0/"+encodeURIComponent(phoneId)+"/messages";method="POST";
+   requestBody={messaging_product:"whatsapp",to,type:mediaType,[mediaType]:mediaPayload};
+   response=await fetch(endpoint,{method:"POST",headers:{Authorization:"Bearer "+String(token.access_token),"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(requestBody),signal:AbortSignal.timeout(30000)});
+   result=await response.json().catch(()=>({}));
+  }else if(action==="gmail.digest"){result=workflowOutput;response=new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});}
    else if(action==="web.search"){
     const primaryQuery=String(requestBody.query??"");
     const missingDateBounds=!String(requestBody.dateFrom??requestBody.start_date??"").trim()||!String(requestBody.dateTo??requestBody.end_date??"").trim();
@@ -760,8 +791,8 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
      requestBody.dateFrom=dateFrom;requestBody.dateTo=dateTo;requestBody.start_date=dateFrom;requestBody.end_date=dateTo;requestBody.topic="news";requestBody.include_published_date=true;requestBody.filter_by_published_date=true;
     }
     const queries=Array.isArray(requestBody.queries)?requestBody.queries:[requestBody.query];
-    const responses=await Promise.all(queries.map(async(query:string)=>{try{const dateFrom=String(requestBody.dateFrom??requestBody.start_date??"").trim(),dateTo=String(requestBody.dateTo??requestBody.end_date??"").trim(),timeRange=String(requestBody.time_range??requestBody.timeRange??"").trim();const req={query,max_results:Number(requestBody.max_results??requestBody.maxResults??8),search_depth:requestBody.search_depth??requestBody.searchDepth??"basic",topic:requestBody.topic??"general",...(dateFrom?{start_date:dateFrom}:{}),...(dateTo?{end_date:dateTo}:{}),...(dateFrom||dateTo?{include_published_date:true,filter_by_published_date:true}:timeRange?{time_range:timeRange}:{}),include_answer:false,include_raw_content:requestBody.include_raw_content??requestBody.includeRawContent??false};const res=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+token.api_key,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(req),signal:AbortSignal.timeout(25000)});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error("Tavily HTTP "+res.status);return {query,data,error:null};}catch(error){return {query,data:null,error:String(error instanceof Error?error.message:error).slice(0,160)};}}));
-    const successful=responses.filter(item=>item.data);if(!successful.length)throw new Error("All Tavily research queries failed; no results were accepted.");
+    const responses=await Promise.all(queries.map(async(query:string)=>{try{const dateFrom=String(requestBody.dateFrom??requestBody.start_date??"").trim(),dateTo=String(requestBody.dateTo??requestBody.end_date??"").trim(),timeRange=String(requestBody.time_range??requestBody.timeRange??"").trim();const req={query,max_results:Number(requestBody.max_results??requestBody.maxResults??8),search_depth:requestBody.search_depth??requestBody.searchDepth??"basic",topic:requestBody.topic??"general",...(dateFrom?{start_date:dateFrom}:{}),...(dateTo?{end_date:dateTo}:{}),...(dateFrom||dateTo?{include_published_date:true,filter_by_published_date:true}:timeRange?{time_range:timeRange}:{}),include_answer:false,include_raw_content:requestBody.include_raw_content??requestBody.includeRawContent??false};const res=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+token.api_key,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(req),signal:AbortSignal.timeout(25000)});const raw=await res.text();let data:any={};try{data=raw?JSON.parse(raw):{};}catch{data={message:raw.slice(0,240)};}if(!res.ok){const providerMessage=String(data?.detail??data?.message??data?.error??"").replace(/(?:Bearer|api[_-]?key)\\s+\\S+/gi,"[REDACTED]").slice(0,180);return {query,data:null,httpStatus:res.status,error:"Tavily HTTP "+res.status+(providerMessage?": "+providerMessage:"")};}if(!data||!Array.isArray(data.results))return {query,data:null,httpStatus:res.status,error:"Tavily returned an invalid response (results array missing)"};return {query,data,httpStatus:res.status,error:null};}catch(error){const message=String(error instanceof Error?error.message:error).replace(/(?:Bearer|api[_-]?key)\\s+\\S+/gi,"[REDACTED]").slice(0,180);return {query,data:null,httpStatus:null,error:message};}}));
+    const successful=responses.filter(item=>item.data);if(!successful.length){const failures=responses.map(item=>({query:String(item.query).slice(0,160),httpStatus:item.httpStatus??null,error:item.error??"No results returned"}));await recordWorkflowQualityEvent(workspaceId,runId,"error","research_search_failed","All Tavily research queries failed; provider diagnostics captured.",{provider:"tavily",queriesAttempted:queries.length,queryFailures:failures});throw new Error("Tavily research failed: "+responses.length+" quer"+(responses.length===1?"y":"ies")+" attempted; "+failures.map(x=>(x.httpStatus?"HTTP "+x.httpStatus+": ":"")+x.error).join(" | ").slice(0,700));}
     const dateFrom=String(requestBody.dateFrom||""),dateTo=String(requestBody.dateTo||""),candidates:any[]=[];
     for(const batch of successful)for(const item of (Array.isArray(batch.data.results)?batch.data.results:[])){let u:URL;try{u=new URL(String(item.url||""));}catch{continue;}if(!["http:","https:"].includes(u.protocol)||!u.hostname.includes("."))continue;u.hash="";for(const key of [...u.searchParams.keys()])if(/^utm_/i.test(key)||["fbclid","gclid","mc_cid","mc_eid"].includes(key.toLowerCase()))u.searchParams.delete(key);const publishedDate=String(item.published_date||"").trim()||null;let dateStatus="unknown";if(publishedDate){const ms=Date.parse(publishedDate);if(Number.isFinite(ms)){const iso=new Date(ms).toISOString().slice(0,10);if(dateFrom&&iso<dateFrom)continue;if(dateTo&&iso>dateTo)continue;dateStatus="within_range";}}candidates.push({title:String(item.title||"").slice(0,300),url:u.toString().slice(0,2048),domain:u.hostname.replace(/^www\./,""),content:String(item.content||"").slice(0,3500),rawContent:requestBody.include_raw_content?String(item.raw_content||"").slice(0,6000):undefined,score:Number(item.score)||0,publishedDate,dateStatus,query:batch.query});}
     const unique=new Map<string,any>();for(const item of candidates){const key=item.url.toLowerCase(),prior=unique.get(key);if(!prior||item.score>prior.score)unique.set(key,{...item,matchedQueries:[...(prior?.matchedQueries||[]),item.query].filter(Boolean)});else prior.matchedQueries=[...new Set([...(prior.matchedQueries||[]),item.query].filter(Boolean))];}
@@ -808,13 +839,15 @@ async function runIntegration(node:GraphNode,input:any,workspaceId:string,runId:
     workflowOutput={eventId:event.id,subject:event.subject??null,start:event.start??null,end:event.end??null,webLink:event.webLink??null,creationVerified:true};
    }
    if(action==="mail.send")workflowOutput={acceptedByProvider:true,deliveryStatus:"accepted_by_microsoft_graph",messageId:result.id??null,deliveryConfirmed:false};
-   if(action==="whatsapp.send")workflowOutput={acceptedByProvider:true,deliveryStatus:"pending_meta_delivery_webhook",messageId:result.messages?.[0]?.id??null,deliveryConfirmed:false};
+   if(action==="whatsapp.send"||action==="whatsapp.sendMedia")workflowOutput={acceptedByProvider:true,deliveryStatus:"pending_meta_delivery_webhook",messageId:result.messages?.[0]?.id??null,deliveryConfirmed:false};
    if(action==="twilio.sendSms")workflowOutput={acceptedByProvider:true,deliveryStatus:String(result.status||"queued"),messageId:result.sid??null,deliveryConfirmed:false};
    if(integration.provider==="telegram")workflowOutput=result.result??result;
   if(integration.provider==="discord")workflowOutput={ok:true,channelId:token.channel_id??null,guildId:token.guild_id??null};
  }catch(error){
   if(execution)await admin.from("integration_execution_logs").update({status:"failed",error_code:"DELIVERY_STATUS_UNKNOWN",response_metadata:{provider:integration.provider,action,deliveryStatus:"unknown"},finished_at:new Date().toISOString()}).eq("id",execution.id);
-  throw new Error(readOnlyAction?"Gmail read request failed: "+String(error instanceof Error?error.message:error).slice(0,180):"Provider request ended without a confirmed response. Delivery status is unknown; AUTONOMIQ will not resend automatically.");
+  const cause=String(error instanceof Error?error.message:error).replace(/(?:Bearer|api[_-]?key)\\s+\\S+/gi,"[REDACTED]").slice(0,700);
+  const actionLabel=action==="web.search"?"Tavily research":action.startsWith("gmail.")?"Gmail":action.startsWith("drive.")?"Google Drive":action.startsWith("calendar.")?"Google Calendar":action.startsWith("youtube.")?"YouTube":action.startsWith("outlook.")?"Outlook":action.startsWith("onedrive.")?"OneDrive":action.startsWith("browser.")?"Browser":integration.provider;
+  throw new Error(readOnlyAction?actionLabel+" request failed: "+cause:"Provider request ended without a confirmed response. Delivery status is unknown; AUTONOMIQ will not resend automatically.");
  }
  if(!response.ok||(integration.provider==="slack"&&result.ok===false)||(integration.provider==="telegram"&&result.ok===false)){
   const providerError=String(result?.error?.message??result?.message??result?.error??"").replace(/Bearer\\s+\\S+/gi,"Bearer [REDACTED]").slice(0,180);
